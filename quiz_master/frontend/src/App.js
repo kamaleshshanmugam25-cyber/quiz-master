@@ -1,0 +1,31 @@
+import React from "react";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import AdminLogin from "./pages/AdminLogin";
+import AdminPanel from "./pages/AdminPanel";
+import AudienceJoin from "./pages/AudienceJoin";
+import AnswerPage from "./pages/AnswerPage";
+import ResultPage from "./pages/ResultPage";
+import Landing from "./pages/Landing";
+import Lobby from "./pages/Lobby";
+import QuizManagement from "./pages/QuizManagement";
+import HostActiveQuiz from "./pages/HostActiveQuiz";
+
+function App() {
+  return (
+    <Router>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/admin-login" element={<AdminLogin />} />
+        <Route path="/admin" element={<AdminPanel />} />
+        <Route path="/admin/quiz-management" element={<QuizManagement />} />
+        <Route path="/admin/active/:sessionCode" element={<HostActiveQuiz />} />
+        <Route path="/join" element={<AudienceJoin />} />
+        <Route path="/lobby/:sessionCode" element={<Lobby />} />
+        <Route path="/answer/:sessionCode" element={<AnswerPage />} />
+        <Route path="/result/:sessionCode" element={<ResultPage />} />
+      </Routes>
+    </Router>
+  );
+}
+
+export default App;

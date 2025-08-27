@@ -1,0 +1,123 @@
+import json
+import asyncio
+from channels.generic.websocket import AsyncWebsocketConsumer
+from asgiref.sync import sync_to_async
+from .models import QuizSession, Participant, Question, Choice, AnswerRecord
+import time
+
+# In-memory runtime sessions map (dev only): keyed by session_code
+# runtime_sessions[code] = {
+#   "current_q": {...},
+#   "counts": {choice_id: count},
+#   "question_start": ts_ms,
+#   "clients": set(),
+#   "usernames": set(),
+#   "active": True
+# }
+runtime_sessions = {}
+
+class QuizConsumer(AsyncWebsocketConsumer):
+    async def connect(self):
+        self.session_code = self.scope['url_route']['kwargs']['session_code']
+        self.group_name = f"quiz_{self.session_code}"
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+        # init runtime entry
+        if self.session_code not in runtime_sessions:
+            runtime_sessions[self.session_code] = {"current_q": None, "counts": {}, "question_start": None, "clients": set(), "usernames": set(), "active": True}
+        runtime_sessions[self.session_code]["clients"].add(self.channel_name)
+
+    async def disconnect(self, close_code):
+        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if self.session_code in runtime_sessions:
+            runtime_sessions[self.session_code]["clients"].discard(self.channel_name)
+
+    async def receive(self, text_data):
+        data = json.loads(text_data)
+        action = data.get('action')
+
+        # Admin broadcasts question: payload: {action:'broadcast_question', question: {...}, expires_in: seconds}
+        if action == 'broadcast_question':
+            q = data.get('question')
+            expires_in = int(data.get('expires_in', q.get('timer_seconds', 20)))
+            # set counts to zero for each original choice id
+            counts = {c['id']: 0 for c in q['choices']}
+            runtime_sessions[self.session_code]['current_q'] = q
+            runtime_sessions[self.session_code]['counts'] = counts
+            runtime_sessions[self.session_code]['question_start'] = int(time.time()*1000)
+            # broadcast question to group
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "question", "question": q, "expires_in": expires_in}})
+            # schedule end of question
+            asyncio.create_task(self._close_question_after(self.session_code, expires_in))
+
+        # Participant joins: {action:'join', username: 'Bob'}
+        elif action == 'join':
+            username = data.get('username') or 'Guest'
+            # create participant in DB if desired (non-blocking)
+            await self._create_participant_db(username)
+            rs = runtime_sessions.get(self.session_code)
+            if rs:
+                rs['usernames'].add(username)
+                # broadcast lobby update
+                await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "lobby_update", "participants": sorted(list(rs['usernames']))}})
+            await self.send_json({"type": "joined", "username": username})
+
+        # Participant answers: {action:'answer', username, question_id, selected_choice_id, response_time_ms}
+        elif action == 'answer':
+            selected_choice_id = int(data.get('selected_choice_id'))
+            username = data.get('username')
+            rt = int(data.get('response_time_ms', 0))
+            # increment count for original choice id
+            rs = runtime_sessions.get(self.session_code)
+            if rs and rs['current_q'] and selected_choice_id in rs['counts']:
+                rs['counts'][selected_choice_id] += 1
+                await self._persist_answer(username, selected_choice_id, rt, rs['current_q'])
+                # broadcast graph update
+                await self.channel_layer.group_send(self.group_name, {"type":"send_json", "payload": {"type":"graph_update","choice_id": selected_choice_id, "counts": rs['counts']}})
+
+    async def send_json(self, event):
+        # helper: send any JSON payload
+        payload = event.get('payload')
+        await self.send(text_data=json.dumps(payload))
+
+    async def _close_question_after(self, session_code, secs):
+        await asyncio.sleep(secs)
+        rs = runtime_sessions.get(session_code)
+        if not rs:
+            return
+        # when closing, broadcast final counts and optionally leaderboard
+        counts = rs['counts']
+        # broadcast close with counts
+        await self.channel_layer.group_send(f"quiz_{session_code}", {"type": "send_json", "payload": {"type": "question_closed", "counts": counts}})
+        # no more current question
+        rs['current_q'] = None
+        rs['counts'] = {}
+        rs['question_start'] = None
+
+    @sync_to_async
+    def _persist_answer(self, username, selected_choice_id, response_time_ms, question):
+        try:
+            session = QuizSession.objects.get(code=self.session_code)
+            participant, _ = Participant.objects.get_or_create(session=session, username=username)
+            choice = Choice.objects.get(id=selected_choice_id)
+            correct = bool(choice.is_correct)
+            AnswerRecord.objects.create(participant=participant, question=Question.objects.get(id=question['id']), choice=choice, correct=correct, response_time_ms=response_time_ms)
+            # update scores cumulatively
+            if correct:
+                # simple scoring: base 1000 points minus response time factor
+                delta = max(100, 1000 - int(response_time_ms / 50))
+                participant.score = participant.score + delta
+            participant.total_response_time = participant.total_response_time + response_time_ms
+            participant.save(update_fields=["score", "total_response_time"])
+        except Exception:
+            pass
+
+    @sync_to_async
+    def _create_participant_db(self, username):
+        # Create DB participant for session if exists
+        try:
+            session = QuizSession.objects.get(code=self.session_code)
+            participant, created = Participant.objects.get_or_create(session=session, username=username)
+            return participant
+        except QuizSession.DoesNotExist:
+            return None

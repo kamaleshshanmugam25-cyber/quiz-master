@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import QuizSet, Question, Choice
+from .models import QuizSet, Question, Choice, QuizSession, SessionQuizSet, Participant
 
 class ChoiceSerializer(serializers.ModelSerializer):
     class Meta:
@@ -28,3 +28,25 @@ class QuizSetSerializer(serializers.ModelSerializer):
             for c_data in choices_data:
                 Choice.objects.create(question=question, **c_data)
         return quizset
+
+class SessionQuizSetSerializer(serializers.ModelSerializer):
+    quiz_set = QuizSetSerializer(read_only=True)
+    quiz_set_id = serializers.IntegerField(write_only=True)
+    
+    class Meta:
+        model = SessionQuizSet
+        fields = ['id', 'quiz_set', 'quiz_set_id', 'order', 'completed', 'added_at']
+
+class ParticipantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Participant
+        fields = ['id', 'username', 'joined_at', 'score', 'total_response_time']
+
+class QuizSessionSerializer(serializers.ModelSerializer):
+    quiz_sets = SessionQuizSetSerializer(many=True, read_only=True)
+    participants = ParticipantSerializer(many=True, read_only=True)
+    current_quiz_set = QuizSetSerializer(read_only=True)
+    
+    class Meta:
+        model = QuizSession
+        fields = ['id', 'code', 'host', 'created_at', 'started', 'finished', 'current_quiz_set', 'quiz_sets', 'participants']

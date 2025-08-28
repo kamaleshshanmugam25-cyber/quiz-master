@@ -1,114 +1,460 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import useWebSocket from "../hooks/useWebSocket";
+import React, { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 
 export default function HostActiveQuiz() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
-  const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
-  const { send, setOnMessage } = useWebSocket(wsUrl);
-  const [quiz, setQuiz] = useState(null);
-  const [currentIndex, setCurrentIndex] = useState(-1);
-  const [phase, setPhase] = useState("idle"); // idle | playing | reveal | scoreboard | finished
-  const timerRef = useRef(null);
-  const token = useMemo(() => localStorage.getItem("authToken"), []);
+  const [session, setSession] = useState(null);
+  const [participants, setParticipants] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [ws, setWs] = useState(null);
+  const [quizStarted, setQuizStarted] = useState(false);
+  const [currentQuestion, setCurrentQuestion] = useState(null);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [quizSetIndex, setQuizSetIndex] = useState(0);
+  const token = localStorage.getItem("authToken");
 
   useEffect(() => {
-    setOnMessage((data) => {
-      // In this host page we generally broadcast, not consume. But we could react to acknowledgements.
-    });
-  }, [setOnMessage]);
+    const loadSession = async () => {
+      try {
+        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/`, {
+          headers: { Authorization: `Token ${token}` }
+        });
+        setSession(response.data);
+        setQuizStarted(response.data.started);
+        if (response.data.current_quiz_set) {
+          setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+        }
+      } catch (error) {
+        console.error("Failed to load session:", error);
+        alert("Failed to load session information");
+      } finally {
+        setLoading(false);
+      }
+    };
 
-  useEffect(() => {
-    // Load session quiz if needed from backend (optional endpoint not present). For demo, quiz is provided by navigation elsewhere.
-  }, []);
+    const connectWebSocket = () => {
+      const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
+      const websocket = new WebSocket(wsUrl);
 
-  const broadcastQuestion = useCallback((q) => {
-    send({ action: "broadcast_question", question: q, expires_in: q.timer_seconds });
-  }, [send]);
+      websocket.onopen = () => {
+        console.log("WebSocket connected");
+      };
 
-  const startNext = useCallback(() => {
-    if (!quiz || !quiz.questions || quiz.questions.length === 0) return;
-    const nextIndex = currentIndex + 1;
-    if (nextIndex >= quiz.questions.length) {
-      setPhase("finished");
-      return;
+      websocket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        console.log("WebSocket message:", data);
+      };
+
+      websocket.onerror = (error) => {
+        console.error("WebSocket error:", error);
+      };
+
+      websocket.onclose = () => {
+        console.log("WebSocket disconnected");
+      };
+
+      setWs(websocket);
+    };
+
+    loadSession();
+    connectWebSocket();
+
+    // Poll for participants
+    const participantInterval = setInterval(async () => {
+      try {
+        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
+        setParticipants(response.data);
+      } catch (error) {
+        console.error("Failed to fetch participants:", error);
+      }
+    }, 2000);
+
+    return () => {
+      if (ws) {
+        ws.close();
+      }
+      clearInterval(participantInterval);
+    };
+  }, [sessionCode, token]);
+
+  const startQuiz = async () => {
+    try {
+      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/start/`, {}, {
+        headers: { Authorization: `Token ${token}` }
+      });
+      setSession(response.data);
+      setQuizStarted(true);
+      setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+      
+      // Notify participants via WebSocket
+      if (ws) {
+        ws.send(JSON.stringify({ action: 'start_quiz' }));
+      }
+    } catch (error) {
+      console.error("Failed to start quiz:", error);
+      alert("Failed to start quiz");
     }
-    setCurrentIndex(nextIndex);
-    const q = quiz.questions[nextIndex];
-    setPhase("playing");
-    broadcastQuestion(q);
-    // schedule reveal -> scoreboard -> next
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setPhase("reveal");
-      setTimeout(() => {
-        setPhase("scoreboard");
-        setTimeout(() => {
-          startNext();
-        }, 10000); // scoreboard 10s
-      }, 5000); // reveal 5s
-    }, q.timer_seconds * 1000);
-  }, [quiz, currentIndex, broadcastQuestion]);
-
-  const endQuiz = () => {
-    clearTimeout(timerRef.current);
-    setPhase("finished");
   };
 
-  // Placeholder loader: the QuizManagement page should navigate here with an active session and we could fetch the quiz by code
-  useEffect(() => {
-    const load = async () => {
-      try {
-        // Optional: implement an endpoint to fetch quiz by session code; for now reuse last chosen quiz in localStorage
-        const cached = localStorage.getItem("activeQuizJson");
-        if (cached) setQuiz(JSON.parse(cached));
-      } catch (e) {}
-    };
-    load();
-  }, []);
+  const endQuiz = async () => {
+    try {
+      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/end/`, {}, {
+        headers: { Authorization: `Token ${token}` }
+      });
+      setSession(response.data);
+      setQuizStarted(false);
+      
+      // Notify participants via WebSocket
+      if (ws) {
+        ws.send(JSON.stringify({ action: 'end_quiz' }));
+      }
+      
+      navigate(`/result/${sessionCode}`);
+    } catch (error) {
+      console.error("Failed to end quiz:", error);
+      alert("Failed to end quiz");
+    }
+  };
 
-  return (
-    <div style={{padding:20}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-        <h2 style={{margin:0}}>Active Quiz — Session {sessionCode}</h2>
-        <div style={{display:"flex",gap:8}}>
-          <button onClick={() => navigate(`/result/${sessionCode}`)}>Open Results</button>
-          <button onClick={endQuiz} style={{background:"#e53935",color:"#fff",border:"none",padding:"8px 12px",borderRadius:6}}>End Quiz</button>
+  const endSessionAndReturn = async () => {
+    if (quizStarted) {
+      const shouldEnd = window.confirm("The quiz is currently active. Do you want to end it and return to quiz management?");
+      if (!shouldEnd) return;
+    }
+    
+    try {
+      await axios.post(`http://localhost:8000/api/session/${sessionCode}/end/`, {}, {
+        headers: { Authorization: `Token ${token}` }
+      });
+      
+      // Notify participants via WebSocket
+      if (ws) {
+        ws.send(JSON.stringify({ action: 'end_quiz' }));
+      }
+      
+      navigate("/admin/quiz-management");
+    } catch (error) {
+      console.error("Failed to end session:", error);
+      alert("Failed to end session");
+    }
+  };
+
+  const nextQuizSet = async () => {
+    try {
+      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/next/`, {}, {
+        headers: { Authorization: `Token ${token}` }
+      });
+      
+      if (response.data.message === "All quiz sets completed") {
+        setSession(response.data.session);
+        setQuizStarted(false);
+        navigate(`/result/${sessionCode}`);
+      } else {
+        setSession(response.data);
+        setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+        setQuestionIndex(0);
+        setQuizSetIndex(quizSetIndex + 1);
+        
+        // Notify participants via WebSocket
+        if (ws) {
+          ws.send(JSON.stringify({ action: 'next_quiz_set' }));
+        }
+      }
+    } catch (error) {
+      console.error("Failed to move to next quiz set:", error);
+      alert("Failed to move to next quiz set");
+    }
+  };
+
+  const broadcastQuestion = (question) => {
+    if (ws) {
+      ws.send(JSON.stringify({
+        action: 'broadcast_question',
+        question: question,
+        expires_in: question.timer_seconds
+      }));
+    }
+  };
+
+  if (loading) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+      }}>
+        <div style={{
+          background: "#fff",
+          padding: 40,
+          borderRadius: 12,
+          textAlign: "center"
+        }}>
+          <h2>Loading...</h2>
         </div>
       </div>
+    );
+  }
 
-      {!quiz && <div>Loading quiz details...</div>}
+  if (!session) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+      }}>
+        <div style={{
+          background: "#fff",
+          padding: 40,
+          borderRadius: 12,
+          textAlign: "center"
+        }}>
+          <h2>Session not found</h2>
+        </div>
+      </div>
+    );
+  }
 
-      {quiz && (
-        <div style={{marginTop:16}}>
-          <div style={{marginBottom:12,fontWeight:700}}>{quiz.title}</div>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
-            {quiz.questions.map((q, idx) => (
-              <div key={q.id || idx} style={{border:"1px solid #ddd",borderRadius:8,padding:10,minWidth:220}}>
-                <div style={{fontWeight:700}}>Q{idx+1}</div>
-                <div style={{fontSize:12,color:"#666",marginBottom:6}}>{q.text.slice(0,80)}</div>
-                <div style={{fontSize:12}}>Timer: {q.timer_seconds}s</div>
-              </div>
-            ))}
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+      padding: 20
+    }}>
+      <div style={{
+        maxWidth: 1200,
+        margin: "0 auto",
+        background: "#fff",
+        borderRadius: 12,
+        padding: 24,
+        boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
+      }}>
+        <div style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 24,
+          borderBottom: "2px solid #f0f0f0",
+          paddingBottom: 16
+        }}>
+          <div>
+            <h1 style={{ margin: "0 0 8px 0", color: "#333" }}>Start Quiz</h1>
+            <p style={{ margin: 0, color: "#666" }}>
+              Session ID: <strong>{sessionCode}</strong>
+            </p>
           </div>
-
-          <div style={{display:"flex",gap:8}}>
-            <button disabled={phase!=="idle" && phase!=="scoreboard" && phase!=="finished"} onClick={startNext} style={{padding:"10px 14px",background:"#4caf50",color:"#fff",border:"none",borderRadius:6}}>Start {currentIndex < 0 ? "Quiz" : "Next Question"}</button>
-          </div>
-
-          <div style={{marginTop:16}}>
-            <div>Phase: {phase}</div>
-            {currentIndex>=0 && quiz.questions[currentIndex] && (
-              <div style={{marginTop:8}}>
-                <div style={{fontWeight:700}}>Current: Q{currentIndex+1}</div>
-                <div>{quiz.questions[currentIndex].text}</div>
-              </div>
+          <div style={{ display: "flex", gap: 12 }}>
+            <button
+              onClick={endSessionAndReturn}
+              style={{
+                padding: "10px 16px",
+                borderRadius: 8,
+                border: "2px solid #ff4757",
+                background: "#fff",
+                color: "#ff4757",
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              End Session
+            </button>
+            {!quizStarted ? (
+              <button
+                onClick={startQuiz}
+                style={{
+                  padding: "12px 24px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "#4caf50",
+                  color: "#fff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontSize: 16
+                }}
+              >
+                Start Quiz
+              </button>
+            ) : (
+              <button
+                onClick={endQuiz}
+                style={{
+                  padding: "12px 24px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "#ff4757",
+                  color: "#fff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontSize: 16
+                }}
+              >
+                End Quiz
+              </button>
             )}
           </div>
         </div>
-      )}
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 24 }}>
+          <div>
+            <h2 style={{ color: "#333", marginBottom: 16 }}>
+              Quiz Sets ({session.quiz_sets?.length || 0})
+            </h2>
+            
+            {session.quiz_sets?.map((sessionQuizSet, index) => (
+              <div
+                key={sessionQuizSet.id}
+                style={{
+                  border: "2px solid #e0e0e0",
+                  borderRadius: 12,
+                  padding: 20,
+                  marginBottom: 16,
+                  background: sessionQuizSet.completed ? "#f8f9fa" : "#fff",
+                  opacity: sessionQuizSet.completed ? 0.7 : 1
+                }}
+              >
+                <div style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center"
+                }}>
+                  <div>
+                    <h3 style={{
+                      margin: "0 0 8px 0",
+                      color: "#333",
+                      fontSize: 18
+                    }}>
+                      {sessionQuizSet.quiz_set.title}
+                    </h3>
+                    <p style={{
+                      margin: 0,
+                      color: "#666",
+                      fontSize: 14
+                    }}>
+                      {sessionQuizSet.quiz_set.questions?.length || 0} questions
+                    </p>
+                    {sessionQuizSet.completed && (
+                      <span style={{
+                        background: "#4caf50",
+                        color: "#fff",
+                        padding: "4px 8px",
+                        borderRadius: 4,
+                        fontSize: 12,
+                        fontWeight: 600
+                      }}>
+                        Completed
+                      </span>
+                    )}
+                  </div>
+                  {quizStarted && session.current_quiz_set?.id === sessionQuizSet.quiz_set.id && (
+                    <span style={{
+                      background: "#ff9800",
+                      color: "#fff",
+                      padding: "6px 12px",
+                      borderRadius: 6,
+                      fontSize: 12,
+                      fontWeight: 600
+                    }}>
+                      Active
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {quizStarted && session.current_quiz_set && (
+              <div style={{
+                border: "2px solid #4caf50",
+                borderRadius: 12,
+                padding: 20,
+                marginTop: 24,
+                background: "#f1f8e9"
+              }}>
+                <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
+                  Current Quiz Set: {session.current_quiz_set.title}
+                </h3>
+                <div style={{ display: "flex", gap: 12 }}>
+                  <button
+                    onClick={() => {
+                      if (currentQuestion) {
+                        broadcastQuestion(currentQuestion);
+                      }
+                    }}
+                    style={{
+                      padding: "10px 20px",
+                      borderRadius: 8,
+                      border: "none",
+                      background: "#6a11cb",
+                      color: "#fff",
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Broadcast Current Question
+                  </button>
+                  <button
+                    onClick={nextQuizSet}
+                    style={{
+                      padding: "10px 20px",
+                      borderRadius: 8,
+                      border: "none",
+                      background: "#ff9800",
+                      color: "#fff",
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Next Quiz Set
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h3 style={{ color: "#333", marginBottom: 16 }}>
+              Participants ({participants.length})
+            </h3>
+            <div style={{
+              border: "1px solid #e0e0e0",
+              borderRadius: 8,
+              padding: 16,
+              maxHeight: 400,
+              overflowY: "auto"
+            }}>
+              {participants.length === 0 ? (
+                <p style={{ textAlign: "center", color: "#666" }}>
+                  No participants yet
+                </p>
+              ) : (
+                participants.map((participant, index) => (
+                  <div
+                    key={participant.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "8px 0",
+                      borderBottom: index < participants.length - 1 ? "1px solid #f0f0f0" : "none"
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, color: "#333" }}>
+                      {participant.username}
+                    </span>
+                    <span style={{ color: "#666", fontSize: 14 }}>
+                      {participant.score} pts
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

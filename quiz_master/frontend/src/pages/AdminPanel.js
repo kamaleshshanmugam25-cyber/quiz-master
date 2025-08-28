@@ -107,7 +107,16 @@ const createSession = async () => {
         <Typography variant="h4" gutterBottom sx={{mb:0}}>
           Quiz Master — Admin Panel
         </Typography>
-        <Button variant="outlined" onClick={()=>navigate("/admin/quiz-management")}>
+        <Button 
+          variant="contained" 
+          onClick={()=>navigate("/admin/quiz-management")}
+          sx={{
+            background: "#6a11cb",
+            "&:hover": {
+              background: "#5a0bb8"
+            }
+          }}
+        >
           Quiz Management
         </Button>
       </Box>

@@ -2,7 +2,7 @@ import json
 import asyncio
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
-from .models import QuizSession, Participant, Question, Choice, AnswerRecord
+from .models import QuizSession, Participant, Question, Choice, AnswerRecord, SessionQuizSet
 import time
 
 # In-memory runtime sessions map (dev only): keyed by session_code
@@ -12,7 +12,9 @@ import time
 #   "question_start": ts_ms,
 #   "clients": set(),
 #   "usernames": set(),
-#   "active": True
+#   "active": True,
+#   "current_quiz_set_id": None,
+#   "quiz_sets": [...]
 # }
 runtime_sessions = {}
 
@@ -24,7 +26,16 @@ class QuizConsumer(AsyncWebsocketConsumer):
         await self.accept()
         # init runtime entry
         if self.session_code not in runtime_sessions:
-            runtime_sessions[self.session_code] = {"current_q": None, "counts": {}, "question_start": None, "clients": set(), "usernames": set(), "active": True}
+            runtime_sessions[self.session_code] = {
+                "current_q": None, 
+                "counts": {}, 
+                "question_start": None, 
+                "clients": set(), 
+                "usernames": set(), 
+                "active": True,
+                "current_quiz_set_id": None,
+                "quiz_sets": []
+            }
         runtime_sessions[self.session_code]["clients"].add(self.channel_name)
 
     async def disconnect(self, close_code):
@@ -75,6 +86,18 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 # broadcast graph update
                 await self.channel_layer.group_send(self.group_name, {"type":"send_json", "payload": {"type":"graph_update","choice_id": selected_choice_id, "counts": rs['counts']}})
 
+        # Admin starts quiz: {action:'start_quiz'}
+        elif action == 'start_quiz':
+            await self._start_quiz()
+
+        # Admin ends quiz: {action:'end_quiz'}
+        elif action == 'end_quiz':
+            await self._end_quiz()
+
+        # Admin moves to next quiz set: {action:'next_quiz_set'}
+        elif action == 'next_quiz_set':
+            await self._next_quiz_set()
+
     async def send_json(self, event):
         # helper: send any JSON payload
         payload = event.get('payload')
@@ -93,6 +116,29 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs['current_q'] = None
         rs['counts'] = {}
         rs['question_start'] = None
+
+    async def _start_quiz(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs['active'] = True
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_started"}})
+
+    async def _end_quiz(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs['active'] = False
+            rs['current_q'] = None
+            rs['counts'] = {}
+            rs['question_start'] = None
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_ended"}})
+
+    async def _next_quiz_set(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs['current_q'] = None
+            rs['counts'] = {}
+            rs['question_start'] = None
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "next_quiz_set"}})
 
     @sync_to_async
     def _persist_answer(self, username, selected_choice_id, response_time_ms, question):

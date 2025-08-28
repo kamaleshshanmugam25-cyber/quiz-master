@@ -35,15 +35,29 @@ class Choice(models.Model):
 
 class QuizSession(models.Model):
     uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
-    quiz = models.ForeignKey(QuizSet, on_delete=models.CASCADE)
     code = models.CharField(max_length=8, db_index=True)
     host = models.ForeignKey('User', null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
     started = models.BooleanField(default=False)
     finished = models.BooleanField(default=False)
+    current_quiz_set = models.ForeignKey('QuizSet', null=True, blank=True, on_delete=models.SET_NULL, related_name='active_sessions')
 
     def __str__(self):
-        return f"{self.quiz.title} ({self.code})"
+        return f"Session {self.code}"
+
+class SessionQuizSet(models.Model):
+    session = models.ForeignKey(QuizSession, related_name='quiz_sets', on_delete=models.CASCADE)
+    quiz_set = models.ForeignKey(QuizSet, on_delete=models.CASCADE)
+    order = models.IntegerField(default=0)
+    completed = models.BooleanField(default=False)
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['order']
+        unique_together = ['session', 'quiz_set']
+
+    def __str__(self):
+        return f"{self.session.code} - {self.quiz_set.title}"
 
 class Participant(models.Model):
     session = models.ForeignKey(QuizSession, related_name='participants', on_delete=models.CASCADE)

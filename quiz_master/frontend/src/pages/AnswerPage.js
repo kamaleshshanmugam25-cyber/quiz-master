@@ -279,7 +279,7 @@ export default function AnswerPage() {
             </h2>
 
             <div style={{ display: "grid", gap: 12 }}>
-              {currentQuestion.choices.map((choice) => (
+              {currentQuestion.choices.map((choice, idx) => (
                 <button
                   key={choice.id}
                   onClick={() => handleAnswer(choice.id)}
@@ -297,7 +297,7 @@ export default function AnswerPage() {
                     transition: "all 0.2s ease"
                   }}
                 >
-                  {choice.text}
+                  {`${String.fromCharCode(65 + idx)}. ${choice.text}`}
                 </button>
               ))}
             </div>

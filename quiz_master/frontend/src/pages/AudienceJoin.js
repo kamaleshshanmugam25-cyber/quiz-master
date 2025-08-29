@@ -55,7 +55,7 @@ export default function AudienceJoin() {
         <h1 style={{ marginTop: 0, marginBottom: 24, color: "#333" }}>Join Quiz Session</h1>
         <p style={{ marginBottom: 24, color: "#666" }}>Enter your details to join the quiz</p>
         
-        <div style={{ marginBottom: 16 }}>
+        <div style={{ marginBottom: 16 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
           <input
             type="text"
             placeholder="Enter your username"
@@ -73,7 +73,7 @@ export default function AudienceJoin() {
           />
         </div>
         
-        <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 24 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
           <input
             type="text"
             placeholder="Enter session ID"

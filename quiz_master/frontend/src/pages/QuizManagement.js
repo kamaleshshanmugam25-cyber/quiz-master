@@ -1,32 +1,24 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Button } from "@mui/material";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 
+
 export default function QuizManagement() {
+  const [isHovered, setIsHovered] = useState(false);
   const navigate = useNavigate();
   const [savedSets, setSavedSets] = useState([]);
   const [selectedSets, setSelectedSets] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [activeSession, setActiveSession] = useState(null);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [quizSetsResponse, activeSessionResponse] = await Promise.all([
-          axios.get("http://localhost:8000/api/quizsets/", {
-            headers: { Authorization: `Token ${token}` },
-          }),
-          axios.get("http://localhost:8000/api/active_session/", {
-            headers: { Authorization: `Token ${token}` },
-          })
-        ]);
-        
+        const quizSetsResponse = await axios.get("http://localhost:8000/api/quizsets/", {
+          headers: { Authorization: `Token ${token}` },
+        });
         setSavedSets(quizSetsResponse.data || []);
-        
-        if (activeSessionResponse.data && !activeSessionResponse.data.active) {
-          setActiveSession(activeSessionResponse.data);
-        }
       } catch (e) {
         console.error(e);
         if (e.response?.status === 401 || e.response?.status === 403) navigate("/admin-login");
@@ -57,6 +49,10 @@ export default function QuizManagement() {
         { headers: { Authorization: `Token ${token}` } }
       );
       const code = r.data.code;
+       // Open synchronized audience tab with QR code & live join list
+      const audienceUrl = `${window.location.origin}/audience/${code}`;
+      window.open(audienceUrl, "_blank", "noopener,noreferrer");
+
       navigate(`/admin/active/${code}`);
     } catch (e) {
       console.error(e);
@@ -79,11 +75,7 @@ export default function QuizManagement() {
     }
   };
 
-  const goToActiveSession = () => {
-    if (activeSession) {
-      navigate(`/admin/active/${activeSession.code}`);
-    }
-  };
+  
 
   return (
     <div style={{
@@ -110,72 +102,64 @@ export default function QuizManagement() {
           <h1 style={{ margin: 0, color: "#333" }}>Quiz Management</h1>
           <div style={{ display: "flex", gap: 12 }}>
             <button
-              onClick={() => navigate("/admin")}
-              style={{
-                padding: "10px 16px",
-                borderRadius: 8,
-                border: "2px solid #6a11cb",
-                background: "#fff",
-                color: "#6a11cb",
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              Back to Admin
-            </button>
+  onClick={() => navigate("/admin")}
+  style={{
+    padding: "10px 16px",
+    borderRadius: 8,
+    border: "2px solid #6a11cb",
+    background: "#fff",
+    color: "#6a11cb",
+    fontWeight: 600,
+    cursor: "pointer",
+    transition: "all 0.3s ease",
+  }}
+  onMouseEnter={(e) => {
+    e.currentTarget.style.transform = "translateY(-2px)";
+    e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)";
+  }}
+  onMouseLeave={(e) => {
+    e.currentTarget.style.transform = "translateY(0)";
+    e.currentTarget.style.boxShadow = "none";
+  }}
+  onMouseDown={(e) => {
+    e.currentTarget.style.transform = "scale(0.95)";
+  }}
+  onMouseUp={(e) => {
+    e.currentTarget.style.transform = "translateY(-2px)";
+  }}
+>
+  Back to Admin
+</button>
+
             <button
-              onClick={createSession}
-              disabled={selectedSets.length === 0 || loading}
-              style={{
-                padding: "10px 20px",
-                borderRadius: 8,
-                border: "none",
-                background: selectedSets.length === 0 || loading ? "#ccc" : "#4caf50",
-                color: "#fff",
-                fontWeight: 600,
-                cursor: selectedSets.length === 0 || loading ? "not-allowed" : "pointer"
-              }}
-            >
-              {loading ? "Creating..." : "Session Creation"}
-            </button>
+      className="button-hover"
+      onClick={createSession}
+      disabled={selectedSets.length === 0 || loading}
+      style={{
+        padding: "10px 20px",
+        borderRadius: 8,
+        border: "none",
+        background: selectedSets.length === 0 || loading ? "#ccc" : "#4caf50",
+        color: "#fff",
+        fontWeight: 600,
+        cursor: selectedSets.length === 0 || loading ? "not-allowed" : "pointer",
+        transition: "all 0.3s ease",
+        transform: isHovered ? "translateY(-2px)" : "none",
+        boxShadow: isHovered
+          ? "0 4px 10px rgba(0, 0, 0, 0.2)"
+          : "none"
+      }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onMouseDown={(e) => { if (!(selectedSets.length === 0 || loading)) { e.currentTarget.style.transform = "scale(0.95)"; } }}
+      onMouseUp={(e) => { if (!(selectedSets.length === 0 || loading)) { e.currentTarget.style.transform = "translateY(-2px)"; } }}
+    >
+      {loading ? "Creating..." : "Session Creation"}
+    </button>
           </div>
         </div>
 
-        {activeSession && (
-          <div style={{
-            background: "#fff3cd",
-            border: "1px solid #ffeaa7",
-            borderRadius: 8,
-            padding: 16,
-            marginBottom: 24,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center"
-          }}>
-            <div>
-              <h3 style={{ margin: "0 0 4px 0", color: "#856404" }}>
-                Active Session Found
-              </h3>
-              <p style={{ margin: 0, color: "#856404" }}>
-                You have an active session: <strong>{activeSession.code}</strong>
-              </p>
-            </div>
-            <button
-              onClick={goToActiveSession}
-              style={{
-                padding: "8px 16px",
-                borderRadius: 6,
-                border: "none",
-                background: "#ffc107",
-                color: "#000",
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              Go to Session
-            </button>
-          </div>
-        )}
+        
 
         <div style={{ marginBottom: 24 }}>
           <h2 style={{ color: "#333", marginBottom: 16 }}>Saved Quiz Sets</h2>
@@ -224,21 +208,27 @@ export default function QuizManagement() {
                         {quizSet.questions?.length || 0} questions
                       </p>
                     </div>
-                    <button
-                      onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
-                      style={{
-                        padding: "10px 20px",
-                        borderRadius: 8,
-                        border: "none",
-                        background: isSelected ? "#ff4757" : "#6a11cb",
-                        color: "#fff",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        minWidth: 100
-                      }}
-                    >
-                      {isSelected ? "Added" : "Add to Start"}
-                    </button>
+                    <Button
+  sx={{
+    padding: "10px 20px",
+    borderRadius: "8px",
+    background: isSelected ? "#ff4757" : "#6a11cb",
+    color: "#fff",
+    fontWeight: 600,
+    cursor: "pointer",
+    minWidth: "100px",
+    transition: "all 0.3s ease",
+    "&:hover": {
+      background: isSelected ? "#e84141" : "#4a0fa8",
+      transform: "translateY(-2px)",
+      boxShadow: "0 4px 10px rgba(106, 17, 203, 0.4)"
+    }
+  }}
+  onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
+>
+  {isSelected ? "Added" : "Add to Start"}
+</Button>
+
                   </div>
                 </div>
               );
@@ -285,20 +275,32 @@ export default function QuizManagement() {
                     </span>
                   </div>
                   <button
-                    onClick={() => removeFromStart(quizSet.id)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 6,
-                      border: "none",
-                      background: "#ff4757",
-                      color: "#fff",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      fontSize: 12
-                    }}
-                  >
-                    Remove
-                  </button>
+  onClick={() => removeFromStart(quizSet.id)}
+  style={{
+    padding: "6px 12px",
+    borderRadius: 6,
+    border: "none",
+    background: "#ff4757",
+    color: "#fff",
+    fontWeight: 600,
+    cursor: "pointer",
+    fontSize: 12,
+    transition: "all 0.3s ease",
+  }}
+  onMouseEnter={(e) => {
+    e.currentTarget.style.transform = "translateY(-2px)";
+    e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)";
+  }}
+  onMouseLeave={(e) => {
+    e.currentTarget.style.transform = "translateY(0)";
+    e.currentTarget.style.boxShadow = "none";
+  }}
+  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+  onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+>
+  Remove
+</button>
+
                 </div>
               ))}
             </div>

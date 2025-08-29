@@ -357,7 +357,7 @@ export default function HostActiveQuiz() {
             </div>
           </div>
           <div style={{ display: "flex", gap: 12 }}>
-            <button
+            <button className="button-hover"
               onClick={endSessionAndReturn}
               style={{
                 padding: "10px 16px",
@@ -368,11 +368,15 @@ export default function HostActiveQuiz() {
                 fontWeight: 600,
                 cursor: "pointer"
               }}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+              onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+              onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
             >
               End Session
             </button>
             {!quizStarted ? (
-              <button
+              <button className="button-hover"
                 onClick={startQuiz}
                 disabled={participants.length === 0}
                 style={{
@@ -385,11 +389,15 @@ export default function HostActiveQuiz() {
                   cursor: participants.length === 0 ? "not-allowed" : "pointer",
                   fontSize: 16
                 }}
+                onMouseEnter={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; } }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                onMouseDown={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "scale(0.95)"; } }}
+                onMouseUp={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; } }}
               >
                 {participants.length === 0 ? "Waiting for Participants" : "Start Quiz"}
               </button>
             ) : (
-              <button
+              <button className="button-hover"
                 onClick={endQuiz}
                 style={{
                   padding: "12px 24px",
@@ -401,6 +409,10 @@ export default function HostActiveQuiz() {
                   cursor: "pointer",
                   fontSize: 16
                 }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
               >
                 End Quiz
               </button>
@@ -487,7 +499,7 @@ export default function HostActiveQuiz() {
                   Current Quiz Set: {session.current_quiz_set.title}
                 </h3>
                 <div style={{ display: "flex", gap: 12 }}>
-                  <button
+                  <button className="button-hover"
                     onClick={() => {
                       if (currentQuestion) {
                         broadcastQuestion(currentQuestion);
@@ -502,10 +514,14 @@ export default function HostActiveQuiz() {
                       fontWeight: 600,
                       cursor: "pointer"
                     }}
+                    onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                    onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                    onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
                   >
                     Broadcast Current Question
                   </button>
-                  <button
+                  <button className="button-hover"
                     onClick={nextQuizSet}
                     style={{
                       padding: "10px 20px",
@@ -516,6 +532,10 @@ export default function HostActiveQuiz() {
                       fontWeight: 600,
                       cursor: "pointer"
                     }}
+                    onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 152, 0, 0.4)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                    onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                    onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
                   >
                     Next Quiz Set
                   </button>

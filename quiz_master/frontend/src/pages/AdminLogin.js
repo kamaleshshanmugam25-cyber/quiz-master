@@ -77,6 +77,12 @@ export default function AdminLogin() {
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              loginAdmin();
+            }
+          }}
           fullWidth
           sx={{ mb: 2 }}
         />
@@ -85,6 +91,12 @@ export default function AdminLogin() {
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              loginAdmin();
+            }
+          }}
           fullWidth
           sx={{ mb: 3 }}
         />

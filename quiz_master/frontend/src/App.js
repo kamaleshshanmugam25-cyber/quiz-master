@@ -9,6 +9,7 @@ import Landing from "./pages/Landing";
 import Lobby from "./pages/Lobby";
 import QuizManagement from "./pages/QuizManagement";
 import HostActiveQuiz from "./pages/HostActiveQuiz";
+import AudienceDisplay from "./pages/AudienceDisplay";
 
 function App() {
   return (
@@ -23,6 +24,7 @@ function App() {
         <Route path="/lobby/:sessionCode" element={<Lobby />} />
         <Route path="/answer/:sessionCode" element={<AnswerPage />} />
         <Route path="/result/:sessionCode" element={<ResultPage />} />
+        <Route path="/audience/:sessionCode" element={<AudienceDisplay />} />
       </Routes>
     </Router>
   );

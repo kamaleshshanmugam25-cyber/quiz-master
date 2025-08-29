@@ -36,3 +36,21 @@
     transform: rotate(360deg);
   }
 }
+
+/* Generic button hover effects for the app */
+.button-hover {
+  transition: background-color 0.3s ease, transform 0.2s ease, filter 0.2s ease;
+}
+
+.button-hover:hover {
+  transform: scale(1.05);
+  filter: brightness(0.92);
+  cursor: pointer;
+}
+
+.button-hover:disabled,
+.button-hover:disabled:hover {
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}

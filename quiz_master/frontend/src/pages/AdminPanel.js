@@ -242,6 +242,12 @@ const createSession = async () => {
               placeholder="Enter Quiz Title..."
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  saveQuiz();
+                }
+              }}
               sx={{ 
                 mb: 3,
                 "& .MuiOutlinedInput-root": {
@@ -329,6 +335,12 @@ const createSession = async () => {
                     label="Question Text"
                     value={q.text}
                     onChange={(e) => updateQuestion(i, { ...q, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        saveQuiz();
+                      }
+                    }}
                     sx={{ mb: 2 }}
                   />
                   
@@ -340,6 +352,12 @@ const createSession = async () => {
                     onChange={(e) =>
                       updateQuestion(i, { ...q, timer_seconds: Number(e.target.value) })
                     }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        saveQuiz();
+                      }
+                    }}
                     sx={{ mb: 2, width: "150px" }}
                   />
                   
@@ -362,6 +380,12 @@ const createSession = async () => {
                               idx === ci ? { ...x, text: e.target.value } : x
                             );
                             updateQuestion(i, { ...q, choices: nc });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveQuiz();
+                            }
                           }}
                           sx={{ flexGrow: 1 }}
                         />

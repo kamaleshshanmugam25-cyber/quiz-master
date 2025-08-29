@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 
@@ -9,6 +9,11 @@ export default function HostActiveQuiz() {
   const [participants, setParticipants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const wsRef = useRef(null);
+  const isConnectingRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
+  const pendingMessageRef = useRef(null);
   const [quizStarted, setQuizStarted] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -35,26 +40,63 @@ export default function HostActiveQuiz() {
     };
 
     const connectWebSocket = () => {
+      if (isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) {
+        return;
+      }
+
       const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
       const websocket = new WebSocket(wsUrl);
+      isConnectingRef.current = true;
 
       websocket.onopen = () => {
-        console.log("WebSocket connected");
+        console.log("WebSocket connected in HostActiveQuiz");
+        setWsConnected(true);
+        isConnectingRef.current = false;
+        reconnectAttemptsRef.current = 0;
+        // Flush any pending message (e.g., broadcast clicked while reconnecting)
+        if (pendingMessageRef.current) {
+          try {
+            websocket.send(pendingMessageRef.current);
+          } catch (e) {
+            console.warn("Failed to flush pending message:", e);
+          }
+          pendingMessageRef.current = null;
+        }
       };
 
       websocket.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        console.log("WebSocket message:", data);
-      };
+  try {
+    const data = event.data ? JSON.parse(event.data) : null;
+    if (data && data.type) {
+      // Safe to access data.type now
+      // Your existing logic here
+    } else {
+      // Handle cases where data or data.type is not present
+    }
+  } catch (error) {
+    console.error("WebSocket message parsing error:", error);
+  }
+};
 
       websocket.onerror = (error) => {
-        console.error("WebSocket error:", error);
+        console.error("WebSocket error in HostActiveQuiz:", error);
+        setWsConnected(false);
       };
 
-      websocket.onclose = () => {
-        console.log("WebSocket disconnected");
+      websocket.onclose = (event) => {
+        console.log("WebSocket disconnected in HostActiveQuiz");
+        setWsConnected(false);
+        isConnectingRef.current = false;
+        if (event.code !== 1000) {
+          reconnectAttemptsRef.current += 1;
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current - 1), 10000);
+          setTimeout(connectWebSocket, delay);
+        } else {
+          reconnectAttemptsRef.current = 0;
+        }
       };
 
+      wsRef.current = websocket;
       setWs(websocket);
     };
 
@@ -72,8 +114,9 @@ export default function HostActiveQuiz() {
     }, 2000);
 
     return () => {
-      if (ws) {
-        ws.close();
+      if (wsRef.current) {
+        wsRef.current.close(1000, "Leaving host page");
+        wsRef.current = null;
       }
       clearInterval(participantInterval);
     };
@@ -81,16 +124,28 @@ export default function HostActiveQuiz() {
 
   const startQuiz = async () => {
     try {
+      console.log("Starting quiz...");
+      console.log("WebSocket status:", wsConnected ? "Connected" : "Not connected");
+      console.log("WebSocket object:", ws ? "Exists" : "Not exists");
+      
       const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/start/`, {}, {
         headers: { Authorization: `Token ${token}` }
       });
+      console.log("Quiz started successfully:", response.data);
       setSession(response.data);
       setQuizStarted(true);
       setCurrentQuestion(response.data.current_quiz_set.questions[0]);
       
       // Notify participants via WebSocket
-      if (ws) {
-        ws.send(JSON.stringify({ action: 'start_quiz' }));
+      if (ws && wsConnected) {
+        console.log("Sending start_quiz WebSocket message");
+        const message = JSON.stringify({ action: 'start_quiz' });
+        console.log("WebSocket message to send:", message);
+        ws.send(message);
+        console.log("WebSocket message sent successfully");
+      } else {
+        console.warn("WebSocket not connected, but quiz started via REST API");
+        console.log("WebSocket connection status:", { ws: !!ws, wsConnected });
       }
     } catch (error) {
       console.error("Failed to start quiz:", error);
@@ -169,12 +224,54 @@ export default function HostActiveQuiz() {
   };
 
   const broadcastQuestion = (question) => {
-    if (ws) {
-      ws.send(JSON.stringify({
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        const payload = {
+          action: 'broadcast_question',
+          question: question,
+          expires_in: question.timer_seconds
+        };
+        wsRef.current.send(JSON.stringify(payload));
+      } catch (err) {
+        console.error("Failed to send broadcast over WebSocket:", err);
+        setWsConnected(false);
+      }
+    } else {
+      console.warn("Cannot broadcast: WebSocket not open. Retrying connect...");
+      // Attempt to reconnect quickly and inform the UI via state
+      setWsConnected(false);
+      isConnectingRef.current = false;
+      reconnectAttemptsRef.current = 0;
+      pendingMessageRef.current = JSON.stringify({
         action: 'broadcast_question',
         question: question,
         expires_in: question.timer_seconds
-      }));
+      });
+      // Kick a connect attempt if needed
+      if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+        // lightweight trigger; connectWebSocket guards parallel attempts
+        setTimeout(() => {
+          // re-use existing connectWebSocket within effect scope
+          const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
+          if (!isConnectingRef.current) {
+            try {
+              const websocket = new WebSocket(wsUrl);
+              isConnectingRef.current = true;
+              websocket.onopen = () => {
+                setWsConnected(true);
+                isConnectingRef.current = false;
+                if (pendingMessageRef.current) {
+                  try { websocket.send(pendingMessageRef.current); } catch {}
+                  pendingMessageRef.current = null;
+                }
+              };
+              websocket.onclose = () => { setWsConnected(false); isConnectingRef.current = false; };
+              wsRef.current = websocket;
+              setWs(websocket);
+            } catch {}
+          }
+        }, 0);
+      }
     }
   };
 
@@ -247,6 +344,17 @@ export default function HostActiveQuiz() {
             <p style={{ margin: 0, color: "#666" }}>
               Session ID: <strong>{sessionCode}</strong>
             </p>
+            <div style={{ 
+              marginTop: 8,
+              padding: "4px 8px", 
+              background: wsConnected ? "#4caf50" : "#ff4757", 
+              color: "#fff", 
+              borderRadius: 4,
+              fontSize: 12,
+              display: "inline-block"
+            }}>
+              {wsConnected ? "Connected" : "Connecting..."}
+            </div>
           </div>
           <div style={{ display: "flex", gap: 12 }}>
             <button
@@ -266,18 +374,19 @@ export default function HostActiveQuiz() {
             {!quizStarted ? (
               <button
                 onClick={startQuiz}
+                disabled={participants.length === 0}
                 style={{
                   padding: "12px 24px",
                   borderRadius: 8,
                   border: "none",
-                  background: "#4caf50",
+                  background: participants.length === 0 ? "#ccc" : "#4caf50",
                   color: "#fff",
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: participants.length === 0 ? "not-allowed" : "pointer",
                   fontSize: 16
                 }}
               >
-                Start Quiz
+                {participants.length === 0 ? "Waiting for Participants" : "Start Quiz"}
               </button>
             ) : (
               <button
@@ -458,5 +567,3 @@ export default function HostActiveQuiz() {
     </div>
   );
 }
-
-

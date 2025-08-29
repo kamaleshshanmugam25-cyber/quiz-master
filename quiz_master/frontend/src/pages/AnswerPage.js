@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import axios from "axios";
 
 export default function AnswerPage() {
   const { sessionCode } = useParams();
@@ -13,16 +14,28 @@ export default function AnswerPage() {
   const [ws, setWs] = useState(null);
   const [answered, setAnswered] = useState(false);
   const [startTime, setStartTime] = useState(null);
+  const [wsConnected, setWsConnected] = useState(false);
   const timerRef = useRef(null);
+  const wsRef = useRef(null);
+  const isConnectingRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
   const playerName = localStorage.getItem("playerName");
 
   useEffect(() => {
+    const token = localStorage.getItem("authToken");
+
     const connectWebSocket = () => {
+      if (isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) {
+        return;
+      }
+
       const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
       const websocket = new WebSocket(wsUrl);
+      isConnectingRef.current = true;
 
       websocket.onopen = () => {
-        console.log("WebSocket connected");
+        console.log("WebSocket connected in AnswerPage");
+        setWsConnected(true);
         // Join the session
         websocket.send(JSON.stringify({
           action: 'join',
@@ -31,17 +44,33 @@ export default function AnswerPage() {
       };
 
       websocket.onmessage = (event) => {
-        const data = JSON.parse(event.data);
+        let data = null;
+        try {
+          if (event && typeof event.data === "string" && event.data.trim() !== "") {
+            data = JSON.parse(event.data);
+          } else if (event && typeof event.data === "object" && event.data !== null) {
+            data = event.data;
+          }
+        } catch (e) {
+          console.warn("Received non-JSON WebSocket message in AnswerPage:", event?.data);
+          return; // Ignore malformed payloads safely
+        }
+        if (!data || typeof data !== "object") {
+          return; // Ignore null/empty messages
+        }
+        console.log("WebSocket message received in AnswerPage:", data);
         
-      if (data.type === 'question') {
+        if (data.type === 'question') {
+          console.log("Question received:", data.question);
           setCurrentQuestion(data.question);
           setTimeLeft(data.expires_in);
           setPhase("question");
           setSelectedChoice(null);
-        setAnswered(false);
+          setAnswered(false);
           setStartTime(Date.now());
           setCounts({});
         } else if (data.type === 'question_closed') {
+          console.log("Question closed, showing reveal");
           setPhase("reveal");
           setCounts(data.counts);
           // Show correct answer for 5 seconds
@@ -52,7 +81,7 @@ export default function AnswerPage() {
               setPhase("waiting");
             }, 10000);
           }, 5000);
-      } else if (data.type === 'graph_update') {
+        } else if (data.type === 'graph_update') {
           setCounts(data.counts);
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${sessionCode}`);
@@ -60,22 +89,59 @@ export default function AnswerPage() {
       };
 
       websocket.onerror = (error) => {
-        console.error("WebSocket error:", error);
+        console.error("WebSocket error in AnswerPage:", error);
+        setWsConnected(false);
       };
 
-      websocket.onclose = () => {
-        console.log("WebSocket disconnected");
-        setTimeout(connectWebSocket, 3000);
+      websocket.onclose = (event) => {
+        console.log("WebSocket disconnected in AnswerPage");
+        setWsConnected(false);
+        isConnectingRef.current = false;
+        if (event.code !== 1000) {
+          reconnectAttemptsRef.current += 1;
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current - 1), 10000);
+          setTimeout(connectWebSocket, delay);
+        } else {
+          reconnectAttemptsRef.current = 0;
+        }
       };
 
+      wsRef.current = websocket;
       setWs(websocket);
     };
 
+    const getAuthHeaders = () => (token ? { Authorization: `Token ${token}` } : {});
+
+    const checkSessionStatus = async () => {
+      try {
+        let session = null;
+        if (token) {
+          const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/`, { headers: getAuthHeaders() });
+          session = response.data;
+        } else {
+          const validate = await axios.get(`http://localhost:8000/api/validate-pin/${sessionCode}/`);
+          session = validate?.data?.valid ? { started: true } : { started: false };
+        }
+        
+        if (session.started && session.current_quiz_set) {
+          console.log("Session is already started, setting up for questions");
+          setPhase("waiting");
+        } else if (!session.started) {
+          console.log("Session not started yet, waiting...");
+          setPhase("waiting");
+        }
+      } catch (error) {
+        console.error("Failed to check session status:", error);
+      }
+    };
+
     connectWebSocket();
+    checkSessionStatus();
 
     return () => {
-      if (ws) {
-        ws.close();
+      if (wsRef.current) {
+        wsRef.current.close(1000, "Leaving page");
+        wsRef.current = null;
       }
       if (timerRef.current) {
         clearInterval(timerRef.current);
@@ -111,9 +177,9 @@ export default function AnswerPage() {
     
     const responseTime = Date.now() - startTime;
     
-    if (ws) {
+    if (ws && wsConnected) {
       ws.send(JSON.stringify({
-      action: 'answer',
+        action: 'answer',
         username: playerName,
         question_id: currentQuestion.id,
         selected_choice_id: choiceId,
@@ -150,16 +216,25 @@ export default function AnswerPage() {
           boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
         }}>
           <h2 style={{ margin: "0 0 16px 0", color: "#333" }}>Waiting for Question</h2>
-          <p style={{ margin: 0, color: "#666" }}>
+          <p style={{ margin: "0 0 16px 0", color: "#666" }}>
             The host will broadcast the next question shortly...
           </p>
+          <div style={{ 
+            padding: "8px 16px", 
+            background: wsConnected ? "#4caf50" : "#ff4757", 
+            color: "#fff", 
+            borderRadius: 6,
+            fontSize: 14
+          }}>
+            {wsConnected ? "Connected" : "Connecting..."}
+          </div>
         </div>
       </div>
     );
   }
 
   if (phase === "question" && currentQuestion) {
-  return (
+    return (
       <div style={{
         minHeight: "100vh",
         background: "linear-gradient(135deg,#6a11cb,#2575fc)",
@@ -223,9 +298,9 @@ export default function AnswerPage() {
                   }}
                 >
                   {choice.text}
-          </button>
-        ))}
-      </div>
+                </button>
+              ))}
+            </div>
           </div>
 
           {answered && (
@@ -352,8 +427,8 @@ export default function AnswerPage() {
             ))}
           </div>
         </div>
-    </div>
-  );
+      </div>
+    );
   }
 
   return null;

@@ -26,7 +26,20 @@ export default function Lobby() {
       };
 
       websocket.onmessage = (event) => {
-        const data = JSON.parse(event.data);
+        let data = null;
+        try {
+          if (event && typeof event.data === "string" && event.data.trim() !== "") {
+            data = JSON.parse(event.data);
+          } else if (event && typeof event.data === "object" && event.data !== null) {
+            data = event.data;
+          }
+        } catch (e) {
+          console.warn("Received non-JSON WebSocket message in Lobby:", event?.data);
+          return;
+        }
+        if (!data || typeof data !== "object") {
+          return;
+        }
         
         if (data.type === 'lobby_update') {
           setParticipants(data.participants);

@@ -25,12 +25,16 @@ SECRET_KEY = 'django-insecure-hvsk&ldy#2h8i^imwk0di8y*v4e6ah=#56n-sfu87^xd1x8z80
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    "localhost",
+    "127.0.0.1",
+]
 
 
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -44,7 +48,8 @@ INSTALLED_APPS = [
     "corsheaders",
 ]
 
-ASGI_APPLICATION = 'backend.routing.application'
+ASGI_APPLICATION = 'backend.asgi.application'
+WSGI_APPLICATION = 'backend.wsgi.application'
 
 CHANNEL_LAYERS = {
     "default": {

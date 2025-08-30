@@ -55,7 +55,7 @@ def create_session(request):
     
     # Generate unique session code
     while True:
-        code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        code = ''.join(random.choices(string.digits, k=6))
         if not QuizSession.objects.filter(code=code).exists():
             break
     
@@ -77,7 +77,7 @@ def create_session(request):
     return Response({"code": session.code, "session_id": session.id})
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def session_quiz(request, code):
     session = get_object_or_404(QuizSession, code=code)
     serializer = QuizSessionSerializer(session)
@@ -113,7 +113,7 @@ def join_session(request, code):
 @permission_classes([AllowAny])
 def session_participants(request, code):
     try:
-        session = QuizSession.objects.get(code=code, finished=False)
+        session = QuizSession.objects.get(code=code)
         participants = session.participants.all()
         serializer = ParticipantSerializer(participants, many=True)
         return Response(serializer.data)
@@ -218,14 +218,14 @@ def admin_register(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_login(request):
-    email = request.data.get('email')
+    username = request.data.get('username')
     password = request.data.get('password')
 
-    if not email or not password:
-        return Response({'error': 'email and password required'}, status=status.HTTP_400_BAD_REQUEST)
+    if not username or not password:
+        return Response({'error': 'username and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        user = User.objects.get(email=email, is_staff=True)
+        user = User.objects.get(username=username, is_staff=True)
     except User.DoesNotExist:
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 

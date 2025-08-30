@@ -13,12 +13,20 @@ import {
   IconButton,
   TextField,
   Typography,
-  Stack
+  Stack,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import SaveIcon from "@mui/icons-material/Save";
 import SecurityIcon from "@mui/icons-material/Security";
 import SettingsIcon from "@mui/icons-material/Settings";
+import DashboardIcon from "@mui/icons-material/Dashboard";
+import PeopleIcon from "@mui/icons-material/People";
+import AssessmentIcon from "@mui/icons-material/Assessment";
+import MenuIcon from "@mui/icons-material/Menu";
 
 function emptyChoice() {
   return { text: "", is_correct: false };
@@ -29,6 +37,15 @@ export default function AdminPanel() {
   const [questions, setQuestions] = useState([]);
   const [sessionCode, setSessionCode] = useState(null);
   const navigate = useNavigate();
+  const [menuExpanded, setMenuExpanded] = useState(false);
+
+  const menuItems = [
+    { name: "Dashboard", icon: <DashboardIcon />, onClick: () => console.log("Dashboard clicked") },
+    { name: "Quiz Management", icon: <SecurityIcon />, onClick: () => navigate("/admin/quiz-management") },
+    { name: "Users", icon: <PeopleIcon />, onClick: () => console.log("Users clicked") },
+    { name: "Reports", icon: <AssessmentIcon />, onClick: () => console.log("Reports clicked") },
+    { name: "Settings", icon: <SettingsIcon />, onClick: () => console.log("Settings clicked") }
+  ];
 
   const addQuestion = () =>
     setQuestions([
@@ -104,23 +121,111 @@ const createSession = async () => {
 
 
   return (
-    <Box sx={{ 
-      minHeight: "100vh",
-      background: "linear-gradient(135deg, #f5f5dc, #f0f0e0)",
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      {/* Decorative Background Elements */}
-      <Box sx={{
-        position: "absolute",
-        top: 20,
-        left: 20,
-        color: "rgba(0,0,0,0.1)",
-        fontSize: "2rem"
+          <Box sx={{ 
+        minHeight: "100vh",
+        background: "linear-gradient(135deg, #f5f5dc, #f0f0e0)",
+        position: "relative",
+        overflow: "hidden"
       }}>
-        <SettingsIcon sx={{ fontSize: "inherit" }} />
-      </Box>
-      
+        {/* Collapsible Menubar */}
+        <Box
+          sx={{
+            position: "fixed",
+            top: 20,
+            left: 20,
+            zIndex: 1000,
+            background: menuExpanded ? "rgba(255, 255, 255, 0.95)" : "transparent",
+            backdropFilter: menuExpanded ? "blur(10px)" : "none",
+            borderRadius: "12px",
+            boxShadow: menuExpanded ? "0 8px 32px rgba(0, 0, 0, 0.1)" : "none",
+            transition: "all 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
+            overflow: "hidden",
+            width: menuExpanded ? 240 : 60,
+            transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(0) skewX(0deg) scale(1)",
+            transformOrigin: "left center"
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              padding: "8px",
+              borderBottom: menuExpanded ? "1px solid rgba(0, 0, 0, 0.1)" : "none",
+              background: menuExpanded ? "transparent" : "rgba(255, 255, 255, 0.95)",
+              borderRadius: "8px",
+              boxShadow: menuExpanded ? "none" : "0 4px 16px rgba(0, 0, 0, 0.1)"
+            }}
+          >
+            <IconButton
+              onClick={() => setMenuExpanded(!menuExpanded)}
+              sx={{
+                color: "#6a11cb",
+                "&:hover": {
+                  background: "rgba(106, 17, 203, 0.1)"
+                }
+              }}
+            >
+              <MenuIcon />
+            </IconButton>
+            {menuExpanded && (
+              <Typography
+                variant="subtitle2"
+                sx={{
+                  color: "#6a11cb",
+                  fontWeight: 600,
+                  ml: 1,
+                  whiteSpace: "nowrap",
+                  opacity: menuExpanded ? 1 : 0,
+                  transition: "opacity 0.3s ease"
+                }}
+              >
+                Menu
+              </Typography>
+            )}
+          </Box>
+          
+          <List sx={{ 
+            padding: 0, 
+            minWidth: menuExpanded ? 240 : 60,
+            transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(-100%) skewX(-5deg) scale(0.95)",
+            transition: "transform 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
+            transformOrigin: "left center",
+            visibility: menuExpanded ? "visible" : "hidden"
+          }}>
+            {menuItems.map((item, index) => (
+              <ListItem
+                key={item.name}
+                button
+                onClick={item.onClick}
+                sx={{
+                  padding: "12px 16px",
+                  color: "#6a11cb",
+                  opacity: menuExpanded ? 1 : 0,
+                  transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(-30px) skewX(-3deg) scale(0.9)",
+                  transition: `all 0.4s cubic-bezier(0.4, 0, 0.2, 1) ${index * 0.08}s`,
+                  "&:hover": {
+                    background: "rgba(106, 17, 203, 0.1)",
+                    transform: menuExpanded ? "translateX(8px) skewX(0deg) scale(1.02)" : "translateX(-30px) skewX(-3deg) scale(0.9)"
+                  }
+                }}
+              >
+                <ListItemIcon sx={{ color: "#6a11cb", minWidth: 40 }}>
+                  {item.icon}
+                </ListItemIcon>
+                <ListItemText 
+                  primary={item.name} 
+                  sx={{ 
+                    opacity: menuExpanded ? 1 : 0,
+                    transition: "opacity 0.4s ease",
+                    transitionDelay: `${index * 0.08}s`
+                  }}
+                />
+              </ListItem>
+            ))}
+          </List>
+        </Box>
+
+        {/* Decorative Background Elements */}  
       {/* Scattered dots decoration */}
       {[...Array(8)].map((_, i) => (
         <Box
@@ -170,26 +275,6 @@ const createSession = async () => {
           
           {/* Navigation Buttons */}
           <Box sx={{ display: "flex", justifyContent: "center", gap: 2, mb: 3 }}>
-            <Button 
-              variant="contained" 
-              onClick={()=>navigate("/admin/quiz-management")}
-              sx={{
-                background: "#6a11cb",
-                borderRadius: "25px",
-                px: 3,
-                py: 1.5,
-                fontWeight: 600,
-                boxShadow: "0 4px 12px rgba(106, 17, 203, 0.3)",
-                "&:hover": {
-                  background: "#5a0bb8",
-                  transform: "translateY(-2px)",
-                  boxShadow: "0 6px 16px rgba(106, 17, 203, 0.4)"
-                },
-                transition: "all 0.3s ease"
-              }}
-            >
-              Quiz Management
-            </Button>
             <Button 
               variant="outlined" 
               onClick={() => {
@@ -486,33 +571,7 @@ const createSession = async () => {
         right: 20,
         zIndex: 10
       }}>
-        <Box sx={{
-          background: "#f5f5dc",
-          borderRadius: "20px",
-          padding: "16px 20px",
-          maxWidth: 250,
-          boxShadow: "0 4px 15px rgba(0,0,0,0.1)",
-          position: "relative",
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            bottom: -10,
-            right: 30,
-            width: 0,
-            height: 0,
-            borderLeft: "10px solid transparent",
-            borderRight: "10px solid transparent",
-            borderTop: "10px solid #f5f5dc"
-          }
-        }}>
-          <Typography variant="body2" sx={{ 
-            color: "#374151", 
-            fontWeight: 500,
-            textAlign: "center"
-          }}>
-            Ready to cook some tricky questions? 🧠
-          </Typography>
-        </Box>
+        
       </Box>
 
       <style jsx>{`

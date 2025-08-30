@@ -9,7 +9,50 @@ export default function Lobby() {
   const [sessionInfo, setSessionInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState(null);
-  const playerName = localStorage.getItem("playerName");
+  const [playerName, setPlayerName] = useState(() => {
+    // Get playerName specific to this session to prevent conflicts
+    const sessionPlayerName = localStorage.getItem(`playerName_${sessionCode}`);
+    const globalPlayerName = localStorage.getItem("playerName");
+    console.log("Lobby - Session-specific playerName:", sessionPlayerName);
+    console.log("Lobby - Global playerName:", globalPlayerName);
+    return sessionPlayerName || globalPlayerName;
+  });
+  
+  // Debug logging to check playerName value
+  console.log("Lobby - playerName from state:", playerName);
+  console.log("Lobby - sessionCode:", sessionCode);
+
+  // Log initial playerName when component mounts
+  useEffect(() => {
+    console.log("Lobby - Component mounted with playerName:", playerName);
+    console.log("Lobby - localStorage playerName:", localStorage.getItem("playerName"));
+  }, []);
+
+  // Monitor localStorage changes for playerName
+  useEffect(() => {
+    const checkPlayerName = () => {
+      const sessionPlayerName = localStorage.getItem(`playerName_${sessionCode}`);
+      const globalPlayerName = localStorage.getItem("playerName");
+      console.log("Lobby - Checking localStorage, session-specific:", sessionPlayerName, "global:", globalPlayerName, "state:", playerName);
+      
+      // Only update if playerName is empty/undefined, don't overwrite with another user's name
+      if (!playerName && (sessionPlayerName || globalPlayerName)) {
+        const newPlayerName = sessionPlayerName || globalPlayerName;
+        console.log("Lobby - Setting initial playerName to:", newPlayerName);
+        setPlayerName(newPlayerName);
+      } else if (playerName && sessionPlayerName && sessionPlayerName !== playerName) {
+        console.log("Lobby - WARNING: Session localStorage changed from", playerName, "to", sessionPlayerName, "- NOT updating to prevent overwrite");
+      }
+    };
+
+    // Check immediately
+    checkPlayerName();
+    
+    // Set up interval to check for changes
+    const interval = setInterval(checkPlayerName, 1000);
+    
+    return () => clearInterval(interval);
+  }, [playerName, sessionCode]);
 
   useEffect(() => {
     const connectWebSocket = () => {
@@ -17,7 +60,7 @@ export default function Lobby() {
       const websocket = new WebSocket(wsUrl);
 
       websocket.onopen = () => {
-        console.log("WebSocket connected");
+        console.log("Lobby - WebSocket connected, joining with playerName:", playerName);
         // Join the session
         websocket.send(JSON.stringify({
           action: 'join',
@@ -42,6 +85,8 @@ export default function Lobby() {
         }
         
         if (data.type === 'lobby_update') {
+          console.log("Lobby - Received lobby_update:", data);
+          console.log("Lobby - Setting participants to:", data.participants);
           setParticipants(data.participants);
         } else if (data.type === 'quiz_started') {
           navigate(`/answer/${sessionCode}`);
@@ -82,7 +127,10 @@ export default function Lobby() {
     const participantInterval = setInterval(async () => {
       try {
         const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
-        setParticipants(response.data.map(p => p.username));
+        console.log("Lobby - API participants response:", response.data);
+        const usernames = response.data.map(p => p.username);
+        console.log("Lobby - Setting participants from API to:", usernames);
+        setParticipants(usernames);
       } catch (error) {
         console.error("Failed to fetch participants:", error);
       }

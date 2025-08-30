@@ -22,6 +22,7 @@ export default function AudienceJoin() {
       
       if (response.data) {
         localStorage.setItem("playerName", username.trim());
+        localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
         localStorage.setItem("sessionId", sessionId.trim());
         navigate(`/lobby/${encodeURIComponent(sessionId)}`);
       }

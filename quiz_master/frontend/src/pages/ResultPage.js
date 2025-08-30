@@ -198,7 +198,7 @@ export default function ResultPage() {
                     color: sessionQuizSet.completed ? "#4caf50" : "#666",
                     fontWeight: 600
                   }}>
-                    {sessionQuizSet.completed ? "Completed" : "Not Started"}
+                    {sessionQuizSet.completed ? "Completed" : "completed"}
                   </span>
                 </div>
               ))}
@@ -208,7 +208,7 @@ export default function ResultPage() {
 
         <div style={{ textAlign: "center" }}>
           <button
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/admin")}
             style={{
               padding: "12px 24px",
               borderRadius: 8,

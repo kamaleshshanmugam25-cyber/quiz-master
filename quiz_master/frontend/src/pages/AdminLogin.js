@@ -1,46 +1,147 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { Box, TextField, Button, Typography, Paper } from "@mui/material";
+import { 
+  Box, 
+  TextField, 
+  Button, 
+  Typography, 
+  Paper, 
+  CircularProgress,
+  Alert,
+  Snackbar
+} from "@mui/material";
 import QuizIcon from "@mui/icons-material/Quiz";
 
 export default function AdminLogin() {
-  const [email, setEmail] = useState("");
+  const [isLoginMode, setIsLoginMode] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [alertMessage, setAlertMessage] = useState("");
+  const [alertSeverity, setAlertSeverity] = useState("success");
+  const [showAlert, setShowAlert] = useState(false);
+  
+  // Login form state
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  
+  // Register form state
+  const [regUsername, setRegUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  
   const navigate = useNavigate();
 
-  // ------------------- Login Staff Admin -------------------
-  const loginAdmin = async () => {
-    if (!email || !password) return alert("Enter email + password");
+  const handleLogin = async () => {
+    if (!username || !password) {
+      setAlertMessage("Please enter both username and password");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
+    }
+
+    setLoading(true);
     try {
-      const r = await axios.post("http://localhost:8000/api/admin-login/", { email, password });
-      if (r.data.token) {
-        localStorage.setItem("authToken", r.data.token);
-        axios.defaults.headers.common['Authorization'] = `Token ${r.data.token}`;
-        navigate("/admin"); // redirect to admin dashboard
+      const response = await axios.post("http://localhost:8000/api/admin-login/", { 
+        username, 
+        password 
+      }, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+      
+      if (response.data.token) {
+        localStorage.setItem("authToken", response.data.token);
+        axios.defaults.headers.common['Authorization'] = `Token ${response.data.token}`;
+        navigate("/admin");
       } else {
-        alert("No token returned!");
+        setAlertMessage("No token returned!");
+        setAlertSeverity("error");
+        setShowAlert(true);
       }
-    } catch (err) {
-      alert(err.response?.data?.error || "Server error");
+    } catch (error) {
+      if (error.response?.status === 400) {
+        setAlertMessage("Invalid username or password");
+      } else if (error.response?.status === 401) {
+        setAlertMessage("Invalid username or password");
+      } else {
+        setAlertMessage(error.response?.data?.error || "Login failed. Please try again.");
+      }
+      setAlertSeverity("error");
+      setShowAlert(true);
+    } finally {
+      setLoading(false);
     }
   };
 
-  // ------------------- Register Staff Admin -------------------
-  const registerAdmin = async () => {
-    if (!email || !password) return alert("Enter email + password");
-    try {
-      const r = await axios.post("http://localhost:8000/api/admin-register/", { email, password });
-      if (r.data.token) {
-        localStorage.setItem("authToken", r.data.token);
-        axios.defaults.headers.common['Authorization'] = `Token ${r.data.token}`;
-        navigate("/admin"); // redirect to admin dashboard
-      } else {
-        alert("No token returned!");
-      }
-    } catch (err) {
-      alert(err.response?.data?.error || "Server error");
+  const handleRegister = async () => {
+    if (!regUsername || !email || !regPassword || !confirmPassword) {
+      setAlertMessage("Please fill in all fields");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
     }
+
+    if (regPassword !== confirmPassword) {
+      setAlertMessage("Passwords do not match");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await axios.post("http://localhost:8000/api/admin-register/", { 
+        username: regUsername,
+        email, 
+        password: regPassword 
+      }, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+      
+      if (response.data.token) {
+        // Registration successful, show success message and switch to login
+        setAlertMessage("Registration successful! Please login with your credentials.");
+        setAlertSeverity("success");
+        setShowAlert(true);
+        setIsLoginMode(true);
+        setRegUsername("");
+        setEmail("");
+        setRegPassword("");
+        setConfirmPassword("");
+      } else {
+        setAlertMessage("Registration failed. Please try again.");
+        setAlertSeverity("error");
+        setShowAlert(true);
+      }
+    } catch (error) {
+      setAlertMessage(error.response?.data?.error || "Registration failed. Please try again.");
+      setAlertSeverity("error");
+      setShowAlert(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const switchToRegister = () => {
+    setIsLoginMode(false);
+    setUsername("");
+    setPassword("");
+  };
+
+  const switchToLogin = () => {
+    setIsLoginMode(true);
+    setRegUsername("");
+    setEmail("");
+    setRegPassword("");
+    setConfirmPassword("");
+  };
+
+  const handleCloseAlert = () => {
+    setShowAlert(false);
   };
 
   return (
@@ -69,78 +170,180 @@ export default function AdminLogin() {
           Quiz Master
         </Typography>
         <Typography variant="subtitle1" sx={{ mb: 3, color: "#555" }}>
-          Admin Login / Register
+          {isLoginMode ? "Admin Login" : "Admin Registration"}
         </Typography>
 
-        <TextField
-          label="Email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              loginAdmin();
-            }
-          }}
-          fullWidth
-          sx={{ mb: 2 }}
-        />
-        <TextField
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              loginAdmin();
-            }
-          }}
-          fullWidth
-          sx={{ mb: 3 }}
-        />
+        {isLoginMode ? (
+          // Login Form
+          <Box component="form" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
+            <TextField
+              label="Username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              fullWidth
+              sx={{ mb: 2 }}
+              disabled={loading}
+              required
+            />
+            <TextField
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              fullWidth
+              sx={{ mb: 3 }}
+              disabled={loading}
+              required
+            />
 
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={loginAdmin}
-          fullWidth
-          sx={{
-            paddingY: 1.5,
-            fontWeight: "bold",
-            fontSize: 16,
-            textTransform: "none",
-            mb: 2,
-            background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
-            "&:hover": { background: "linear-gradient(135deg, #2575fc 0%, #6a11cb 100%)" },
-          }}
-        >
-          Login
-        </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              color="primary"
+              fullWidth
+              disabled={loading}
+              sx={{
+                paddingY: 1.5,
+                fontWeight: "bold",
+                fontSize: 16,
+                textTransform: "none",
+                mb: 2,
+                background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+                "&:hover": { 
+                  background: "linear-gradient(135deg, #2575fc 0%, #6a11cb 100%)" 
+                },
+                "&:disabled": {
+                  background: "#ccc"
+                }
+              }}
+            >
+              {loading ? (
+                <CircularProgress size={24} color="inherit" />
+              ) : (
+                "Login"
+              )}
+            </Button>
 
-        <Button
-          variant="outlined"
-          color="primary"
-          onClick={registerAdmin}
-          fullWidth
-          sx={{
-            paddingY: 1.5,
-            fontWeight: "bold",
-            fontSize: 16,
-            textTransform: "none",
-            borderColor: "#6a11cb",
-            color: "#6a11cb",
-            "&:hover": {
-              backgroundColor: "#f3f3f3",
-              borderColor: "#2575fc",
-              color: "#2575fc",
-            },
-          }}
-        >
-          Register
-        </Button>
+            <Typography variant="body2" sx={{ color: "#666" }}>
+              Don't have an account?{" "}
+              <span
+                onClick={switchToRegister}
+                style={{
+                  color: "#6a11cb",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  textDecoration: "underline"
+                }}
+              >
+                Register
+              </span>
+            </Typography>
+          </Box>
+        ) : (
+          // Register Form
+          <Box component="form" onSubmit={(e) => { e.preventDefault(); handleRegister(); }}>
+            <TextField
+    label="Username"
+    type="text"
+    value={regUsername}
+    onChange={(e) => setRegUsername(e.target.value)}
+    fullWidth
+    sx={{ mb: 2 }}
+    disabled={loading}
+    required
+  />
+            <TextField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              fullWidth
+              sx={{ mb: 2 }}
+              disabled={loading}
+              required
+            />
+            <TextField
+              label="Password"
+              type="password"
+              value={regPassword}
+              onChange={(e) => setRegPassword(e.target.value)}
+              fullWidth
+              sx={{ mb: 2 }}
+              disabled={loading}
+              required
+            />
+            <TextField
+              label="Confirm Password"
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              fullWidth
+              sx={{ mb: 3 }}
+              disabled={loading}
+              required
+            />
+
+            <Button
+              type="submit"
+              variant="contained"
+              color="primary"
+              fullWidth
+              disabled={loading}
+              sx={{
+                paddingY: 1.5,
+                fontWeight: "bold",
+                fontSize: 16,
+                textTransform: "none",
+                mb: 2,
+                background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+                "&:hover": { 
+                  background: "linear-gradient(135deg, #2575fc 0%, #6a11cb 100%)" 
+                },
+                "&:disabled": {
+                  background: "#ccc"
+                }
+              }}
+            >
+              {loading ? (
+                <CircularProgress size={24} color="inherit" />
+              ) : (
+                "Register"
+              )}
+            </Button>
+
+            <Typography variant="body2" sx={{ color: "#666" }}>
+              Already have an account?{" "}
+              <span
+                onClick={switchToLogin}
+                style={{
+                  color: "#6a11cb",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  textDecoration: "underline"
+                }}
+              >
+                Login
+              </span>
+            </Typography>
+          </Box>
+        )}
       </Paper>
+
+      <Snackbar
+        open={showAlert}
+        autoHideDuration={6000}
+        onClose={handleCloseAlert}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert 
+          onClose={handleCloseAlert} 
+          severity={alertSeverity} 
+          sx={{ width: '100%' }}
+        >
+          {alertMessage}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

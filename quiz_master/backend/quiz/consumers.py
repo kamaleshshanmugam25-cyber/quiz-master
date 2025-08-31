@@ -98,6 +98,10 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == 'next_quiz_set':
             await self._next_quiz_set()
 
+        # Admin moves to next question: {action:'next_question'}
+        elif action == 'next_question':
+            await self._next_question()
+
     async def send_json(self, event):
         # helper: send any JSON payload
         payload = event.get('payload')
@@ -139,6 +143,14 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs['counts'] = {}
             rs['question_start'] = None
             await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "next_quiz_set"}})
+
+    async def _next_question(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs['current_q'] = None
+            rs['counts'] = {}
+            rs['question_start'] = None
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "next_question"}})
 
     @sync_to_async
     def _persist_answer(self, username, selected_choice_id, response_time_ms, question):

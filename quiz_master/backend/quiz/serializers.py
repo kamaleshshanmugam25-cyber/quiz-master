@@ -29,6 +29,27 @@ class QuizSetSerializer(serializers.ModelSerializer):
                 Choice.objects.create(question=question, **c_data)
         return quizset
 
+    def update(self, instance, validated_data):
+        # Update quiz set title
+        instance.title = validated_data.get('title', instance.title)
+        instance.save()
+        
+        # Handle questions update if provided
+        if 'questions' in validated_data:
+            questions_data = validated_data['questions']
+            
+            # Clear existing questions and choices
+            instance.questions.all().delete()
+            
+            # Create new questions and choices
+            for q_data in questions_data:
+                choices_data = q_data.pop('choices')
+                question = Question.objects.create(quiz=instance, **q_data)
+                for c_data in choices_data:
+                    Choice.objects.create(question=question, **c_data)
+        
+        return instance
+
 class SessionQuizSetSerializer(serializers.ModelSerializer):
     quiz_set = QuizSetSerializer(read_only=True)
     quiz_set_id = serializers.IntegerField(write_only=True)

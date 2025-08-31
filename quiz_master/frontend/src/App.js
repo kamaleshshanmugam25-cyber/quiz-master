@@ -8,6 +8,7 @@ import ResultPage from "./pages/ResultPage";
 import Landing from "./pages/Landing";
 import Lobby from "./pages/Lobby";
 import QuizManagement from "./pages/QuizManagement";
+import QuizSetEditor from "./pages/QuizSetEditor";
 import HostActiveQuiz from "./pages/HostActiveQuiz";
 import AudienceDisplay from "./pages/AudienceDisplay";
 
@@ -19,6 +20,7 @@ function App() {
         <Route path="/admin-login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminPanel />} />
         <Route path="/admin/quiz-management" element={<QuizManagement />} />
+        <Route path="/admin/quiz-set/:quizSetId/edit" element={<QuizSetEditor />} />
         <Route path="/admin/active/:sessionCode" element={<HostActiveQuiz />} />
         <Route path="/join" element={<AudienceJoin />} />
         <Route path="/lobby/:sessionCode" element={<Lobby />} />

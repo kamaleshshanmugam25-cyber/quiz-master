@@ -73,16 +73,15 @@ export default function AnswerPage() {
           console.log("Question closed, showing reveal");
           setPhase("reveal");
           setCounts(data.counts);
-          // Show correct answer for 5 seconds
+          // Show correct answer for 5 seconds, then go back to waiting
           setTimeout(() => {
-            setPhase("scoreboard");
-            // Show scoreboard for 10 seconds
-            setTimeout(() => {
-              setPhase("waiting");
-            }, 10000);
+            setPhase("waiting");
           }, 5000);
         } else if (data.type === 'graph_update') {
           setCounts(data.counts);
+        } else if (data.type === 'next_question') {
+          setPhase("waiting");
+          setCurrentQuestion(null);
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${sessionCode}`);
         }
@@ -379,57 +378,7 @@ export default function AnswerPage() {
     );
   }
 
-  if (phase === "scoreboard") {
-    return (
-      <div style={{
-        minHeight: "100vh",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-        padding: 20
-      }}>
-        <div style={{
-          maxWidth: 800,
-          margin: "0 auto",
-          background: "#fff",
-          borderRadius: 12,
-          padding: 32,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
-        }}>
-          <h1 style={{ margin: "0 0 24px 0", color: "#333", textAlign: "center" }}>
-            Question Results
-          </h1>
 
-          <div style={{
-            background: "#f8f9ff",
-            border: "2px solid #e0e0e0",
-            borderRadius: 12,
-            padding: 24
-          }}>
-            <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>Answer Distribution</h3>
-            
-            {currentQuestion?.choices.map((choice) => (
-              <div
-                key={choice.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "12px 0",
-                  borderBottom: "1px solid #f0f0f0"
-                }}
-              >
-                <span style={{ fontWeight: 600, color: "#333" }}>
-                  {choice.text}
-                </span>
-                <span style={{ color: "#666" }}>
-                  {counts[choice.id] || 0} votes
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return null;
 }

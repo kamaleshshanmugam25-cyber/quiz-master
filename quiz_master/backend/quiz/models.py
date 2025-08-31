@@ -41,6 +41,7 @@ class QuizSession(models.Model):
     started = models.BooleanField(default=False)
     finished = models.BooleanField(default=False)
     current_quiz_set = models.ForeignKey('QuizSet', null=True, blank=True, on_delete=models.SET_NULL, related_name='active_sessions')
+    current_question_index = models.IntegerField(default=0)  # Track current question within quiz set
 
     def __str__(self):
         return f"Session {self.code}"

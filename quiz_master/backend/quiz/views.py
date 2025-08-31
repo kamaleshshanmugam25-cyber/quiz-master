@@ -30,6 +30,53 @@ def quizsets(request):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def quizset_detail(request, quizset_id):
+    try:
+        quizset = QuizSet.objects.get(id=quizset_id)
+    except QuizSet.DoesNotExist:
+        return Response({"error": "Quiz set not found"}, status=status.HTTP_404_NOT_FOUND)
+    
+    if request.method == 'GET':
+        serializer = QuizSetSerializer(quizset)
+        return Response(serializer.data)
+    
+    elif request.method == 'PUT':
+        serializer = QuizSetSerializer(quizset, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    elif request.method == 'DELETE':
+        quizset.delete()
+        return Response({"message": "Quiz set deleted successfully"}, status=status.HTTP_204_NO_CONTENT)
+
+@api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def question_detail(request, quizset_id, question_id):
+    try:
+        quizset = QuizSet.objects.get(id=quizset_id)
+        question = quizset.questions.get(id=question_id)
+    except (QuizSet.DoesNotExist, Question.DoesNotExist):
+        return Response({"error": "Question not found"}, status=status.HTTP_404_NOT_FOUND)
+    
+    if request.method == 'GET':
+        serializer = QuestionSerializer(question)
+        return Response(serializer.data)
+    
+    elif request.method == 'PUT':
+        serializer = QuestionSerializer(question, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    elif request.method == 'DELETE':
+        question.delete()
+        return Response({"message": "Question deleted successfully"}, status=status.HTTP_204_NO_CONTENT)
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def active_session(request):
@@ -131,6 +178,7 @@ def start_quiz(request, code):
         # Set the first quiz set as current
         first_quiz_set = session.quiz_sets.first()
         session.current_quiz_set = first_quiz_set.quiz_set
+        session.current_question_index = 0  # Reset to first question
         session.started = True
         session.save()
         
@@ -143,9 +191,30 @@ def start_quiz(request, code):
 @permission_classes([IsAuthenticated])
 def end_quiz(request, code):
     try:
-        session = QuizSession.objects.get(code=code, host=request.user, finished=False)
-        session.finished = True
-        session.save()
+        # Try to find the session regardless of finished status
+        session = QuizSession.objects.get(code=code, host=request.user)
+        
+        # If session is not finished, stop the quiz
+        if not session.finished:
+            session.started = False  # Stop the quiz but don't mark session as finished
+            session.save()
+        
+        serializer = QuizSessionSerializer(session)
+        return Response(serializer.data)
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def end_session(request, code):
+    try:
+        # Try to find the session regardless of finished status
+        session = QuizSession.objects.get(code=code, host=request.user)
+        
+        # If session is not finished, mark it as finished
+        if not session.finished:
+            session.finished = True
+            session.save()
         
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)
@@ -170,6 +239,7 @@ def next_quiz_set(request, code):
         
         if next_session_quiz:
             session.current_quiz_set = next_session_quiz.quiz_set
+            session.current_question_index = 0  # Reset question index for new quiz set
             session.save()
             serializer = QuizSessionSerializer(session)
             return Response(serializer.data)
@@ -179,6 +249,56 @@ def next_quiz_set(request, code):
             session.save()
             serializer = QuizSessionSerializer(session)
             return Response({"message": "All quiz sets completed", "session": serializer.data})
+            
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def next_question(request, code):
+    try:
+        session = QuizSession.objects.get(code=code, host=request.user, finished=False)
+        
+        if not session.current_quiz_set:
+            return Response({"error": "No active quiz set"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Get questions for current quiz set
+        questions = session.current_quiz_set.questions.all().order_by('order')
+        total_questions = questions.count()
+        
+        if total_questions == 0:
+            return Response({"error": "No questions in current quiz set"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if we're at the last question
+        if session.current_question_index >= total_questions - 1:
+            return Response({"error": "Already at the last question of this quiz set"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Move to next question
+        session.current_question_index += 1
+        session.save()
+        
+        # Get the next question
+        next_question = questions[session.current_question_index]
+        
+        serializer = QuizSessionSerializer(session)
+        return Response({
+            "session": serializer.data,
+            "next_question": {
+                "id": next_question.id,
+                "text": next_question.text,
+                "timer_seconds": next_question.timer_seconds,
+                "order": next_question.order,
+                "choices": [
+                    {
+                        "id": choice.id,
+                        "text": choice.text,
+                        "is_correct": choice.is_correct
+                    } for choice in next_question.choices.all()
+                ]
+            },
+            "question_index": session.current_question_index,
+            "total_questions": total_questions
+        })
             
     except QuizSession.DoesNotExist:
         return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)

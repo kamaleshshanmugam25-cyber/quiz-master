@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Button } from "@mui/material";
+import { Button, IconButton } from "@mui/material";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/Delete";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 
@@ -33,6 +35,27 @@ export default function QuizManagement() {
   };
 
   const removeFromStart = (id) => setSelectedSets((prev) => prev.filter((s) => s.id !== id));
+
+  const deleteQuizSet = async (quizSetId) => {
+    if (!window.confirm("Are you sure you want to delete this quiz set? This action cannot be undone.")) {
+      return;
+    }
+
+    try {
+      await axios.delete(`http://localhost:8000/api/quizsets/${quizSetId}/`, {
+        headers: { Authorization: `Token ${token}` }
+      });
+
+      // Remove from saved sets and selected sets
+      setSavedSets(prev => prev.filter(set => set.id !== quizSetId));
+      setSelectedSets(prev => prev.filter(set => set.id !== quizSetId));
+      
+      alert("Quiz set deleted successfully!");
+    } catch (error) {
+      console.error("Failed to delete quiz set:", error);
+      alert("Failed to delete quiz set");
+    }
+  };
 
   const createSession = async () => {
     if (selectedSets.length === 0) {
@@ -208,26 +231,52 @@ export default function QuizManagement() {
                         {quizSet.questions?.length || 0} questions
                       </p>
                     </div>
-                    <Button
-  sx={{
-    padding: "10px 20px",
-    borderRadius: "8px",
-    background: isSelected ? "#ff4757" : "#6a11cb",
-    color: "#fff",
-    fontWeight: 600,
-    cursor: "pointer",
-    minWidth: "100px",
-    transition: "all 0.3s ease",
-    "&:hover": {
-      background: isSelected ? "#e84141" : "#4a0fa8",
-      transform: "translateY(-2px)",
-      boxShadow: "0 4px 10px rgba(106, 17, 203, 0.4)"
-    }
-  }}
-  onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
->
-  {isSelected ? "Added" : "Add to Start"}
-</Button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <IconButton
+                        onClick={() => navigate(`/admin/quiz-set/${quizSet.id}/edit`)}
+                        sx={{
+                          color: "#6a11cb",
+                          "&:hover": {
+                            backgroundColor: "rgba(106, 17, 203, 0.1)"
+                          }
+                        }}
+                        title="Edit Quiz Set"
+                      >
+                        <EditIcon />
+                      </IconButton>
+                      <IconButton
+                        onClick={() => deleteQuizSet(quizSet.id)}
+                        sx={{
+                          color: "#f44336",
+                          "&:hover": {
+                            backgroundColor: "rgba(244, 67, 54, 0.1)"
+                          }
+                        }}
+                        title="Delete Quiz Set"
+                      >
+                        <DeleteIcon />
+                      </IconButton>
+                      <Button
+                        sx={{
+                          padding: "10px 20px",
+                          borderRadius: "8px",
+                          background: isSelected ? "#ff4757" : "#6a11cb",
+                          color: "#fff",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          minWidth: "100px",
+                          transition: "all 0.3s ease",
+                          "&:hover": {
+                            background: isSelected ? "#e84141" : "#4a0fa8",
+                            transform: "translateY(-2px)",
+                            boxShadow: "0 4px 10px rgba(106, 17, 203, 0.4)"
+                          }
+                        }}
+                        onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
+                      >
+                        {isSelected ? "Added" : "Add to Start"}
+                      </Button>
+                    </div>
 
                   </div>
                 </div>

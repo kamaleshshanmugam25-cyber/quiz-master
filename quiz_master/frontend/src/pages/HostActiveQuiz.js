@@ -18,6 +18,7 @@ export default function HostActiveQuiz() {
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [quizSetIndex, setQuizSetIndex] = useState(0);
+  const [questionPhase, setQuestionPhase] = useState("waiting"); // waiting, active, finished
   const token = localStorage.getItem("authToken");
 
   useEffect(() => {
@@ -28,8 +29,10 @@ export default function HostActiveQuiz() {
         });
         setSession(response.data);
         setQuizStarted(response.data.started);
-        if (response.data.current_quiz_set) {
-          setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+        if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
+          const currentIndex = response.data.current_question_index || 0;
+          setCurrentQuestion(response.data.current_quiz_set.questions[currentIndex]);
+          setQuestionIndex(currentIndex);
         }
       } catch (error) {
         console.error("Failed to load session:", error);
@@ -65,18 +68,19 @@ export default function HostActiveQuiz() {
       };
 
       websocket.onmessage = (event) => {
-  try {
-    const data = event.data ? JSON.parse(event.data) : null;
-    if (data && data.type) {
-      // Safe to access data.type now
-      // Your existing logic here
-    } else {
-      // Handle cases where data or data.type is not present
-    }
-  } catch (error) {
-    console.error("WebSocket message parsing error:", error);
-  }
-};
+        try {
+          const data = event.data ? JSON.parse(event.data) : null;
+          if (data && data.type) {
+            if (data.type === 'question_closed') {
+              setQuestionPhase("finished");
+            } else if (data.type === 'next_question') {
+              setQuestionPhase("waiting");
+            }
+          }
+        } catch (error) {
+          console.error("WebSocket message parsing error:", error);
+        }
+      };
 
       websocket.onerror = (error) => {
         console.error("WebSocket error in HostActiveQuiz:", error);
@@ -134,7 +138,11 @@ export default function HostActiveQuiz() {
       console.log("Quiz started successfully:", response.data);
       setSession(response.data);
       setQuizStarted(true);
-      setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+      if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
+        setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+        setQuestionIndex(0);
+        setQuestionPhase("waiting");
+      }
       
       // Notify participants via WebSocket
       if (ws && wsConnected) {
@@ -160,16 +168,27 @@ export default function HostActiveQuiz() {
       });
       setSession(response.data);
       setQuizStarted(false);
+      setCurrentQuestion(null);
+      setQuestionIndex(0);
+      setQuestionPhase("waiting");
       
       // Notify participants via WebSocket
       if (ws) {
         ws.send(JSON.stringify({ action: 'end_quiz' }));
       }
       
-      navigate(`/result/${sessionCode}`);
+      // Stay on the host page instead of navigating to results
     } catch (error) {
       console.error("Failed to end quiz:", error);
-      alert("Failed to end quiz");
+      if (error.response?.status === 404) {
+        // Quiz might already be ended, just update the state
+        setQuizStarted(false);
+        setCurrentQuestion(null);
+        setQuestionIndex(0);
+        setQuestionPhase("waiting");
+      } else {
+        alert("Failed to end quiz");
+      }
     }
   };
 
@@ -180,7 +199,7 @@ export default function HostActiveQuiz() {
     }
     
     try {
-      await axios.post(`http://localhost:8000/api/session/${sessionCode}/end/`, {}, {
+      await axios.post(`http://localhost:8000/api/session/${sessionCode}/end-session/`, {}, {
         headers: { Authorization: `Token ${token}` }
       });
       
@@ -192,7 +211,37 @@ export default function HostActiveQuiz() {
       navigate("/admin/quiz-management");
     } catch (error) {
       console.error("Failed to end session:", error);
-      alert("Failed to end session");
+      if (error.response?.status === 404) {
+        // Session might already be finished, just navigate back
+        navigate("/admin/quiz-management");
+      } else {
+        alert("Failed to end session");
+      }
+    }
+  };
+
+  const nextQuestion = async () => {
+    try {
+      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/next-question/`, {}, {
+        headers: { Authorization: `Token ${token}` }
+      });
+      
+      setSession(response.data.session);
+      setCurrentQuestion(response.data.next_question);
+      setQuestionIndex(response.data.question_index);
+      setQuestionPhase("waiting");
+      
+      // Notify participants via WebSocket
+      if (ws) {
+        ws.send(JSON.stringify({ action: 'next_question' }));
+      }
+    } catch (error) {
+      console.error("Failed to move to next question:", error);
+      if (error.response?.data?.error) {
+        alert(error.response.data.error);
+      } else {
+        alert("Failed to move to next question");
+      }
     }
   };
 
@@ -208,8 +257,11 @@ export default function HostActiveQuiz() {
         navigate(`/result/${sessionCode}`);
       } else {
         setSession(response.data);
-        setCurrentQuestion(response.data.current_quiz_set.questions[0]);
-        setQuestionIndex(0);
+        if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
+          setCurrentQuestion(response.data.current_quiz_set.questions[0]);
+          setQuestionIndex(0);
+          setQuestionPhase("waiting");
+        }
         setQuizSetIndex(quizSetIndex + 1);
         
         // Notify participants via WebSocket
@@ -224,6 +276,7 @@ export default function HostActiveQuiz() {
   };
 
   const broadcastQuestion = (question) => {
+    setQuestionPhase("active");
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       try {
         const payload = {
@@ -498,6 +551,34 @@ export default function HostActiveQuiz() {
                 <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
                   Current Quiz Set: {session.current_quiz_set.title}
                 </h3>
+                {currentQuestion && (
+                  <div style={{ 
+                    marginBottom: 16, 
+                    padding: "8px 12px", 
+                    background: questionPhase === "active" ? "#fff3cd" : questionPhase === "finished" ? "#d4edda" : "#f8f9fa",
+                    border: `2px solid ${questionPhase === "active" ? "#ffeaa7" : questionPhase === "finished" ? "#4caf50" : "#e9ecef"}`,
+                    borderRadius: 8,
+                    fontSize: 14
+                  }}>
+                    <strong>Current Question {questionIndex + 1}:</strong> {currentQuestion.text}
+                    <br />
+                    <span style={{ 
+                      color: questionPhase === "active" ? "#856404" : questionPhase === "finished" ? "#155724" : "#6c757d",
+                      fontSize: 12 
+                    }}>
+                      Status: {questionPhase === "active" ? "Active" : questionPhase === "finished" ? "Finished" : "Waiting"}
+                    </span>
+                    {session.current_quiz_set && session.current_quiz_set.questions && (
+                      <div style={{ 
+                        marginTop: 8, 
+                        fontSize: 12, 
+                        color: "#666" 
+                      }}>
+                        Progress: {questionIndex + 1} of {session.current_quiz_set.questions.length} questions
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div style={{ display: "flex", gap: 12 }}>
                   <button className="button-hover"
                     onClick={() => {
@@ -521,6 +602,58 @@ export default function HostActiveQuiz() {
                   >
                     Broadcast Current Question
                   </button>
+                  <button className="button-hover"
+                    onClick={nextQuestion}
+                    disabled={questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1}
+                    style={{
+                      padding: "10px 20px",
+                      borderRadius: 8,
+                      border: "none",
+                      background: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "#ccc" : "#4caf50",
+                      color: "#fff",
+                      fontWeight: 600,
+                      cursor: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "not-allowed" : "pointer"
+                    }}
+                    onMouseEnter={(e) => { 
+                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                        e.currentTarget.style.transform = "translateY(-2px)"; 
+                        e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; 
+                      }
+                    }}
+                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                    onMouseDown={(e) => { 
+                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                        e.currentTarget.style.transform = "scale(0.95)"; 
+                      }
+                    }}
+                    onMouseUp={(e) => { 
+                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                        e.currentTarget.style.transform = "translateY(-2px)"; 
+                      }
+                    }}
+                  >
+                    Next Question
+                  </button>
+                  {questionPhase === "active" && (
+                    <button className="button-hover"
+                      onClick={() => setQuestionPhase("finished")}
+                      style={{
+                        padding: "10px 20px",
+                        borderRadius: 8,
+                        border: "none",
+                        background: "#ffc107",
+                        color: "#000",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 193, 7, 0.4)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                      onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                      onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+                    >
+                      Mark Finished
+                    </button>
+                  )}
                   <button className="button-hover"
                     onClick={nextQuizSet}
                     style={{

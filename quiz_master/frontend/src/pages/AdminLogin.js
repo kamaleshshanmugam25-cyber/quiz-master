@@ -9,9 +9,11 @@ import {
   Paper, 
   CircularProgress,
   Alert,
-  Snackbar
+  Snackbar,
+  IconButton
 } from "@mui/material";
 import QuizIcon from "@mui/icons-material/Quiz";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 
 export default function AdminLogin() {
   const [isLoginMode, setIsLoginMode] = useState(true);
@@ -152,8 +154,27 @@ export default function AdminLogin() {
         justifyContent: "center",
         alignItems: "center",
         background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+        position: "relative",
       }}
     >
+      {/* Back Button */}
+      <IconButton
+        onClick={() => navigate("/")}
+        sx={{
+          position: "absolute",
+          top: 20,
+          left: 20,
+          backgroundColor: "rgba(255, 255, 255, 0.9)",
+          color: "#6a11cb",
+          "&:hover": {
+            backgroundColor: "rgba(255, 255, 255, 1)",
+          },
+          zIndex: 1000,
+        }}
+      >
+        <ArrowBackIcon />
+      </IconButton>
+
       <Paper
         elevation={12}
         sx={{

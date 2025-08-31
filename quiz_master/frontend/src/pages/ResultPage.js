@@ -167,79 +167,24 @@ export default function ResultPage() {
           )}
         </div>
 
-        {session?.quiz_sets && session.quiz_sets.length > 0 && (
-          <div style={{
-            border: "2px solid #e0e0e0",
-            borderRadius: 12,
-            padding: 24,
-            marginBottom: 24
-          }}>
-            <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
-              Quiz Sets Completed
-            </h3>
-            <div style={{ display: "grid", gap: 8 }}>
-              {session.quiz_sets.map((sessionQuizSet, index) => (
-                <div
-                  key={sessionQuizSet.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "12px 16px",
-                    borderRadius: 8,
-                    background: sessionQuizSet.completed ? "#f1f8e9" : "#f8f9fa",
-                    border: sessionQuizSet.completed ? "1px solid #4caf50" : "1px solid #e0e0e0"
-                  }}
-                >
-                  <span style={{ fontWeight: 600, color: "#333" }}>
-                    {index + 1}. {sessionQuizSet.quiz_set.title}
-                  </span>
-                  <span style={{
-                    color: sessionQuizSet.completed ? "#4caf50" : "#666",
-                    fontWeight: 600
-                  }}>
-                    {sessionQuizSet.completed ? "Completed" : "completed"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+
 
         <div style={{ textAlign: "center" }}>
           <button
-            onClick={() => navigate("/admin")}
+            onClick={() => navigate("/join")}
             style={{
               padding: "12px 24px",
               borderRadius: 8,
-              border: "2px solid #6a11cb",
-              background: "#fff",
-              color: "#6a11cb",
+              border: "none",
+              background: "#6a11cb",
+              color: "#fff",
               fontWeight: 600,
               cursor: "pointer",
-              fontSize: 16,
-              marginRight: 12
+              fontSize: 16
             }}
           >
-            Back to Home
+            Return to Join Quiz
           </button>
-          {session?.host && (
-            <button
-              onClick={() => navigate("/admin/quiz-management")}
-              style={{
-                padding: "12px 24px",
-                borderRadius: 8,
-                border: "none",
-                background: "#6a11cb",
-                color: "#fff",
-                fontWeight: 600,
-                cursor: "pointer",
-                fontSize: 16
-              }}
-            >
-              Manage Quizzes
-            </button>
-          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 
 export default function AudienceJoin() {
@@ -7,6 +7,15 @@ export default function AudienceJoin() {
   const [sessionId, setSessionId] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  // Extract session code from URL parameters
+  useEffect(() => {
+    const codeFromUrl = searchParams.get('code');
+    if (codeFromUrl) {
+      setSessionId(codeFromUrl.toUpperCase());
+    }
+  }, [searchParams]);
 
   const join = async () => {
     if (!username.trim() || !sessionId.trim()) {

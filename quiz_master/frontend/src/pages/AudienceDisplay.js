@@ -209,9 +209,23 @@ export default function AudienceDisplay() {
               background: phase === "correct" || phase === "leaderboard" ? "#FAFAFA" : "#fff"
             }}>
               <div style={{ display:"flex", justifyContent:"space-between", marginBottom: 8 }}>
-                <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>
-                  {String.fromCharCode(65 + idx)}. {c.text}
-                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>
+                    {String.fromCharCode(65 + idx)}. {c.text}
+                  </span>
+                  {c.image && (
+                    <img 
+                      src={c.image} 
+                      alt={`Choice ${idx + 1}`} 
+                      style={{ 
+                        maxWidth: "30px", 
+                        maxHeight: "30px", 
+                        borderRadius: "4px",
+                        border: "1px solid #e0e0e0"
+                      }} 
+                    />
+                  )}
+                </div>
                 <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>
                   {v} votes • {pct}%
                 </span>
@@ -353,9 +367,7 @@ export default function AudienceDisplay() {
         }}>
           <div style={{ textAlign: "center", marginBottom: 32 }}>
             <h1 style={{ margin: "0 0 8px 0", color: "#333" }}>Final Results</h1>
-            <p style={{ margin: "0 0 16px 0", color: "#666" }}>
-              Session ID: <strong>{sessionCode}</strong>
-            </p>
+            
             {session?.finished && (
               <p style={{ margin: 0, color: "#666" }}>
                 Quiz session completed
@@ -490,13 +502,7 @@ export default function AudienceDisplay() {
 
         <div style={{ display:"grid", gridTemplateColumns: phase === "lobby" ? "2fr 1fr" : "1fr", gap:32 }}>
           <div>
-            {/* Lobby Phase - Show only Session ID, QR code, and joined participants */}
-            {phase === "lobby" && (
-              <div style={{ textAlign:"center", padding:60, border:"3px dashed #E5E7EB", borderRadius:20, background: "#FAFAFA" }}>
-                <h2 style={{ marginTop:0, color:"#374151", fontSize: "1.8rem", fontWeight: "600" }}>Ready for Quiz</h2>
-                <p style={{ color:"#6B7280", fontSize: "1.1rem" }}>Participants can scan the QR code to join</p>
-              </div>
-            )}
+            
 
             {/* Question Phase - Show live voting */}
             {phase === "question" && currentQuestion && (
@@ -520,6 +526,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
+                  
+                  {/* Display question image if available */}
+                  {currentQuestion.image && (
+                    <div style={{ 
+                      textAlign: "center", 
+                      marginBottom: 20,
+                      padding: "16px",
+                      background: "#fff",
+                      borderRadius: "12px",
+                      border: "1px solid #E5E7EB"
+                    }}>
+                      <img 
+                        src={currentQuestion.image} 
+                        alt="Question" 
+                        style={{ 
+                          maxWidth: "100%", 
+                          maxHeight: "300px", 
+                          borderRadius: "8px",
+                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
+                        }} 
+                      />
+                    </div>
+                  )}
+                  
                   {renderGraph()}
                 </div>
               </div>
@@ -535,6 +565,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
+                  
+                  {/* Display question image if available */}
+                  {currentQuestion.image && (
+                    <div style={{ 
+                      textAlign: "center", 
+                      marginBottom: 20,
+                      padding: "16px",
+                      background: "#fff",
+                      borderRadius: "12px",
+                      border: "1px solid #E5E7EB"
+                    }}>
+                      <img 
+                        src={currentQuestion.image} 
+                        alt="Question" 
+                        style={{ 
+                          maxWidth: "100%", 
+                          maxHeight: "300px", 
+                          borderRadius: "8px",
+                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
+                        }} 
+                      />
+                    </div>
+                  )}
+                  
                   {renderGraph()}
                 </div>
               </div>
@@ -550,6 +604,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
+                  
+                  {/* Display question image if available */}
+                  {currentQuestion.image && (
+                    <div style={{ 
+                      textAlign: "center", 
+                      marginBottom: 20,
+                      padding: "16px",
+                      background: "#fff",
+                      borderRadius: "12px",
+                      border: "1px solid #10B981"
+                    }}>
+                      <img 
+                        src={currentQuestion.image} 
+                        alt="Question" 
+                        style={{ 
+                          maxWidth: "100%", 
+                          maxHeight: "300px", 
+                          borderRadius: "8px",
+                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
+                        }} 
+                      />
+                    </div>
+                  )}
+                  
                   {renderGraph()}
                 </div>
               </div>
@@ -633,11 +711,7 @@ export default function AudienceDisplay() {
                   </div>
                 </div>
                 
-                {participants.length === 0 ? (
-                  <div style={{ textAlign: "center", color: "#9CA3AF", fontSize: "1.1rem" }}>
-                    No participants yet
-                  </div>
-                ) : (
+                (
                   <>
                     {/* Regular players */}
                     {participants.map((p, index) => {
@@ -739,7 +813,7 @@ export default function AudienceDisplay() {
                       );
                     })}
                   </>
-                )}
+                )
               </div>
 
               {/* CSS for fade-in/fade-out animation */}

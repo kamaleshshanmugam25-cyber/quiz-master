@@ -21,6 +21,7 @@ class Question(models.Model):
     text = models.TextField()
     timer_seconds = models.IntegerField(default=20)
     order = models.IntegerField(default=0)
+    image = models.TextField(null=True, blank=True)  # Store base64 encoded image data
 
     def __str__(self):
         return f"Q{self.order}: {self.text[:50]}"
@@ -29,6 +30,7 @@ class Choice(models.Model):
     question = models.ForeignKey(Question, related_name='choices', on_delete=models.CASCADE)
     text = models.CharField(max_length=300)
     is_correct = models.BooleanField(default=False)
+    image = models.TextField(null=True, blank=True)  # Store base64 encoded image data
 
     def __str__(self):
         return self.text

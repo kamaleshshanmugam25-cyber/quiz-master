@@ -1,6 +1,6 @@
 import json
 import asyncio
-from channels.generic.websocket import AsyncWebsocketConsumer
+from channels.generic.websocket import AsyncWebsocketConsumer  # type: ignore
 from asgiref.sync import sync_to_async
 from .models import QuizSession, Participant, Question, Choice, AnswerRecord, SessionQuizSet
 import time

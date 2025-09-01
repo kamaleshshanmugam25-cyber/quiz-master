@@ -27,6 +27,7 @@ import DashboardIcon from "@mui/icons-material/Dashboard";
 import PeopleIcon from "@mui/icons-material/People";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import MenuIcon from "@mui/icons-material/Menu";
+import LogoutIcon from "@mui/icons-material/Logout";
 
 function emptyChoice() {
   return { text: "", is_correct: false };
@@ -121,76 +122,80 @@ const createSession = async () => {
 
 
   return (
-          <Box sx={{ 
-        minHeight: "100vh",
-        background: "linear-gradient(135deg, #f5f5dc, #f0f0e0)",
-        position: "relative",
-        overflow: "hidden"
-      }}>
-        {/* Collapsible Menubar */}
+    <Box sx={{ 
+      minHeight: "100vh",
+      background: "linear-gradient(135deg, #f5f5dc, #f0f0e0)",
+      position: "relative",
+      overflow: "hidden"
+    }}>
+      {/* Fixed Sidebar */}
+      <Box
+        sx={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          height: "100vh",
+          width: menuExpanded ? 280 : 80,
+          background: "rgba(255, 255, 255, 0.95)",
+          backdropFilter: "blur(10px)",
+          borderRight: "1px solid rgba(0, 0, 0, 0.1)",
+          boxShadow: "2px 0 10px rgba(0, 0, 0, 0.1)",
+          zIndex: 1000,
+          transition: "width 0.3s ease",
+          overflow: "hidden"
+        }}
+      >
+        {/* Sidebar Header */}
         <Box
           sx={{
-            position: "fixed",
-            top: 20,
-            left: 20,
-            zIndex: 1000,
-            background: menuExpanded ? "rgba(255, 255, 255, 0.95)" : "transparent",
-            backdropFilter: menuExpanded ? "blur(10px)" : "none",
-            borderRadius: "12px",
-            boxShadow: menuExpanded ? "0 8px 32px rgba(0, 0, 0, 0.1)" : "none",
-            transition: "all 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
-            overflow: "hidden",
-            width: menuExpanded ? 240 : 60,
-            transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(0) skewX(0deg) scale(1)",
-            transformOrigin: "left center"
+            display: "flex",
+            alignItems: "center",
+            padding: "20px 16px",
+            borderBottom: "1px solid rgba(0, 0, 0, 0.1)",
+            background: "rgba(106, 17, 203, 0.05)"
           }}
         >
-          <Box
+          <IconButton
+            onClick={() => setMenuExpanded(!menuExpanded)}
             sx={{
-              display: "flex",
-              alignItems: "center",
-              padding: "8px",
-              borderBottom: menuExpanded ? "1px solid rgba(0, 0, 0, 0.1)" : "none",
-              background: menuExpanded ? "transparent" : "rgba(255, 255, 255, 0.95)",
-              borderRadius: "8px",
-              boxShadow: menuExpanded ? "none" : "0 4px 16px rgba(0, 0, 0, 0.1)"
+              color: "#6a11cb",
+              "&:hover": {
+                background: "rgba(106, 17, 203, 0.1)"
+              }
             }}
           >
-            <IconButton
-              onClick={() => setMenuExpanded(!menuExpanded)}
+            <MenuIcon />
+          </IconButton>
+          {menuExpanded && (
+            <Typography
+              variant="h6"
               sx={{
                 color: "#6a11cb",
-                "&:hover": {
-                  background: "rgba(106, 17, 203, 0.1)"
-                }
+                fontWeight: 600,
+                ml: 2,
+                whiteSpace: "nowrap"
               }}
             >
-              <MenuIcon />
-            </IconButton>
-            {menuExpanded && (
-              <Typography
-                variant="subtitle2"
-                sx={{
-                  color: "#6a11cb",
-                  fontWeight: 600,
-                  ml: 1,
-                  whiteSpace: "nowrap",
-                  opacity: menuExpanded ? 1 : 0,
-                  transition: "opacity 0.3s ease"
-                }}
-              >
-                Menu
-              </Typography>
-            )}
-          </Box>
-          
+              Admin Panel
+            </Typography>
+          )}
+        </Box>
+        
+        {/* Sidebar Menu Items */}
+        <Box
+          sx={{
+            height: "calc(100vh - 80px)",
+            overflowY: "auto",
+            overflowX: "hidden"
+          }}
+        >
           <List sx={{ 
-            padding: 0, 
-            minWidth: menuExpanded ? 240 : 60,
-            transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(-100%) skewX(-5deg) scale(0.95)",
-            transition: "transform 0.4s cubic-bezier(0.4, 0, 0.2, 1)",
-            transformOrigin: "left center",
-            visibility: menuExpanded ? "visible" : "hidden"
+            padding: "16px 0",
+            "& .MuiListItem-root": {
+              margin: "4px 12px",
+              borderRadius: "8px",
+              padding: "12px 16px"
+            }
           }}>
             {menuItems.map((item, index) => (
               <ListItem
@@ -198,34 +203,82 @@ const createSession = async () => {
                 button
                 onClick={item.onClick}
                 sx={{
-                  padding: "12px 16px",
                   color: "#6a11cb",
-                  opacity: menuExpanded ? 1 : 0,
-                  transform: menuExpanded ? "translateX(0) skewX(0deg) scale(1)" : "translateX(-30px) skewX(-3deg) scale(0.9)",
-                  transition: `all 0.4s cubic-bezier(0.4, 0, 0.2, 1) ${index * 0.08}s`,
+                  transition: "all 0.2s ease",
                   "&:hover": {
                     background: "rgba(106, 17, 203, 0.1)",
-                    transform: menuExpanded ? "translateX(8px) skewX(0deg) scale(1.02)" : "translateX(-30px) skewX(-3deg) scale(0.9)"
+                    transform: "translateX(4px)"
                   }
                 }}
               >
-                <ListItemIcon sx={{ color: "#6a11cb", minWidth: 40 }}>
+                <ListItemIcon 
+                  sx={{ 
+                    color: "#6a11cb", 
+                    minWidth: 40,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center"
+                  }}
+                >
                   {item.icon}
                 </ListItemIcon>
-                <ListItemText 
-                  primary={item.name} 
-                  sx={{ 
-                    opacity: menuExpanded ? 1 : 0,
-                    transition: "opacity 0.4s ease",
-                    transitionDelay: `${index * 0.08}s`
-                  }}
-                />
+                {menuExpanded && (
+                  <ListItemText 
+                    primary={item.name} 
+                    sx={{ 
+                      "& .MuiListItemText-primary": {
+                        fontWeight: 500,
+                        fontSize: "0.95rem"
+                      }
+                    }}
+                  />
+                )}
               </ListItem>
             ))}
           </List>
         </Box>
+      </Box>
 
-        {/* Decorative Background Elements */}  
+      {/* Logout Button - Fixed Top Right */}
+      <Box
+        sx={{
+          position: "fixed",
+          top: 20,
+          right: 20,
+          zIndex: 1001
+        }}
+      >
+        <Button
+          variant="outlined"
+          startIcon={<LogoutIcon />}
+          onClick={() => {
+            localStorage.removeItem("authToken");
+            navigate("/admin-login");
+          }}
+          sx={{
+            borderColor: "#dc3545",
+            color: "#dc3545",
+            borderRadius: "25px",
+            px: 3,
+            py: 1.5,
+            fontWeight: 600,
+            background: "rgba(255, 255, 255, 0.95)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
+            "&:hover": {
+              borderColor: "#c82333",
+              backgroundColor: "#f8d7da",
+              transform: "translateY(-2px)",
+              boxShadow: "0 6px 16px rgba(0, 0, 0, 0.15)"
+            },
+            transition: "all 0.3s ease"
+          }}
+        >
+          Logout
+        </Button>
+      </Box>
+
+      {/* Decorative Background Elements */}  
       {/* Scattered dots decoration */}
       {[...Array(8)].map((_, i) => (
         <Box
@@ -244,7 +297,16 @@ const createSession = async () => {
         />
       ))}
 
-      <Container maxWidth="lg" sx={{ py: 4, position: "relative", zIndex: 1 }}>
+      <Container 
+        maxWidth="lg" 
+        sx={{ 
+          py: 4, 
+          position: "relative", 
+          zIndex: 1,
+          marginLeft: menuExpanded ? "280px" : "80px",
+          transition: "margin-left 0.3s ease"
+        }}
+      >
         {/* Header Section */}
         <Box sx={{ textAlign: "center", mb: 4 }}>
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", mb: 1 }}>
@@ -272,33 +334,6 @@ const createSession = async () => {
           }}>
             Office Event
           </Typography>
-          
-          {/* Navigation Buttons */}
-          <Box sx={{ display: "flex", justifyContent: "center", gap: 2, mb: 3 }}>
-            <Button 
-              variant="outlined" 
-              onClick={() => {
-                localStorage.removeItem("authToken");
-                navigate("/admin-login");
-              }}
-              sx={{
-                borderColor: "#dc3545",
-                color: "#dc3545",
-                borderRadius: "25px",
-                px: 3,
-                py: 1.5,
-                fontWeight: 600,
-                "&:hover": {
-                  borderColor: "#c82333",
-                  backgroundColor: "#f8d7da",
-                  transform: "translateY(-2px)"
-                },
-                transition: "all 0.3s ease"
-              }}
-            >
-              Logout
-            </Button>
-          </Box>
         </Box>
 
         {/* Main Quiz Creation Card */}

@@ -4,13 +4,13 @@ from .models import QuizSet, Question, Choice, QuizSession, SessionQuizSet, Part
 class ChoiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Choice
-        fields = ['id', 'text', 'is_correct']
+        fields = ['id', 'text', 'is_correct', 'image']
 
 class QuestionSerializer(serializers.ModelSerializer):
     choices = ChoiceSerializer(many=True)
     class Meta:
         model = Question
-        fields = ['id', 'text', 'timer_seconds', 'order', 'choices']
+        fields = ['id', 'text', 'timer_seconds', 'order', 'choices', 'image']
 
 class QuizSetSerializer(serializers.ModelSerializer):
     questions = QuestionSerializer(many=True)
@@ -21,7 +21,11 @@ class QuizSetSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         questions_data = validated_data.pop('questions')
-        quizset = QuizSet.objects.create(**validated_data)
+        # Don't create QuizSet here - let the ViewSet handle it
+        # The created_by field will be set by perform_create
+        quizset = super().create(validated_data)
+        
+        # Now create the questions and choices
         for q_data in questions_data:
             choices_data = q_data.pop('choices')
             question = Question.objects.create(quiz=quizset, **q_data)

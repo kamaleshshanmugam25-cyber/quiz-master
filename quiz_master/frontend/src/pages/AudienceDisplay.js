@@ -25,15 +25,28 @@ export default function AudienceDisplay() {
     return diff;
   };
 
-  // Calculate positions for circular layout
-  const calculatePosition = (index, total, radius = 200) => {
-    if (total === 1) return { x: 0, y: 0 };
-    
-    const angle = (index * 2 * Math.PI) / total - Math.PI / 2;
-    return {
-      x: Math.cos(angle) * radius,
-      y: Math.sin(angle) * radius
-    };
+  // Calculate positions for rectangular random layout (no circle), non-overlapping
+  const calculatePosition = (index, total, _ignored = 0) => {
+    if (total <= 1) return { x: 0, y: 0 };
+
+    // Grid parameters to avoid overlap (avatar ~50px, keep 80px spacing)
+    const cols = 5; // widen as needed
+    const rows = 5;
+    const spacing = 80; // px between centers
+
+    // Seeded pseudo-random permutation based on sessionCode
+    const seed = Array.from(String(sessionCode || "")).reduce((a, c) => a + c.charCodeAt(0), 0) || 1;
+    const cells = cols * rows;
+    const permIndex = (index * 7 + (seed % cells)) % cells; // 7 is prime to distribute
+
+    const col = permIndex % cols;
+    const row = Math.floor(permIndex / cols);
+
+    // Center the grid around container center
+    const x = (col - (cols - 1) / 2) * spacing;
+    const y = (row - (rows - 1) / 2) * spacing;
+
+    return { x, y };
   };
 
   // Generate random background colors for avatars
@@ -473,7 +486,7 @@ export default function AudienceDisplay() {
 
   return (
     <div style={{ 
-      minHeight:"100vh", 
+      minHeight:"95vh", 
       background:"#8B5CF6", 
       padding:20,
       fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
@@ -493,9 +506,9 @@ export default function AudienceDisplay() {
               <h1 style={{ margin:0, color:"#8B5CF6", fontSize: "2.2rem", fontWeight: "700" }}>Audience Display</h1>
               <div style={{ color:"#6B7280", fontSize: "1.1rem" }}>Session ID: <strong style={{ color: "#8B5CF6" }}>{sessionCode}</strong></div>
             </div>
-            <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+            <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
               <QRCode value={`${window.location.origin}/join?code=${sessionCode}`} size={100} />
-              <div style={{ fontSize:12, color:"#6B7280" }}>Scan to join</div>
+              <div  style={{ fontSize:12, color:"#6B7280" }}>Scan to join</div>
             </div>
           </div>
         )}
@@ -657,19 +670,24 @@ export default function AudienceDisplay() {
           {/* Joined Participants - Only show in lobby phase */}
           {phase === "lobby" && (
             <div>
-              <h3 style={{ color:"#374151", marginTop:0, fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>Joined Players ({participants.length})</h3>
+              <h3 style={{ color:"#374151", marginTop:0, fontSize: "1.4rem", fontWeight: "800", marginBottom: 20, textAlign: "center", position: "absolute", left: "50%", transform: "translateX(-50%)", top: 180, pointerEvents: "none" }}>Joined Players ({participants.length})</h3>
               
               {/* Players Circle */}
               <div style={{
-                border: "3px solid #F3F4F6",
+                border: "none",
                 borderRadius: 20,
                 padding: 32,
-                background: "#FAFAFA",
-                position: "relative",
-                height: "400px",
+                background: "transparent",
+                position: "fixed",
+                top: 0,
+                left: 0,
+                width: "100vw",
+                height: "100vh",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center"
+                justifyContent: "center",
+                zIndex: 1,
+                pointerEvents: "none"
               }}>
                 {/* VS Logo - Always centered */}
                 <div style={{
@@ -768,49 +786,7 @@ export default function AudienceDisplay() {
                         150
                       );
                       
-                      return (
-                        <div
-                          key={player.id}
-                          style={{
-                            position: "absolute",
-                            top: "50%",
-                            left: "50%",
-                            transform: `translate(calc(-50% + ${position.x}px), calc(-50% + ${position.y}px))`,
-                            animation: "fadeInOut 5s ease-in-out forwards",
-                            zIndex: 10
-                          }}
-                        >
-                          <div style={{
-                            background: "#10B981",
-                            color: "#fff",
-                            width: 50,
-                            height: 50,
-                            borderRadius: "50%",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            margin: "0 auto 6px auto",
-                            fontWeight: "700",
-                            fontSize: "1rem",
-                            boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)",
-                            border: "2px solid #fff"
-                          }}>
-                            {player.username.charAt(0).toUpperCase()}
-                          </div>
-                          <div style={{ 
-                            textAlign: "center",
-                            fontWeight: "600", 
-                            color: "#10B981",
-                            fontSize: "0.8rem",
-                            maxWidth: "70px",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap"
-                          }}>
-                            {player.username}
-                          </div>
-                        </div>
-                      );
+                      // 
                     })}
                   </>
                 )

@@ -141,20 +141,48 @@ def validate_pin(request, code):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def join_session(request, code):
+    print(f"Join session called with code: {code}")
+    print(f"Request data: {request.data}")
+    print(f"Request headers: {request.headers}")
+    
     username = request.data.get('username')
     if not username:
         return Response({"error": "Username is required"}, status=status.HTTP_400_BAD_REQUEST)
     
+    # Clean the code parameter
+    code = code.strip().upper()
+    print(f"Cleaned code: {code}")
+    
     try:
+        # First check if session exists
         session = QuizSession.objects.get(code=code, finished=False)
-        participant, created = Participant.objects.get_or_create(
+        print(f"Found session: {session}")
+        
+        # Check if username is already taken in this session
+        existing_participant = Participant.objects.filter(session=session, username=username).first()
+        if existing_participant:
+            print(f"Found existing participant: {existing_participant}")
+            # Return existing participant data
+            serializer = ParticipantSerializer(existing_participant)
+            return Response(serializer.data)
+        
+        # Create new participant
+        participant = Participant.objects.create(
             session=session,
             username=username
         )
+        print(f"Created new participant: {participant}")
         serializer = ParticipantSerializer(participant)
         return Response(serializer.data)
+        
     except QuizSession.DoesNotExist:
+        print(f"Session not found: {code}")
         return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        print(f"Exception occurred: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return Response({"error": f"Server error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 @api_view(['GET'])
 @permission_classes([AllowAny])

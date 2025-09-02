@@ -51,7 +51,7 @@ export default function AdminPanel() {
   const addQuestion = () =>
     setQuestions([
       ...questions,
-      { text: "", timer_seconds: 20, choices: [emptyChoice(), emptyChoice()] },
+      { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
     ]);
 
   const updateQuestion = (i, newQ) => {
@@ -377,6 +377,7 @@ const createSession = async () => {
                   }
                 }
               }}
+              required
             />
             
             <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
@@ -462,7 +463,54 @@ const createSession = async () => {
                       }
                     }}
                     sx={{ mb: 2 }}
+                    required
                   />
+
+                  {/* Optional Image Upload for Question */}
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="body2" sx={{ color: "#6b7280", mb: 1, fontWeight: 600 }}>
+                      Question Image (optional)
+                    </Typography>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files && e.target.files[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          // Store as data URL in question.image (optional field)
+                          updateQuestion(i, { ...q, image: reader.result });
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      style={{ display: "block" }}
+                    />
+
+                    {q.image && (
+                      <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 2 }}>
+                        <img
+                          src={q.image}
+                          alt="Question preview"
+                          style={{
+                            maxWidth: 160,
+                            maxHeight: 100,
+                            borderRadius: 8,
+                            border: "1px solid #e5e7eb",
+                            objectFit: "cover"
+                          }}
+                        />
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          onClick={() => updateQuestion(i, { ...q, image: null })}
+                        >
+                          Remove
+                        </Button>
+                      </Box>
+                    )}
+                  </Box>
                   
                   <TextField
                     type="number"

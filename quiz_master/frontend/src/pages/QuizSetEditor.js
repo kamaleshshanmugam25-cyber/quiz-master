@@ -62,7 +62,7 @@ export default function QuizSetEditor() {
   const addQuestion = () => {
     setQuestions([
       ...questions,
-      { text: "", timer_seconds: 20, choices: [emptyChoice(), emptyChoice()] },
+      { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
     ]);
   };
 
@@ -264,6 +264,38 @@ export default function QuizSetEditor() {
                     variant="outlined"
                     sx={{ mb: 2 }}
                   />
+
+                  {/* Optional Image Upload */}
+                  <div style={{ marginBottom: 16 }}>
+                    <Typography variant="body2" sx={{ color: "#6B7280", mb: 1, fontWeight: 600 }}>
+                      Question Image (optional)
+                    </Typography>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files && e.target.files[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          updateQuestion(questionIndex, { ...question, image: reader.result });
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    {question.image && (
+                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+                        <img
+                          src={question.image}
+                          alt="Question preview"
+                          style={{ maxWidth: 160, maxHeight: 100, borderRadius: 8, border: "1px solid #e0e0e0", objectFit: "cover" }}
+                        />
+                        <Button size="small" variant="outlined" color="error" onClick={() => updateQuestion(questionIndex, { ...question, image: null })}>
+                          Remove
+                        </Button>
+                      </div>
+                    )}
+                  </div>
 
                   <TextField
                     type="number"

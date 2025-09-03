@@ -12,6 +12,7 @@ export default function QuizManagement() {
   const [savedSets, setSavedSets] = useState([]);
   const [selectedSets, setSelectedSets] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [decorativeElements, setDecorativeElements] = useState([]);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
   useEffect(() => {
@@ -28,6 +29,65 @@ export default function QuizManagement() {
     };
     load();
   }, [token, navigate]);
+
+  // Generate decorative elements only once when component mounts
+  useEffect(() => {
+    const generateElements = () => {
+      const elements = [];
+      
+      // Scattered Qs and As (35 elements)
+      for (let i = 0; i < 35; i++) {
+        elements.push({
+          id: `scattered-${i}`,
+          type: 'scattered',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 2
+        });
+      }
+      
+      // Smaller Qs and As (25 elements)
+      for (let i = 0; i < 25; i++) {
+        elements.push({
+          id: `small-${i}`,
+          type: 'small',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 3
+        });
+      }
+      
+      // Large accent Qs and As (15 elements)
+      for (let i = 0; i < 15; i++) {
+        elements.push({
+          id: `large-${i}`,
+          type: 'large',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 4
+        });
+      }
+      
+      // Extra large focal Qs and As (8 elements)
+      for (let i = 0; i < 8; i++) {
+        elements.push({
+          id: `extra-${i}`,
+          type: 'extra',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 5
+        });
+      }
+      
+      setDecorativeElements(elements);
+    };
+    
+    generateElements();
+  }, []);
 
   const addToStart = (quizSet) => {
     if (selectedSets.find((s) => s.id === quizSet.id)) return;
@@ -104,8 +164,76 @@ export default function QuizManagement() {
     <div style={{
       minHeight: "100vh",
       background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-      padding: 20
+      padding: 20,
+      position: "relative",
+      overflow: "hidden"
     }}>
+      <style>
+        {`
+          @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            33% { transform: translateY(-10px) rotate(1deg); }
+            66% { transform: translateY(5px) rotate(-1deg); }
+          }
+        `}
+      </style>
+      {/* Decorative Background Elements */}
+      {/* Decorative Qs and As - Using stored positions */}
+      {decorativeElements.map((element) => {
+        const getStyles = () => {
+          switch (element.type) {
+            case 'scattered':
+              return {
+                fontSize: "10px",
+                color: "rgba(255,255,255,0.8)",
+                animation: "float 4s ease-in-out infinite"
+              };
+            case 'small':
+              return {
+                fontSize: "8px",
+                color: "rgba(255,255,255,0.6)",
+                animation: "float 3s ease-in-out infinite"
+              };
+            case 'large':
+              return {
+                fontSize: "14px",
+                color: "rgba(255,255,255,0.7)",
+                animation: "float 5s ease-in-out infinite"
+              };
+            case 'extra':
+              return {
+                fontSize: "18px",
+                color: "rgba(255,255,255,0.9)",
+                animation: "float 6s ease-in-out infinite"
+              };
+            default:
+              return {};
+          }
+        };
+        
+        return (
+          <div
+            key={element.id}
+            style={{
+              position: "absolute",
+              top: `${element.top}vh`,
+              left: `${element.left}vw`,
+              fontSize: getStyles().fontSize,
+              fontWeight: "bold",
+              color: getStyles().color,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              animation: getStyles().animation,
+              animationDelay: `${element.animationDelay}s`,
+              zIndex: 0,
+              pointerEvents: "none"
+            }}
+          >
+            {element.letter}
+          </div>
+        );
+      })}
       <div style={{
         maxWidth: 1200,
         margin: "0 auto",

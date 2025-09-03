@@ -6,6 +6,8 @@ export default function AnswerPage() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
   const [currentQuestion, setCurrentQuestion] = useState(null);
+  const [shuffledChoices, setShuffledChoices] = useState([]);
+  const [choiceMapping, setChoiceMapping] = useState({}); // Maps shuffled index to original choice ID
   const [selectedChoice, setSelectedChoice] = useState(null);
   const [timeLeft, setTimeLeft] = useState(0);
   const [phase, setPhase] = useState("waiting"); // waiting, question, reveal, scoreboard
@@ -20,6 +22,40 @@ export default function AnswerPage() {
   const isConnectingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const playerName = localStorage.getItem("playerName");
+
+  // Function to shuffle choices and create mapping
+  const shuffleChoices = (choices) => {
+    // Create a copy of choices with their original indices
+    const choicesWithIndex = choices.map((choice, index) => ({ ...choice, originalIndex: index }));
+    
+    // Shuffle using Fisher-Yates algorithm with a seed based on player name and session code
+    const seed = (playerName + sessionCode).split('').reduce((a, b) => {
+      a = ((a << 5) - a) + b.charCodeAt(0);
+      return a & a;
+    }, 0);
+    
+    // Simple seeded random number generator
+    let random = Math.abs(seed);
+    const seededRandom = () => {
+      random = (random * 9301 + 49297) % 233280;
+      return random / 233280;
+    };
+    
+    // Shuffle the array
+    const shuffled = [...choicesWithIndex];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(seededRandom() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    
+    // Create mapping from shuffled index to original choice ID
+    const mapping = {};
+    shuffled.forEach((choice, shuffledIndex) => {
+      mapping[shuffledIndex] = choice.id;
+    });
+    
+    return { shuffled, mapping };
+  };
 
   useEffect(() => {
     const token = localStorage.getItem("authToken");
@@ -63,6 +99,12 @@ export default function AnswerPage() {
         if (data.type === 'question') {
           console.log("Question received:", data.question);
           setCurrentQuestion(data.question);
+          
+          // Shuffle choices for this participant
+          const { shuffled, mapping } = shuffleChoices(data.question.choices);
+          setShuffledChoices(shuffled);
+          setChoiceMapping(mapping);
+          
           setTimeLeft(data.expires_in);
           setPhase("question");
           setSelectedChoice(null);
@@ -168,10 +210,14 @@ export default function AnswerPage() {
     };
   }, [phase, timeLeft]);
 
-  const handleAnswer = (choiceId) => {
+  const handleAnswer = (shuffledIndex) => {
     if (answered || phase !== "question") return;
     
-    setSelectedChoice(choiceId);
+    // Map shuffled index back to original choice ID
+    const originalChoiceId = choiceMapping[shuffledIndex];
+    if (!originalChoiceId) return;
+    
+    setSelectedChoice(originalChoiceId);
     setAnswered(true);
     
     const responseTime = Date.now() - startTime;
@@ -181,7 +227,7 @@ export default function AnswerPage() {
         action: 'answer',
         username: playerName,
         question_id: currentQuestion.id,
-        selected_choice_id: choiceId,
+        selected_choice_id: originalChoiceId,
         response_time_ms: responseTime
       }));
     }
@@ -284,10 +330,10 @@ export default function AnswerPage() {
             </h2>
 
             <div style={{ display: "grid", gap: 12 }}>
-              {currentQuestion.choices.map((choice, idx) => (
+              {shuffledChoices.map((choice, idx) => (
                 <button
                   key={choice.id}
-                  onClick={() => handleAnswer(choice.id)}
+                  onClick={() => handleAnswer(idx)}
                   disabled={answered}
                   style={{
                     padding: "16px 16px",

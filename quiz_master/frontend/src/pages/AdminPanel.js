@@ -25,7 +25,7 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import PeopleIcon from "@mui/icons-material/People";
 import AssessmentIcon from "@mui/icons-material/Assessment";
-import MenuIcon from "@mui/icons-material/Menu";
+
 import LogoutIcon from "@mui/icons-material/Logout";
 import logo from "../assets/logo.png";
 import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
@@ -36,10 +36,15 @@ function emptyChoice() {
 
 export default function AdminPanel() {
   const [title, setTitle] = useState("");
-  const [questions, setQuestions] = useState([]);
+  const [questions, setQuestions] = useState([
+    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
+    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
+    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] }
+  ]);
   const [sessionCode, setSessionCode] = useState(null);
+  const [decorativeElements, setDecorativeElements] = useState([]);
   const navigate = useNavigate();
-  const [menuExpanded, setMenuExpanded] = useState(false);
+
 
   const removeQuestion = (questionIndex) => {
     const updated = questions.filter((_, idx) => idx !== questionIndex);
@@ -125,67 +130,111 @@ const createSession = async () => {
   fetchQuizSets();
 }, [navigate]);
 
+  // Generate decorative elements only once when component mounts
+  useEffect(() => {
+    const generateElements = () => {
+      const elements = [];
+      
+      // Scattered Qs and As (35 elements)
+      for (let i = 0; i < 35; i++) {
+        elements.push({
+          id: `scattered-${i}`,
+          type: 'scattered',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 2
+        });
+      }
+      
+      // Smaller Qs and As (25 elements)
+      for (let i = 0; i < 25; i++) {
+        elements.push({
+          id: `small-${i}`,
+          type: 'small',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 3
+        });
+      }
+      
+      // Large accent Qs and As (15 elements)
+      for (let i = 0; i < 15; i++) {
+        elements.push({
+          id: `large-${i}`,
+          type: 'large',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 4
+        });
+      }
+      
+      // Extra large focal Qs and As (8 elements)
+      for (let i = 0; i < 8; i++) {
+        elements.push({
+          id: `extra-${i}`,
+          type: 'extra',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 5
+        });
+      }
+      
+      setDecorativeElements(elements);
+    };
+    
+    generateElements();
+  }, []);
+
 
 
   return (
-    <Box sx={{ 
-      minHeight: "100vh",
-      background: "linear-gradient(135deg, #f5f5dc, #f0f0e0)",
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      {/* Fixed Sidebar */}
-      <Box
-        sx={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          height: "100vh",
-          width: menuExpanded ? 280 : 80,
-          background: "rgba(255, 255, 255, 0.95)",
-          backdropFilter: "blur(10px)",
-          borderRight: "1px solid rgba(0, 0, 0, 0.1)",
-          boxShadow: "2px 0 10px rgba(0, 0, 0, 0.1)",
-          zIndex: 1000,
-          transition: "width 0.3s ease",
-          overflow: "hidden"
-        }}
-      >
-        {/* Sidebar Header */}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            padding: "20px 16px",
-            borderBottom: "1px solid rgba(0, 0, 0, 0.1)",
-            background: "rgba(106, 17, 203, 0.05)"
-          }}
-        >
-          <IconButton
-            onClick={() => setMenuExpanded(!menuExpanded)}
-            sx={{
-              color: "#6a11cb",
-              "&:hover": {
-                background: "rgba(106, 17, 203, 0.1)"
-              }
-            }}
-          >
-            <MenuIcon />
-          </IconButton>
-          {menuExpanded && (
-            <Typography
-              variant="h6"
-              sx={{
-                color: "#6a11cb",
-                fontWeight: 600,
-                ml: 2,
-                whiteSpace: "nowrap"
-              }}
-            >
-              Admin Panel
-            </Typography>
-          )}
-        </Box>
+         <Box sx={{ 
+       minHeight: "100vh",
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+       position: "relative",
+       overflow: "hidden"
+     }}>
+             {/* Fixed Sidebar */}
+       <Box
+         sx={{
+           position: "fixed",
+           top: 0,
+           left: 0,
+           height: "100vh",
+           width: 240,
+           background: "rgba(30, 30, 30, 0.95)",
+           backdropFilter: "blur(10px)",
+           borderRight: "1px solid rgba(255, 255, 255, 0.1)",
+           boxShadow: "2px 0 10px rgba(0, 0, 0, 0.3)",
+           zIndex: 1000,
+           overflow: "hidden"
+         }}
+       >
+                 {/* Sidebar Header */}
+         <Box
+           sx={{
+             display: "flex",
+             alignItems: "center",
+             padding: "20px 16px",
+             borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
+             background: "rgba(255, 255, 255, 0.05)"
+           }}
+         >
+           <Typography
+             variant="h6"
+             sx={{
+               color: "#ffffff",
+               fontWeight: 600,
+               whiteSpace: "nowrap"
+             }}
+           >
+             Admin Panel
+           </Typography>
+         </Box>
         
         {/* Sidebar Menu Items */}
         <Box
@@ -204,42 +253,41 @@ const createSession = async () => {
             }
           }}>
             {menuItems.map((item, index) => (
-              <ListItem
-                key={item.name}
-                button
-                onClick={item.onClick}
-                sx={{
-                  color: "#6a11cb",
-                  transition: "all 0.2s ease",
-                  "&:hover": {
-                    background: "rgba(106, 17, 203, 0.1)",
-                    transform: "translateX(4px)"
-                  }
-                }}
-              >
-                <ListItemIcon 
-                  sx={{ 
-                    color: "#6a11cb", 
-                    minWidth: 40,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center"
-                  }}
-                >
-                  {item.icon}
-                </ListItemIcon>
-                {menuExpanded && (
-                  <ListItemText 
-                    primary={item.name} 
-                    sx={{ 
-                      "& .MuiListItemText-primary": {
-                        fontWeight: 500,
-                        fontSize: "0.95rem"
-                      }
-                    }}
-                  />
-                )}
-              </ListItem>
+                             <ListItem
+                 key={item.name}
+                 button
+                 onClick={item.onClick}
+                 sx={{
+                   color: "#ffffff",
+                   transition: "all 0.2s ease",
+                   "&:hover": {
+                     background: "rgba(255, 255, 255, 0.1)",
+                     transform: "translateX(4px)"
+                   }
+                 }}
+               >
+                 <ListItemIcon 
+                   sx={{ 
+                     color: "#ffffff", 
+                     minWidth: 40,
+                     display: "flex",
+                     alignItems: "center",
+                     justifyContent: "center"
+                   }}
+                 >
+                   {item.icon}
+                 </ListItemIcon>
+                 <ListItemText 
+                   primary={item.name} 
+                   sx={{ 
+                     "& .MuiListItemText-primary": {
+                       fontWeight: 500,
+                       fontSize: "0.95rem",
+                       color: "#ffffff"
+                     }
+                   }}
+                 />
+               </ListItem>
             ))}
           </List>
         </Box>
@@ -284,35 +332,76 @@ const createSession = async () => {
         </Button>
       </Box>
 
-      {/* Decorative Background Elements */}  
-      {/* Scattered dots decoration */}
-      {[...Array(8)].map((_, i) => (
-        <Box
-          key={i}
-          sx={{
-            position: "absolute",
-            width: 4,
-            height: 4,
-            borderRadius: "50%",
-            background: "rgba(0,0,0,0.1)",
-            top: `${20 + i * 80}px`,
-            left: `${100 + i * 120}px`,
-            animation: "float 3s ease-in-out infinite",
-            animationDelay: `${i * 0.2}s`
-          }}
-        />
-      ))}
+             {/* Decorative Background Elements */}  
+                               {/* Decorative Qs and As - Using stored positions */}
+         {decorativeElements.map((element) => {
+           const getStyles = () => {
+             switch (element.type) {
+               case 'scattered':
+                 return {
+                   fontSize: "10px",
+                   color: "rgba(255,255,255,0.8)",
+                   animation: "float 4s ease-in-out infinite"
+                 };
+               case 'small':
+                 return {
+                   fontSize: "8px",
+                   color: "rgba(255,255,255,0.6)",
+                   animation: "float 3s ease-in-out infinite"
+                 };
+               case 'large':
+                 return {
+                   fontSize: "14px",
+                   color: "rgba(255,255,255,0.7)",
+                   animation: "float 5s ease-in-out infinite"
+                 };
+               case 'extra':
+                 return {
+                   fontSize: "18px",
+                   color: "rgba(255,255,255,0.9)",
+                   animation: "float 6s ease-in-out infinite"
+                 };
+               default:
+                 return {};
+             }
+           };
+           
+           return (
+             <Box
+               key={element.id}
+               sx={{
+                 position: "absolute",
+                 top: `${element.top}vh`,
+                 left: `${element.left}vw`,
+                 fontSize: getStyles().fontSize,
+                 fontWeight: "bold",
+                 color: getStyles().color,
+                 display: "flex",
+                 alignItems: "center",
+                 justifyContent: "center",
+                 animation: getStyles().animation,
+                 animationDelay: `${element.animationDelay}s`,
+                 zIndex: 0,
+                 pointerEvents: "none"
+               }}
+             >
+               {element.letter}
+             </Box>
+           );
+         })}
 
-      <Container 
-        maxWidth="lg" 
-        sx={{ 
-          py: 4, 
-          position: "relative", 
-          zIndex: 1,
-          marginLeft: 0,
-          transition: "none"
-        }}
-      >
+             <Container 
+         maxWidth="lg" 
+         sx={{ 
+           py: 4, 
+           position: "relative", 
+           zIndex: 1,
+           marginLeft: "auto",
+           marginRight: "auto",
+           paddingLeft: 6,
+           transition: "none"
+         }}
+       >
         {/* Header Section */}
         <Box sx={{ textAlign: "center", mb: 4 }}>
           <div style={{
@@ -353,15 +442,21 @@ const createSession = async () => {
         </Box>
 
         {/* Main Quiz Creation Card */}
-        <Card sx={{ 
-          maxWidth: 800, 
-          mx: "auto", 
-          mb: 4,
-          borderRadius: 3,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.1)",
-          background: "rgba(255,255,255,0.95)",
-          backdropFilter: "blur(10px)"
+        <Box sx={{ 
+          display: "flex", 
+          justifyContent: "center", 
+          width: "100%",
+          mb: 4
         }}>
+                     <Card sx={{ 
+             maxWidth: 800, 
+             width: "100%",
+             borderRadius: 3,
+             boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
+             background: "rgba(255,255,255,0.98)",
+             backdropFilter: "blur(10px)",
+             border: "1px solid rgba(255,255,255,0.2)"
+           }}>
           <CardContent sx={{ p: 4 }}>
             <Typography variant="h5" sx={{ 
               mb: 3, 
@@ -441,21 +536,31 @@ const createSession = async () => {
               </Button>
             </Stack>
           </CardContent>
-        </Card>
+          </Card>
+        </Box>
 
-        {/* Questions Grid */}
-        <Grid container spacing={3}>
-          {questions.map((q, i) => (
-            <Grid item xs={12} md={6} key={i}>
+                 {/* Questions Grid */}
+         <Box sx={{ 
+           display: "grid", 
+           gridTemplateColumns: { 
+             xs: "1fr", 
+             sm: "repeat(2, 1fr)", 
+             md: "repeat(3, 1fr)" 
+           }, 
+           gap: 3 
+         }}>
+           {questions.map((q, i) => (
+             <Box key={i}>
               <Card sx={{ 
                 borderRadius: 3,
-                boxShadow: "0 8px 25px rgba(0,0,0,0.08)",
-                background: "rgba(255,255,255,0.9)",
+                boxShadow: "0 8px 25px rgba(0,0,0,0.2)",
+                background: "rgba(255,255,255,0.95)",
                 backdropFilter: "blur(10px)",
+                border: "1px solid rgba(255,255,255,0.3)",
                 transition: "all 0.3s ease",
                 "&:hover": {
                   transform: "translateY(-5px)",
-                  boxShadow: "0 12px 35px rgba(0,0,0,0.15)"
+                  boxShadow: "0 12px 35px rgba(0,0,0,0.25)"
                 }
               }}>
                 <CardContent sx={{ p: 3 }}>
@@ -691,21 +796,22 @@ const createSession = async () => {
                   </Stack>
                 </CardContent>
               </Card>
-            </Grid>
+            </Box>
           ))}
-        </Grid>
+        </Box>
 
         {/* Session Section */}
         {sessionCode && (
-          <Box sx={{ 
-            mt: 6, 
-            textAlign: "center",
-            background: "rgba(255,255,255,0.9)",
-            borderRadius: 3,
-            p: 4,
-            backdropFilter: "blur(10px)",
-            boxShadow: "0 8px 25px rgba(0,0,0,0.08)"
-          }}>
+                     <Box sx={{ 
+             mt: 6, 
+             textAlign: "center",
+             background: "rgba(255,255,255,0.95)",
+             borderRadius: 3,
+             p: 4,
+             backdropFilter: "blur(10px)",
+             boxShadow: "0 8px 25px rgba(0,0,0,0.2)",
+             border: "1px solid rgba(255,255,255,0.3)"
+           }}>
             <Typography variant="h5" sx={{ 
               mb: 2, 
               color: "#1e3a8a", 

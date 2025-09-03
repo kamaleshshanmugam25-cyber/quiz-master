@@ -19,6 +19,7 @@ export default function HostActiveQuiz() {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [quizSetIndex, setQuizSetIndex] = useState(0);
   const [questionPhase, setQuestionPhase] = useState("waiting"); // waiting, active, finished
+  const [decorativeElements, setDecorativeElements] = useState([]);
   const token = localStorage.getItem("authToken");
 
   useEffect(() => {
@@ -125,6 +126,65 @@ export default function HostActiveQuiz() {
       clearInterval(participantInterval);
     };
   }, [sessionCode, token]);
+
+  // Generate decorative elements only once when component mounts
+  useEffect(() => {
+    const generateElements = () => {
+      const elements = [];
+      
+      // Scattered Qs and As (35 elements)
+      for (let i = 0; i < 35; i++) {
+        elements.push({
+          id: `scattered-${i}`,
+          type: 'scattered',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 2
+        });
+      }
+      
+      // Smaller Qs and As (25 elements)
+      for (let i = 0; i < 25; i++) {
+        elements.push({
+          id: `small-${i}`,
+          type: 'small',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 3
+        });
+      }
+      
+      // Large accent Qs and As (15 elements)
+      for (let i = 0; i < 15; i++) {
+        elements.push({
+          id: `large-${i}`,
+          type: 'large',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 4
+        });
+      }
+      
+      // Extra large focal Qs and As (8 elements)
+      for (let i = 0; i < 8; i++) {
+        elements.push({
+          id: `extra-${i}`,
+          type: 'extra',
+          top: Math.random() * 100,
+          left: Math.random() * 100,
+          letter: Math.random() > 0.5 ? "Q" : "A",
+          animationDelay: Math.random() * 5
+        });
+      }
+      
+      setDecorativeElements(elements);
+    };
+    
+    generateElements();
+  }, []);
 
   const startQuiz = async () => {
     try {
@@ -335,8 +395,42 @@ export default function HostActiveQuiz() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        position: "relative",
+        overflow: "hidden"
       }}>
+        <style>
+          {`
+            @keyframes float {
+              0%, 100% { transform: translateY(0px) rotate(0deg); }
+              33% { transform: translateY(-10px) rotate(1deg); }
+              66% { transform: translateY(5px) rotate(-1deg); }
+            }
+          `}
+        </style>
+        {/* Decorative Background Elements */}
+        {[...Array(20)].map((_, i) => (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              top: `${Math.random() * 100}vh`,
+              left: `${Math.random() * 100}vw`,
+              fontSize: "12px",
+              fontWeight: "bold",
+              color: "rgba(255,255,255,0.7)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              animation: "float 4s ease-in-out infinite",
+              animationDelay: `${Math.random() * 2}s`,
+              zIndex: 0,
+              pointerEvents: "none"
+            }}
+          >
+            {Math.random() > 0.5 ? "Q" : "A"}
+          </div>
+        ))}
         <div style={{
           background: "#fff",
           padding: 40,
@@ -356,8 +450,42 @@ export default function HostActiveQuiz() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        position: "relative",
+        overflow: "hidden"
       }}>
+        <style>
+          {`
+            @keyframes float {
+              0%, 100% { transform: translateY(0px) rotate(0deg); }
+              33% { transform: translateY(-10px) rotate(1deg); }
+              66% { transform: translateY(5px) rotate(-1deg); }
+            }
+          `}
+        </style>
+        {/* Decorative Background Elements */}
+        {[...Array(20)].map((_, i) => (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              top: `${Math.random() * 100}vh`,
+              left: `${Math.random() * 100}vw`,
+              fontSize: "12px",
+              fontWeight: "bold",
+              color: "rgba(255,255,255,0.7)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              animation: "float 4s ease-in-out infinite",
+              animationDelay: `${Math.random() * 2}s`,
+              zIndex: 0,
+              pointerEvents: "none"
+            }}
+          >
+            {Math.random() > 0.5 ? "Q" : "A"}
+          </div>
+        ))}
         <div style={{
           background: "#fff",
           padding: 40,
@@ -374,8 +502,76 @@ export default function HostActiveQuiz() {
     <div style={{
       minHeight: "100vh",
       background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-      padding: 20
+      padding: 20,
+      position: "relative",
+      overflow: "hidden"
     }}>
+      <style>
+        {`
+          @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            33% { transform: translateY(-10px) rotate(1deg); }
+            66% { transform: translateY(5px) rotate(-1deg); }
+          }
+        `}
+      </style>
+      {/* Decorative Background Elements */}
+      {/* Decorative Qs and As - Using stored positions */}
+      {decorativeElements.map((element) => {
+        const getStyles = () => {
+          switch (element.type) {
+            case 'scattered':
+              return {
+                fontSize: "10px",
+                color: "rgba(255,255,255,0.8)",
+                animation: "float 4s ease-in-out infinite"
+              };
+            case 'small':
+              return {
+                fontSize: "8px",
+                color: "rgba(255,255,255,0.6)",
+                animation: "float 3s ease-in-out infinite"
+              };
+            case 'large':
+              return {
+                fontSize: "14px",
+                color: "rgba(255,255,255,0.7)",
+                animation: "float 5s ease-in-out infinite"
+              };
+            case 'extra':
+              return {
+                fontSize: "18px",
+                color: "rgba(255,255,255,0.9)",
+                animation: "float 6s ease-in-out infinite"
+              };
+            default:
+              return {};
+          }
+        };
+        
+        return (
+          <div
+            key={element.id}
+            style={{
+              position: "absolute",
+              top: `${element.top}vh`,
+              left: `${element.left}vw`,
+              fontSize: getStyles().fontSize,
+              fontWeight: "bold",
+              color: getStyles().color,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              animation: getStyles().animation,
+              animationDelay: `${element.animationDelay}s`,
+              zIndex: 0,
+              pointerEvents: "none"
+            }}
+          >
+            {element.letter}
+          </div>
+        );
+      })}
       <div style={{
         maxWidth: 1200,
         margin: "0 auto",

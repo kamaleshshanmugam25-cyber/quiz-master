@@ -58,14 +58,16 @@ export default function ResultPage() {
     <div style={{
       minHeight: "100vh",
       background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-      padding: 20
+      padding: 16,
+      fontFamily: "'Inter', 'Poppins', sans-serif"
     }}>
       <div style={{
-        maxWidth: 800,
+        maxWidth: 420,
+        width: "100%",
         margin: "0 auto",
         background: "#fff",
-        borderRadius: 12,
-        padding: 32,
+        borderRadius: 20,
+        padding: 24,
         boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
       }}>
         <div style={{ textAlign: "center", marginBottom: 32 }}>
@@ -173,14 +175,15 @@ export default function ResultPage() {
           <button
             onClick={() => navigate("/join")}
             style={{
-              padding: "12px 24px",
-              borderRadius: 8,
+              padding: "16px 20px",
+              borderRadius: 16,
               border: "none",
-              background: "#6a11cb",
+              background: "linear-gradient(135deg, #8b5cf6, #ec4899)",
               color: "#fff",
               fontWeight: 600,
               cursor: "pointer",
-              fontSize: 16
+              fontSize: 16,
+              width: "100%"
             }}
           >
             Return to Join Quiz

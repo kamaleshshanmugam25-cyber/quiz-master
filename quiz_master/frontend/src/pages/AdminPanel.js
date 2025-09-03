@@ -21,16 +21,17 @@ import {
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import SaveIcon from "@mui/icons-material/Save";
-import SecurityIcon from "@mui/icons-material/Security";
 import SettingsIcon from "@mui/icons-material/Settings";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import PeopleIcon from "@mui/icons-material/People";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import MenuIcon from "@mui/icons-material/Menu";
 import LogoutIcon from "@mui/icons-material/Logout";
+import logo from "../assets/logo.png";
+import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
 
 function emptyChoice() {
-  return { text: "", is_correct: false };
+  return { text: "", is_correct: false, image: null };
 }
 
 export default function AdminPanel() {
@@ -40,9 +41,14 @@ export default function AdminPanel() {
   const navigate = useNavigate();
   const [menuExpanded, setMenuExpanded] = useState(false);
 
+  const removeQuestion = (questionIndex) => {
+    const updated = questions.filter((_, idx) => idx !== questionIndex);
+    setQuestions(updated);
+  };
+
   const menuItems = [
     { name: "Dashboard", icon: <DashboardIcon />, onClick: () => console.log("Dashboard clicked") },
-    { name: "Quiz Management", icon: <SecurityIcon />, onClick: () => navigate("/admin/quiz-management") },
+    { name: "Library", icon: <LibraryBooksIcon />, onClick: () => navigate("/admin/quiz-management") },
     { name: "Users", icon: <PeopleIcon />, onClick: () => console.log("Users clicked") },
     { name: "Reports", icon: <AssessmentIcon />, onClick: () => console.log("Reports clicked") },
     { name: "Settings", icon: <SettingsIcon />, onClick: () => console.log("Settings clicked") }
@@ -303,37 +309,47 @@ const createSession = async () => {
           py: 4, 
           position: "relative", 
           zIndex: 1,
-          marginLeft: menuExpanded ? "280px" : "80px",
-          transition: "margin-left 0.3s ease"
+          marginLeft: 0,
+          transition: "none"
         }}
       >
         {/* Header Section */}
         <Box sx={{ textAlign: "center", mb: 4 }}>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", mb: 1 }}>
-            <SecurityIcon sx={{ 
-              fontSize: "2rem", 
-              color: "#1e3a8a", 
-              mr: 1,
-              background: "#fff",
-              borderRadius: "50%",
-              padding: 0.5,
-              boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
-            }} />
-            <Typography variant="h3" sx={{ 
-              fontWeight: 700, 
-              color: "#1e3a8a",
-              textShadow: "0 2px 4px rgba(0,0,0,0.1)"
-            }}>
-              Quiz Master
-            </Typography>
-          </Box>
-          <Typography variant="h6" sx={{ 
-            color: "#374151", 
-            fontWeight: 500,
-            mb: 3
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            marginBottom: "16px"
           }}>
-            Office Event
-          </Typography>
+            <div style={{
+              width: "80px",
+              height: "80px",
+              borderRadius: "50%",
+              overflow: "hidden",
+              marginRight: "16px",
+              boxShadow: "0 4px 10px rgba(0,0,0,0.1)"
+            }}>
+              <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </div>
+            <div style={{ textAlign: "left" }}>
+              <h1 style={{ 
+                margin: 0, 
+                fontSize: "2rem", 
+                fontWeight: "700", 
+                fontFamily: "'Montserrat', sans-serif", 
+                color: "#1d1d1f" 
+              }}>
+                Quiz Master
+              </h1>
+              <p style={{ 
+                margin: 0, 
+                fontSize: "1rem", 
+                color: "#555" 
+              }}>
+                Office Event
+              </p>
+            </div>
+          </div>
         </Box>
 
         {/* Main Quiz Creation Card */}
@@ -539,60 +555,139 @@ const createSession = async () => {
                   
                   <Stack spacing={2} sx={{ mb: 2 }}>
                     {q.choices.map((c, ci) => (
-                      <Stack direction="row" spacing={2} key={ci} alignItems="center">
-                        <TextField
-                          label={`Choice ${ci + 1}`}
-                          value={c.text}
-                          onChange={(e) => {
-                            const nc = q.choices.map((x, idx) =>
-                              idx === ci ? { ...x, text: e.target.value } : x
-                            );
-                            updateQuestion(i, { ...q, choices: nc });
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              saveQuiz();
-                            }
-                          }}
-                          sx={{ flexGrow: 1 }}
-                        />
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                          <Checkbox
-                            checked={c.is_correct}
+                      <Box key={ci} sx={{ mb: 1.5 }}>
+                        <Stack direction="row" spacing={2} alignItems="center">
+                          <TextField
+                            label={`Choice ${ci + 1}`}
+                            value={c.text}
                             onChange={(e) => {
                               const nc = q.choices.map((x, idx) =>
-                                idx === ci ? { ...x, is_correct: e.target.checked } : x
+                                idx === ci ? { ...x, text: e.target.value } : x
                               );
                               updateQuestion(i, { ...q, choices: nc });
                             }}
-                            sx={{ color: "#10b981" }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                saveQuiz();
+                              }
+                            }}
+                            sx={{ flexGrow: 1 }}
                           />
-                          <Typography variant="body2" sx={{ color: "#6b7280" }}>
-                            Correct
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                            <Checkbox
+                              checked={c.is_correct}
+                              onChange={(e) => {
+                                const nc = q.choices.map((x, idx) =>
+                                  idx === ci ? { ...x, is_correct: e.target.checked } : x
+                                );
+                                updateQuestion(i, { ...q, choices: nc });
+                              }}
+                              sx={{ color: "#10b981" }}
+                            />
+                            <Typography variant="body2" sx={{ color: "#6b7280" }}>
+                              Correct
+                            </Typography>
+                          </Box>
+                        </Stack>
+
+                        {/* Optional Image Upload for Choice */}
+                        <Box sx={{ mt: 1 }}>
+                          <Typography variant="body2" sx={{ color: "#6b7280", mb: 0.5, fontWeight: 600 }}>
+                            Choice Image (optional)
                           </Typography>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files && e.target.files[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const nc = q.choices.map((x, idx) =>
+                                  idx === ci ? { ...x, image: reader.result } : x
+                                );
+                                updateQuestion(i, { ...q, choices: nc });
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                            style={{ display: "block" }}
+                          />
+
+                          {c.image && (
+                            <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 2 }}>
+                              <img
+                                src={c.image}
+                                alt={`Choice ${ci + 1} preview`}
+                                style={{
+                                  maxWidth: 120,
+                                  maxHeight: 80,
+                                  borderRadius: 8,
+                                  border: "1px solid #e5e7eb",
+                                  objectFit: "cover"
+                                }}
+                              />
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="error"
+                                onClick={() => {
+                                  const nc = q.choices.map((x, idx) =>
+                                    idx === ci ? { ...x, image: null } : x
+                                  );
+                                  updateQuestion(i, { ...q, choices: nc });
+                                }}
+                              >
+                                Remove
+                              </Button>
+                            </Box>
+                          )}
                         </Box>
-                      </Stack>
+                      </Box>
                     ))}
-                    
-                    <Button
-                      size="small"
-                      variant="text"
-                      onClick={() => {
-                        const nc = [...q.choices, emptyChoice()];
-                        updateQuestion(i, { ...q, choices: nc });
-                      }}
-                      sx={{ 
-                        alignSelf: "flex-start",
-                        color: "#6a11cb",
-                        fontWeight: 600,
-                        "&:hover": {
-                          background: "rgba(106, 17, 203, 0.1)"
-                        }
-                      }}
-                    >
-                      + Add Choice
-                    </Button>
+
+                    {/* Footer actions: Add Choice (left) and Cancel (right) */}
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => {
+                          const nc = [...q.choices, emptyChoice()];
+                          updateQuestion(i, { ...q, choices: nc });
+                        }}
+                        sx={{ 
+                          color: "#6a11cb",
+                          fontWeight: 600,
+                          "&:hover": {
+                            background: "rgba(106, 17, 203, 0.1)"
+                          }
+                        }}
+                      >
+                        + Add Choice
+                      </Button>
+
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => removeQuestion(i)}
+                        sx={{
+                          borderColor: "#ef4444",
+                          color: "#ef4444",
+                          px: 2,
+                          py: 0.75,
+                          borderRadius: "8px",
+                          fontWeight: 600,
+                          transition: "all 0.2s ease",
+                          "&:hover": {
+                            backgroundColor: "#ef4444",
+                            borderColor: "#ef4444",
+                            color: "#fff"
+                          }
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </Box>
                   </Stack>
                 </CardContent>
               </Card>

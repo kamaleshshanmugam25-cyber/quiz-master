@@ -678,13 +678,12 @@ export default function Lobby() {
   // UI state for profile dropdown and avatar modal
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  // Temporary avatar selection while modal is open
+  const [pendingAvatar, setPendingAvatar] = useState(null);
 
-  // Handle avatar update
+  // Handle avatar update (kept for backward compatibility; now unused)
   const updateAvatar = (newAvatarId) => {
-    setSelectedAvatar(newAvatarId);
-    localStorage.setItem("selectedAvatar", newAvatarId.toString());
-    localStorage.setItem(`selectedAvatar_${sessionCode}`, newAvatarId.toString());
-    setShowAvatarModal(false);
+    setPendingAvatar(newAvatarId);
   };
 
   // Close dropdowns when clicking outside
@@ -955,7 +954,7 @@ export default function Lobby() {
                 overflow: "hidden"
               }}>
                 <button
-                  onClick={() => setShowAvatarModal(true)}
+                  onClick={() => { setPendingAvatar(selectedAvatar); setShowAvatarModal(true); }}
                   style={{
                     width: "100%",
                     padding: "12px 16px",
@@ -1287,7 +1286,7 @@ export default function Lobby() {
                     alignItems: "center",
                     justifyContent: "center"
                   }}>
-                    {avatarOptions[selectedAvatar]?.svg}
+                    {avatarOptions[pendingAvatar ?? selectedAvatar]?.svg}
                   </div>
                 </div>
                 <div style={{
@@ -1295,7 +1294,7 @@ export default function Lobby() {
                   fontSize: "1rem",
                   fontWeight: "500"
                 }}>
-                  {avatarOptions[selectedAvatar]?.name || "Classic"}
+                  {avatarOptions[pendingAvatar ?? selectedAvatar]?.name || "Classic"}
                 </div>
               </div>
 
@@ -1316,7 +1315,40 @@ export default function Lobby() {
                   gridTemplateColumns: "repeat(5, 1fr)",
                   gap: "16px"
                 }}>
-                  {avatarOptions.map(renderAvatarOption)}
+                  {avatarOptions.map((avatar) => {
+                    const isSelected = (pendingAvatar ?? selectedAvatar) === avatar.id;
+                    return (
+                      <div
+                        key={avatar.id}
+                        onClick={() => setPendingAvatar(avatar.id)}
+                        style={{
+                          width: "80px",
+                          height: "80px",
+                          borderRadius: "50%",
+                          background: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          border: isSelected ? "4px solid #8B5CF6" : "3px solid #E5E7EB",
+                          transition: "all 0.2s ease",
+                          transform: isSelected ? "scale(1.1)" : "scale(1)",
+                          boxShadow: isSelected ? "0 4px 12px rgba(139, 92, 246, 0.3)" : "0 2px 8px rgba(0,0,0,0.1)",
+                          overflow: "hidden"
+                        }}
+                      >
+                        <div style={{
+                          width: "60px",
+                          height: "60px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center"
+                        }}>
+                          {avatar.svg}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1351,7 +1383,13 @@ export default function Lobby() {
                   Cancel
                 </button>
                 <button
-                  onClick={() => setShowAvatarModal(false)}
+                  onClick={() => {
+                    const finalId = (pendingAvatar ?? selectedAvatar);
+                    setSelectedAvatar(finalId);
+                    localStorage.setItem("selectedAvatar", finalId.toString());
+                    localStorage.setItem(`selectedAvatar_${sessionCode}`, finalId.toString());
+                    setShowAvatarModal(false);
+                  }}
                   style={{
                     padding: "12px 24px",
                     borderRadius: "8px",

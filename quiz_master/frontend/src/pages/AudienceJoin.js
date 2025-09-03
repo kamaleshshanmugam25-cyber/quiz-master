@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
+import logo from "../assets/logo.png";
 
 export default function AudienceJoin() {
   const [username, setUsername] = useState("");
@@ -552,20 +553,59 @@ export default function AudienceJoin() {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+      background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 50%, #ff6b9d 100%)",
+      backgroundSize: "400% 400%",
+      animation: "gradientShift 8s ease infinite",
+      fontFamily: "'Inter', 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif"
     }}>
       <div style={{
         background: "#fff",
         padding: 32,
-        borderRadius: 12,
-        boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+        borderRadius: 20,
+        boxShadow: "0 20px 60px rgba(0,0,0,0.15), 0 8px 25px rgba(0,0,0,0.1)",
         textAlign: "center",
-        width: 400
+        width: "90%",
+        maxWidth: 400,
+        transition: "all 0.3s ease",
+        transform: "scale(1)",
+        cursor: "default"
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.transform = "scale(1.02)";
+        e.currentTarget.style.boxShadow = "0 25px 80px rgba(0,0,0,0.2), 0 12px 35px rgba(0,0,0,0.15)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.transform = "scale(1)";
+        e.currentTarget.style.boxShadow = "0 20px 60px rgba(0,0,0,0.15), 0 8px 25px rgba(0,0,0,0.1)";
       }}>
-        <h1 style={{ marginTop: 0, marginBottom: 24, color: "#333" }}>Join Quiz Session</h1>
-        <p style={{ marginBottom: 24, color: "#666" }}>Enter your details to join the quiz</p>
+        {/* Logo */}
+        <div style={{
+          width: "80px",
+          height: "80px",
+          borderRadius: "50%",
+          overflow: "hidden",
+          margin: "0 auto 16px",
+          boxShadow: "0 8px 25px rgba(0,0,0,0.15)"
+        }}>
+          <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </div>
         
-        <div style={{ marginBottom: 16 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
+        <h1 style={{ 
+          marginTop: 0, 
+          marginBottom: 16, 
+          color: "#1d1d1f",
+          fontSize: "1.8rem",
+          fontWeight: "700",
+          fontFamily: "'Inter', 'Poppins', sans-serif"
+        }}>Join Quiz Session</h1>
+        <p style={{ 
+          marginBottom: 32, 
+          color: "#666",
+          fontSize: "0.9rem",
+          fontFamily: "'Inter', 'Poppins', sans-serif"
+        }}>Enter your details to join the quiz</p>
+        
+        <div style={{ marginBottom: 20 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
           <input
             type="text"
             placeholder="Enter your username"
@@ -573,17 +613,31 @@ export default function AudienceJoin() {
             onChange={(e) => setUsername(e.target.value)}
             style={{
               width: "100%",
-              padding: 12,
-              borderRadius: 8,
-              border: "1px solid #ddd",
+              padding: "16px 20px",
+              borderRadius: 12,
+              border: "2px solid #e1e5e9",
               fontSize: 16,
-              boxSizing: "border-box"
+              boxSizing: "border-box",
+              fontFamily: "'Inter', 'Poppins', sans-serif",
+              transition: "all 0.3s ease",
+              outline: "none",
+              backgroundColor: "#fafbfc"
             }}
             onKeyPress={(e) => e.key === 'Enter' && join()}
+            onFocus={(e) => {
+              e.target.style.borderColor = "#8b5cf6";
+              e.target.style.backgroundColor = "#fff";
+              e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
+            }}
+            onBlur={(e) => {
+              e.target.style.borderColor = "#e1e5e9";
+              e.target.style.backgroundColor = "#fafbfc";
+              e.target.style.boxShadow = "none";
+            }}
           />
         </div>
         
-        <div style={{ marginBottom: 24 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
+        <div style={{ marginBottom: 28 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
           <input
             type="text"
             placeholder="Enter session ID"
@@ -591,59 +645,126 @@ export default function AudienceJoin() {
             onChange={(e) => setSessionId(e.target.value.toUpperCase())}
             style={{
               width: "100%",
-              padding: 12,
-              borderRadius: 8,
-              border: "1px solid #ddd",
+              padding: "16px 20px",
+              borderRadius: 12,
+              border: "2px solid #e1e5e9",
               fontSize: 16,
-              boxSizing: "border-box"
+              boxSizing: "border-box",
+              fontFamily: "'Inter', 'Poppins', sans-serif",
+              transition: "all 0.3s ease",
+              outline: "none",
+              backgroundColor: "#fafbfc"
             }}
             onKeyPress={(e) => e.key === 'Enter' && join()}
+            onFocus={(e) => {
+              e.target.style.borderColor = "#8b5cf6";
+              e.target.style.backgroundColor = "#fff";
+              e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
+            }}
+            onBlur={(e) => {
+              e.target.style.borderColor = "#e1e5e9";
+              e.target.style.backgroundColor = "#fafbfc";
+              e.target.style.boxShadow = "none";
+            }}
           />
         </div>
 
         {/* Avatar Selection Section */}
-        <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 28 }}>
           <h3 style={{
-            margin: "0 0 12px 0",
-            color: "#333",
+            margin: "0 0 16px 0",
+            color: "#1d1d1f",
             fontSize: "1.1rem",
             fontWeight: "600",
-            textAlign: "left"
+            textAlign: "left",
+            fontFamily: "'Inter', 'Poppins', sans-serif"
           }}>
-            {/* Select Avatar */}
+            Select Avatar
           </h3>
 
+          {/* Integrated Select Avatar button with avatar and type */}
           <button
             type="button"
             onClick={() => setShowAvatarPicker((v) => !v)}
             style={{
               width: "100%",
-              padding: 12,
-              borderRadius: 8,
+              padding: "16px 20px",
+              borderRadius: 16,
               border: "2px solid #8B5CF6",
               background: showAvatarPicker ? "#8B5CF6" : "#fff",
               color: showAvatarPicker ? "#fff" : "#8B5CF6",
               fontWeight: 700,
               cursor: "pointer",
-              transition: "all 0.2s ease",
-              marginBottom: 10
+              transition: "all 0.3s ease",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontFamily: "'Inter', 'Poppins', sans-serif",
+              fontSize: 16,
+              boxShadow: "0 4px 12px rgba(139, 92, 246, 0.15)",
+              transform: "scale(1)"
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = "scale(1.02)";
+              e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = "scale(1)";
+              e.currentTarget.style.boxShadow = "0 4px 12px rgba(139, 92, 246, 0.15)";
             }}
           >
-            {showAvatarPicker ? "Close Avatars" : "Select Avatar"}
+            {/* Left side - Button text */}
+            <span style={{ fontSize: "16px" }}>
+              {showAvatarPicker ? "Close Avatars" : "Select Avatar"}
+            </span>
+            
+            {/* Right side - Avatar with type label below */}
+            <div style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "4px"
+            }}>
+              <div style={{
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                background: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "1px solid #E5E7EB",
+                boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
+                overflow: "hidden"
+              }}>
+                <div style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  {avatarOptions[selectedAvatar].svg}
+                </div>
+              </div>
+              <span style={{
+                color: showAvatarPicker ? "#fff" : "#666",
+                fontSize: "0.75rem",
+                fontWeight: "500",
+                lineHeight: "1"
+              }}>
+                {avatarOptions[selectedAvatar].name}
+              </span>
+            </div>
           </button>
 
           {showAvatarPicker && (
             <div style={{
               display: "grid",
               gridTemplateColumns: "1fr",
-              gap: "8px",
-              marginTop: 8,
-              maxHeight: 260,
+              gap: "12px",
+              marginTop: 20,
+              maxHeight: 280,
               overflowY: "auto",
-              border: "1px solid #E5E7EB",
-              borderRadius: 8,
-              padding: 8,
-              background: "#fff"
+              border: "2px solid #e1e5e9",
+              borderRadius: 16,
+              padding: 16,
+              background: "#fff",
+              boxShadow: "0 8px 25px rgba(0,0,0,0.1)"
             }}>
               {avatarOptions.map((avatar) => {
                 const isSelected = selectedAvatar === avatar.id;
@@ -654,48 +775,53 @@ export default function AudienceJoin() {
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 12,
-                      padding: "8px 10px",
-                      borderRadius: 8,
+                      gap: 16,
+                      padding: "12px 16px",
+                      borderRadius: 12,
                       cursor: "pointer",
-                      border: isSelected ? "2px solid #8B5CF6" : "2px solid #E5E7EB",
+                      border: isSelected ? "2px solid #8B5CF6" : "2px solid #e1e5e9",
                       background: isSelected ? "#F5F3FF" : "#fff",
-                      transition: "all 0.2s ease"
+                      transition: "all 0.3s ease",
+                      transform: "scale(1)"
                     }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = isSelected ? "#EEEAFD" : "#F9FAFB"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = isSelected ? "#F5F3FF" : "#fff"; }}
+                    onMouseEnter={(e) => { 
+                      e.currentTarget.style.background = isSelected ? "#EEEAFD" : "#F9FAFB"; 
+                      e.currentTarget.style.transform = "scale(1.02)";
+                      e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
+                    }}
+                    onMouseLeave={(e) => { 
+                      e.currentTarget.style.background = isSelected ? "#F5F3FF" : "#fff"; 
+                      e.currentTarget.style.transform = "scale(1)";
+                      e.currentTarget.style.boxShadow = "none";
+                    }}
                   >
                     <div style={{
-                      width: 40,
-                      height: 40,
+                      width: 48,
+                      height: 48,
                       borderRadius: "50%",
                       background: "#fff",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      border: "2px solid #E5E7EB",
-                      boxShadow: "0 2px 6px rgba(0,0,0,0.06)",
+                      border: "2px solid #e1e5e9",
+                      boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
                       overflow: "hidden"
                     }}>
-                      <div style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <div style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center" }}>
                         {avatar.svg}
                       </div>
                     </div>
-                    <div style={{ fontWeight: 600, color: "#374151" }}>{avatar.name}</div>
+                    <div style={{ 
+                      fontWeight: 600, 
+                      color: "#374151",
+                      fontFamily: "'Inter', 'Poppins', sans-serif",
+                      fontSize: "0.95rem"
+                    }}>{avatar.name}</div>
                   </div>
                 );
               })}
             </div>
           )}
-
-          <p style={{
-            margin: "10px 0 0 0",
-            color: "#666",
-            fontSize: "0.9rem",
-            textAlign: "left"
-          }}>
-            {avatarOptions[selectedAvatar].name}
-          </p>
         </div>
         
         <button
@@ -703,14 +829,30 @@ export default function AudienceJoin() {
           disabled={loading}
           style={{
             width: "100%",
-            padding: 14,
-            borderRadius: 8,
+            padding: "18px 24px",
+            borderRadius: 16,
             border: "none",
-            background: loading ? "#ccc" : "#6a11cb",
+            background: loading ? "#ccc" : "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
             color: "#fff",
             fontWeight: 700,
             cursor: loading ? "not-allowed" : "pointer",
-            fontSize: 16
+            fontSize: 16,
+            fontFamily: "'Inter', 'Poppins', sans-serif",
+            boxShadow: loading ? "none" : "0 8px 25px rgba(139, 92, 246, 0.3)",
+            transition: "all 0.3s ease",
+            transform: "scale(1)"
+          }}
+          onMouseEnter={(e) => {
+            if (!loading) {
+              e.currentTarget.style.transform = "scale(1.02)";
+              e.currentTarget.style.boxShadow = "0 12px 35px rgba(139, 92, 246, 0.4)";
+            }
+          }}
+          onMouseLeave={(e) => {
+            if (!loading) {
+              e.currentTarget.style.transform = "scale(1)";
+              e.currentTarget.style.boxShadow = "0 8px 25px rgba(139, 92, 246, 0.3)";
+            }
           }}
         >
           {loading ? "Joining..." : "Join Session"}
@@ -720,19 +862,44 @@ export default function AudienceJoin() {
           onClick={() => navigate("/")}
           style={{
             width: "100%",
-            padding: 10,
-            marginTop: 12,
-            borderRadius: 8,
-            border: "2px solid #6a11cb",
+            padding: "14px 24px",
+            marginTop: 16,
+            borderRadius: 16,
+            border: "2px solid #8b5cf6",
             background: "#fff",
-            color: "#6a11cb",
-            fontWeight: 700,
-            cursor: "pointer"
+            color: "#8b5cf6",
+            fontWeight: 600,
+            cursor: "pointer",
+            fontFamily: "'Inter', 'Poppins', sans-serif",
+            fontSize: 16,
+            transition: "all 0.3s ease",
+            transform: "scale(1)"
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "scale(1.02)";
+            e.currentTarget.style.background = "#8b5cf6";
+            e.currentTarget.style.color = "#fff";
+            e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "scale(1)";
+            e.currentTarget.style.background = "#fff";
+            e.currentTarget.style.color = "#8b5cf6";
+            e.currentTarget.style.boxShadow = "none";
           }}
         >
           Back to Home
         </button>
       </div>
+      
+      {/* CSS Animation for gradient */}
+      <style jsx>{`
+        @keyframes gradientShift {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
+      `}</style>
     </div>
   );
 }

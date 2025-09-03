@@ -205,14 +205,18 @@ export default function AnswerPage() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        fontFamily: "'Inter', 'Poppins', sans-serif",
+        padding: 16
       }}>
         <div style={{
           background: "#fff",
-          padding: 40,
-          borderRadius: 12,
+          padding: 24,
+          borderRadius: 20,
           textAlign: "center",
-          boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
+          boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+          width: "100%",
+          maxWidth: 420
         }}>
           <h2 style={{ margin: "0 0 16px 0", color: "#333" }}>Waiting for Question</h2>
           <p style={{ margin: "0 0 16px 0", color: "#666" }}>
@@ -237,14 +241,16 @@ export default function AnswerPage() {
       <div style={{
         minHeight: "100vh",
         background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-        padding: 20
+        padding: 16,
+        fontFamily: "'Inter', 'Poppins', sans-serif"
       }}>
         <div style={{
-          maxWidth: 800,
+          maxWidth: 420,
+          width: "100%",
           margin: "0 auto",
           background: "#fff",
-          borderRadius: 12,
-          padding: 32,
+          borderRadius: 20,
+          padding: 24,
           boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
         }}>
           <div style={{
@@ -284,8 +290,8 @@ export default function AnswerPage() {
                   onClick={() => handleAnswer(choice.id)}
                   disabled={answered}
                   style={{
-                    padding: "16px 20px",
-                    borderRadius: 8,
+                    padding: "16px 16px",
+                    borderRadius: 12,
                     border: "2px solid #e0e0e0",
                     background: answered && selectedChoice === choice.id ? "#6a11cb" : "#fff",
                     color: answered && selectedChoice === choice.id ? "#fff" : "#333",
@@ -326,14 +332,16 @@ export default function AnswerPage() {
       <div style={{
         minHeight: "100vh",
         background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-        padding: 20
+        padding: 16,
+        fontFamily: "'Inter', 'Poppins', sans-serif"
       }}>
         <div style={{
-          maxWidth: 800,
+          maxWidth: 420,
+          width: "100%",
           margin: "0 auto",
           background: "#fff",
-          borderRadius: 12,
-          padding: 32,
+          borderRadius: 20,
+          padding: 24,
           boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
         }}>
           <h1 style={{ margin: "0 0 24px 0", color: "#333", textAlign: "center" }}>
@@ -350,7 +358,7 @@ export default function AnswerPage() {
             <h2 style={{ margin: "0 0 16px 0", color: "#333" }}>
               {currentQuestion.text}
             </h2>
-            
+
             <div style={{
               background: "#4caf50",
               color: "#fff",

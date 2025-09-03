@@ -195,70 +195,144 @@ export default function AudienceDisplay() {
     const total = Object.values(counts).reduce((a,b)=>a+b,0) || 1;
     
     return (
-      <div style={{ display:"grid", gap: 12 }}>
+      <div style={{ display: "grid", gap: 16 }}>
         {currentQuestion.choices.map((c, idx) => {
           const v = counts[c.id] || 0;
           const pct = Math.round((v/total)*100);
           const isCorrect = c.is_correct;
           
+          // Dynamic colors based on phase and correctness
           let barColor = "#8B5CF6";
           let borderColor = "#E5E7EB";
+          let bgColor = "#fff";
+          let textColor = "#374151";
           
           if (phase === "correct" || phase === "leaderboard") {
             if (isCorrect) {
               barColor = "#10B981";
               borderColor = "#10B981";
+              bgColor = "#F0FDF4";
+              textColor = "#065F46";
             } else {
               barColor = "#EF4444";
               borderColor = "#EF4444";
+              bgColor = "#FEF2F2";
+              textColor = "#991B1B";
             }
           }
           
           return (
             <div key={c.id} style={{ 
               border: `2px solid ${borderColor}`, 
-              borderRadius: 12, 
-              padding: 16,
-              background: phase === "correct" || phase === "leaderboard" ? "#FAFAFA" : "#fff"
+              borderRadius: 16, 
+              padding: 20,
+              background: bgColor,
+              boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
+              transition: "all 0.3s ease"
             }}>
-              <div style={{ display:"flex", justifyContent:"space-between", marginBottom: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>
-                    {String.fromCharCode(65 + idx)}. {c.text}
-                  </span>
-                  {c.image && (
-                    <img 
-                      src={c.image} 
-                      alt={`Choice ${idx + 1}`} 
-                      style={{ 
-                        maxWidth: "30px", 
-                        maxHeight: "30px", 
-                        borderRadius: "4px",
-                        border: "1px solid #e0e0e0"
-                      }} 
-                    />
-                  )}
+              {/* Option Label and Vote Count */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <div style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: "50%",
+                    background: barColor,
+                    color: "#fff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: "700",
+                    fontSize: "1.2rem",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.15)"
+                  }}>
+                    {String.fromCharCode(65 + idx)}
+                  </div>
+                  <div>
+                    <div style={{ 
+                      fontWeight: 600, 
+                      fontSize: "1.1rem",
+                      color: textColor,
+                      marginBottom: "4px"
+                    }}>
+                      {phase === "question" ? "..." : c.text}
+                    </div>
+                    {c.image && (
+                      <img 
+                        src={c.image} 
+                        alt={`Choice ${idx + 1}`} 
+                        style={{ 
+                          maxWidth: "24px", 
+                          maxHeight: "24px", 
+                          borderRadius: "4px",
+                          border: "1px solid #e0e0e0"
+                        }} 
+                      />
+                    )}
+                  </div>
                 </div>
-                <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>
-                  {v} votes • {pct}%
-                </span>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ 
+                    fontWeight: 700, 
+                    fontSize: "1.3rem",
+                    color: textColor,
+                    marginBottom: "2px"
+                  }}>
+                    {v} votes
+                  </div>
+                  <div style={{ 
+                    fontWeight: 600, 
+                    fontSize: "1rem",
+                    color: barColor
+                  }}>
+                    {pct}%
+                  </div>
+                </div>
               </div>
-              <div style={{ background:"#E5E7EB", borderRadius: 8, height: 16 }}>
+              
+              {/* Progress Bar */}
+              <div style={{ 
+                background: "#F3F4F6", 
+                borderRadius: 12, 
+                height: 20,
+                overflow: "hidden",
+                position: "relative"
+              }}>
                 <div style={{ 
-                  width:`${pct}%`, 
-                  height:"100%", 
-                  background: barColor, 
-                  borderRadius: 8,
-                  transition: "all 0.5s ease"
-                }} />
+                  width: `${pct}%`, 
+                  height: "100%", 
+                  background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`, 
+                  borderRadius: 12,
+                  transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)",
+                  position: "relative",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
+                }}>
+                  {/* Animated shine effect */}
+                  <div style={{
+                    position: "absolute",
+                    top: 0,
+                    left: "-100%",
+                    width: "100%",
+                    height: "100%",
+                    background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent)",
+                    animation: "shine 2s infinite"
+                  }} />
+                </div>
+                
               </div>
+              
+              {/* Correct Answer Indicator */}
               {(phase === "correct" || phase === "leaderboard") && isCorrect && (
                 <div style={{ 
                   textAlign: "center", 
-                  marginTop: 8, 
+                  marginTop: 12, 
                   color: "#10B981", 
                   fontWeight: 700,
-                  fontSize: "1rem"
+                  fontSize: "1rem",
+                  padding: "8px 16px",
+                  background: "rgba(16, 185, 129, 0.1)",
+                  borderRadius: "8px",
+                  border: "1px solid rgba(16, 185, 129, 0.2)"
                 }}>
                   ✓ CORRECT ANSWER
                 </div>
@@ -266,6 +340,14 @@ export default function AudienceDisplay() {
             </div>
           );
         })}
+        
+        {/* CSS for shine animation */}
+        <style>{`
+          @keyframes shine {
+            0% { left: -100%; }
+            100% { left: 100%; }
+          }
+        `}</style>
       </div>
     );
   };
@@ -364,117 +446,56 @@ export default function AudienceDisplay() {
   };
 
   const renderFinalResults = () => {
+    const podium = finalResults.slice(0, 3);
+    const first = podium[0];
+    const second = podium[1];
+    const third = podium[2];
+
+    const column = (rank, person, height, offset, bg) => (
+      <div style={{ position: "relative", width: 220, height, transform: `translateY(${offset}px)` }}>
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height, borderRadius: 8, background: bg, boxShadow: "0 12px 24px rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.06)" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: height - 22, height: 22, borderRadius: "8px 8px 0 0", background: "linear-gradient(180deg,#eaeaea,#cfcfcf)", border: "1px solid rgba(0,0,0,0.08)" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: 18, borderRadius: 8, background: "linear-gradient(180deg,#fafafa 0%,#e7e7e7 60%,#d8d8d8 100%)", border: "1px solid #d2d2d2", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ fontSize: 52, fontWeight: 800, color: "#333", textShadow: "0 1px 0 #fff" }}>{rank}</div>
+        </div>
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: height + 16, textAlign: "center" }}>
+          <div style={{ color: "#fff", fontSize: 18, fontWeight: 700 }}>{person?.username || "—"}</div>
+          {person && (
+            <div style={{ color: "#ddd", fontSize: 14 }}>{person.score} pts</div>
+          )}
+        </div>
+      </div>
+    );
+
     return (
       <div style={{
         minHeight: "100vh",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-        padding: 20
+        background: "radial-gradient(1200px 500px at 50% 100%, #1c1c21 0%, #111118 60%, #0a0a10 100%)",
+        position: "relative",
+        overflow: "hidden"
       }}>
-        <div style={{
-          maxWidth: 800,
-          margin: "0 auto",
-          background: "#fff",
-          borderRadius: 12,
-          padding: 32,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
-        }}>
-          <div style={{ textAlign: "center", marginBottom: 32 }}>
-            <h1 style={{ margin: "0 0 8px 0", color: "#333" }}>Final Results</h1>
-            
-            {session?.finished && (
-              <p style={{ margin: 0, color: "#666" }}>
-                Quiz session completed
-              </p>
-            )}
-          </div>
+        
+        {/* light beams */}
+        <div style={{ position: "absolute", top: 140, left: "15%", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
+        <div style={{ position: "absolute", top: 140, left: "calc(50% - 180px)", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "560px solid rgba(255,255,255,0.12)", filter: "blur(1px)" }} />
+        <div style={{ position: "absolute", top: 140, right: "15%", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
 
-          <div style={{
-            border: "2px solid #e0e0e0",
-            borderRadius: 12,
-            padding: 24,
-            marginBottom: 24
-          }}>
-            <h2 style={{ margin: "0 0 20px 0", color: "#333" }}>
-              Final Rankings
-            </h2>
-            
-            {finalResults.length === 0 ? (
-              <div style={{
-                textAlign: "center",
-                padding: 40,
-                color: "#666",
-                fontSize: 16
-              }}>
-                No participants found
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: 12 }}>
-                {finalResults.map((participant, index) => (
-                  <div
-                    key={participant.id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "16px 20px",
-                      borderRadius: 8,
-                      background: index === 0 ? "#fff3cd" : "#f8f9ff",
-                      border: index === 0 ? "2px solid #ffc107" : "1px solid #e0e0e0"
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-                      <div style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: "50%",
-                        background: index === 0 ? "#ffc107" : "#6a11cb",
-                        color: "#fff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 600,
-                        fontSize: 18
-                      }}>
-                        {index + 1}
-                      </div>
-                      <div>
-                        <div style={{
-                          fontWeight: 600,
-                          color: "#333",
-                          fontSize: 18
-                        }}>
-                          {participant.username}
-                        </div>
-                        <div style={{
-                          color: "#666",
-                          fontSize: 14
-                        }}>
-                          Joined: {new Date(participant.joined_at).toLocaleTimeString()}
-                        </div>
-                      </div>
-                    </div>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{
-                        fontWeight: 700,
-                        color: "#333",
-                        fontSize: 24
-                      }}>
-                        {participant.score} pts
-                      </div>
-                      <div style={{
-                        color: "#666",
-                        fontSize: 12
-                      }}>
-                        Avg response: {participant.total_response_time > 0 ? 
-                          Math.round(participant.total_response_time / 1000) + 's' : 'N/A'}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+        {/* header */}
+        <div style={{ textAlign: "center", paddingTop: 28 }}>
+          <div style={{ fontSize: 42, fontWeight: 800, color: "#ffffff", letterSpacing: 0.5 }}>Final Results</div>
+          {session?.finished && (
+            <div style={{ color: "#bfbfd1", marginTop: 6 }}>Quiz session completed</div>
+          )}
         </div>
+
+        {/* podium stage */}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 80, height: 220, display: "flex", alignItems: "end", justifyContent: "center", gap: 60 }}>
+          {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))")}
+          {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))")}
+          {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))")}
+        </div>
+        {/* floor reflection */}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0))" }} />
       </div>
     );
   };
@@ -758,9 +779,16 @@ export default function AudienceDisplay() {
                             fontWeight: "700",
                             fontSize: "1rem",
                             boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                            border: "2px solid #fff"
+                            border: "2px solid #fff",
+                            overflow: "hidden"
                           }}>
-                            {p.username.charAt(0).toUpperCase()}
+                            {p.avatar_url ? (
+                              <img src={p.avatar_url} alt={p.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            ) : p.avatar_svg ? (
+                              <div style={{ width: "85%", height: "85%" }} dangerouslySetInnerHTML={{ __html: p.avatar_svg }} />
+                            ) : (
+                              p.username.charAt(0).toUpperCase()
+                            )}
                           </div>
                           <div style={{ 
                             textAlign: "center",

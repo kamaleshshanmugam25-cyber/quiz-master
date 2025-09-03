@@ -12,8 +12,8 @@ import {
   Snackbar,
   IconButton
 } from "@mui/material";
-import QuizIcon from "@mui/icons-material/Quiz";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import logo from "../assets/logo.png";
 
 export default function AdminLogin() {
   const [isLoginMode, setIsLoginMode] = useState(true);
@@ -186,7 +186,16 @@ export default function AdminLogin() {
           backgroundColor: "#fff",
         }}
       >
-        <QuizIcon sx={{ fontSize: 60, color: "#6a11cb", mb: 2 }} />
+        <div style={{
+          width: "90px",
+          height: "90px",
+          borderRadius: "50%",
+          overflow: "hidden",
+          margin: "0 auto 20px",
+          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
+        }}>
+          <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </div>
         <Typography variant="h4" sx={{ mb: 3, fontWeight: "bold", color: "#333" }}>
           Quiz Master
         </Typography>

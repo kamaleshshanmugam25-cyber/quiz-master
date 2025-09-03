@@ -63,9 +63,26 @@ class SessionQuizSetSerializer(serializers.ModelSerializer):
         fields = ['id', 'quiz_set', 'quiz_set_id', 'order', 'completed', 'added_at']
 
 class ParticipantSerializer(serializers.ModelSerializer):
+    # Provide avatar fields even if the model doesn't store them yet
+    avatar_url = serializers.SerializerMethodField()
+    avatar_svg = serializers.SerializerMethodField()
+
     class Meta:
         model = Participant
-        fields = ['id', 'username', 'joined_at', 'score', 'total_response_time']
+        fields = [
+            'id', 'username', 'joined_at', 'score', 'total_response_time',
+            'avatar_url', 'avatar_svg'
+        ]
+
+    def get_avatar_url(self, obj):
+        # Placeholder hook: return None or compute a URL if you add avatar storage
+        # For example, you could integrate with a CDN or generate a data URL
+        return None
+
+    def get_avatar_svg(self, obj):
+        # Placeholder hook: return None or generate an SVG avatar based on username
+        # Keeping None by default to avoid sending large payloads unintentionally
+        return None
 
 class QuizSessionSerializer(serializers.ModelSerializer):
     quiz_sets = SessionQuizSetSerializer(many=True, read_only=True)

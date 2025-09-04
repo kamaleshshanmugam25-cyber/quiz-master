@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
+import AdminSidebar from "../components/AdminSidebar";
 
 export default function HostActiveQuiz() {
   const { sessionCode } = useParams();
@@ -499,416 +500,413 @@ export default function HostActiveQuiz() {
   }
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "linear-gradient(135deg,#6a11cb,#2575fc)",
-      padding: 20,
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      <style>
-        {`
-          @keyframes float {
-            0%, 100% { transform: translateY(0px) rotate(0deg); }
-            33% { transform: translateY(-10px) rotate(1deg); }
-            66% { transform: translateY(5px) rotate(-1deg); }
-          }
-        `}
-      </style>
-      {/* Decorative Background Elements */}
-      {/* Decorative Qs and As - Using stored positions */}
-      {decorativeElements.map((element) => {
-        const getStyles = () => {
-          switch (element.type) {
-            case 'scattered':
-              return {
-                fontSize: "10px",
-                color: "rgba(255,255,255,0.8)",
-                animation: "float 4s ease-in-out infinite"
-              };
-            case 'small':
-              return {
-                fontSize: "8px",
-                color: "rgba(255,255,255,0.6)",
-                animation: "float 3s ease-in-out infinite"
-              };
-            case 'large':
-              return {
-                fontSize: "14px",
-                color: "rgba(255,255,255,0.7)",
-                animation: "float 5s ease-in-out infinite"
-              };
-            case 'extra':
-              return {
-                fontSize: "18px",
-                color: "rgba(255,255,255,0.9)",
-                animation: "float 6s ease-in-out infinite"
-              };
-            default:
-              return {};
-          }
-        };
-        
-        return (
-          <div
-            key={element.id}
-            style={{
-              position: "absolute",
-              top: `${element.top}vh`,
-              left: `${element.left}vw`,
-              fontSize: getStyles().fontSize,
-              fontWeight: "bold",
-              color: getStyles().color,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              animation: getStyles().animation,
-              animationDelay: `${element.animationDelay}s`,
-              zIndex: 0,
-              pointerEvents: "none"
-            }}
-          >
-            {element.letter}
-          </div>
-        );
-      })}
-      <div style={{
-        maxWidth: 1200,
-        margin: "0 auto",
-        background: "#fff",
-        borderRadius: 12,
-        padding: 24,
-        boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
-      }}>
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 24,
-          borderBottom: "2px solid #f0f0f0",
-          paddingBottom: 16
-        }}>
-          <div>
-            <h1 style={{ margin: "0 0 8px 0", color: "#333" }}>Start Quiz</h1>
-            <p style={{ margin: 0, color: "#666" }}>
-              Session ID: <strong>{sessionCode}</strong>
-            </p>
-            <div style={{ 
-              marginTop: 8,
-              padding: "4px 8px", 
-              background: wsConnected ? "#4caf50" : "#ff4757", 
-              color: "#fff", 
-              borderRadius: 4,
-              fontSize: 12,
-              display: "inline-block"
-            }}>
-              {wsConnected ? "Connected" : "Connecting..."}
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 12 }}>
-            <button className="button-hover"
-              onClick={endSessionAndReturn}
+    <div style={{ background: "#f5f7fb", minHeight: "100vh" }}>
+      <AdminSidebar />
+      <div style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
+        <style>
+          {`
+            @keyframes float {
+              0%, 100% { transform: translateY(0px) rotate(0deg); }
+              33% { transform: translateY(-10px) rotate(1deg); }
+              66% { transform: translateY(5px) rotate(-1deg); }
+            }
+          `}
+        </style>
+        {/* Decorative Background Elements */}
+        {/* Decorative Qs and As - Using stored positions */}
+        {decorativeElements.map((element) => {
+          const getStyles = () => {
+            switch (element.type) {
+              case 'scattered':
+                return {
+                  fontSize: "10px",
+                  color: "rgba(255,255,255,0.8)",
+                  animation: "float 4s ease-in-out infinite"
+                };
+              case 'small':
+                return {
+                  fontSize: "8px",
+                  color: "rgba(255,255,255,0.6)",
+                  animation: "float 3s ease-in-out infinite"
+                };
+              case 'large':
+                return {
+                  fontSize: "14px",
+                  color: "rgba(255,255,255,0.7)",
+                  animation: "float 5s ease-in-out infinite"
+                };
+              case 'extra':
+                return {
+                  fontSize: "18px",
+                  color: "rgba(255,255,255,0.9)",
+                  animation: "float 6s ease-in-out infinite"
+                };
+              default:
+                return {};
+            }
+          };
+          
+          return (
+            <div
+              key={element.id}
               style={{
-                padding: "10px 16px",
-                borderRadius: 8,
-                border: "2px solid #ff4757",
-                background: "#fff",
-                color: "#ff4757",
-                fontWeight: 600,
-                cursor: "pointer"
+                position: "absolute",
+                top: `${element.top}vh`,
+                left: `${element.left}vw`,
+                fontSize: getStyles().fontSize,
+                fontWeight: "bold",
+                color: getStyles().color,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                animation: getStyles().animation,
+                animationDelay: `${element.animationDelay}s`,
+                zIndex: 0,
+                pointerEvents: "none"
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-              onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-              onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
             >
-              End Session
-            </button>
-            {!quizStarted ? (
+              {element.letter}
+            </div>
+          );
+        })}
+        <div style={{
+          maxWidth: 1200,
+          margin: "0 auto",
+          background: "#fff",
+          borderRadius: 12,
+          padding: 24,
+          boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
+        }}>
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 24,
+            borderBottom: "2px solid #f0f0f0",
+            paddingBottom: 16
+          }}>
+            <div>
+              <h1 style={{ margin: "0 0 8px 0", color: "#333" }}>Start Quiz</h1>
+              <p style={{ margin: 0, color: "#666" }}>
+                Session ID: <strong>{sessionCode}</strong>
+              </p>
+              <div style={{ 
+                marginTop: 8,
+                padding: "4px 8px", 
+                background: wsConnected ? "#4caf50" : "#ff4757", 
+                color: "#fff", 
+                borderRadius: 4,
+                fontSize: 12,
+                display: "inline-block"
+              }}>
+                {wsConnected ? "Connected" : "Connecting..."}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
               <button className="button-hover"
-                onClick={startQuiz}
-                disabled={participants.length === 0}
+                onClick={endSessionAndReturn}
                 style={{
-                  padding: "12px 24px",
+                  padding: "10px 16px",
                   borderRadius: 8,
-                  border: "none",
-                  background: participants.length === 0 ? "#ccc" : "#4caf50",
-                  color: "#fff",
+                  border: "2px solid #ff4757",
+                  background: "#fff",
+                  color: "#ff4757",
                   fontWeight: 600,
-                  cursor: participants.length === 0 ? "not-allowed" : "pointer",
-                  fontSize: 16
-                }}
-                onMouseEnter={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; } }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-                onMouseDown={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "scale(0.95)"; } }}
-                onMouseUp={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; } }}
-              >
-                {participants.length === 0 ? "Waiting for Participants" : "Start Quiz"}
-              </button>
-            ) : (
-              <button className="button-hover"
-                onClick={endQuiz}
-                style={{
-                  padding: "12px 24px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: "#ff4757",
-                  color: "#fff",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontSize: 16
+                  cursor: "pointer"
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
                 onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
                 onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
               >
-                End Quiz
+                End Session
               </button>
-            )}
+              {!quizStarted ? (
+                <button className="button-hover"
+                  onClick={startQuiz}
+                  disabled={participants.length === 0}
+                  style={{
+                    padding: "12px 24px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: participants.length === 0 ? "#ccc" : "#4caf50",
+                    color: "#fff",
+                    fontWeight: 600,
+                    cursor: participants.length === 0 ? "not-allowed" : "pointer",
+                    fontSize: 16
+                  }}
+                  onMouseEnter={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; } }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                  onMouseDown={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "scale(0.95)"; } }}
+                  onMouseUp={(e) => { if (participants.length !== 0) { e.currentTarget.style.transform = "translateY(-2px)"; } }}
+                >
+                  {participants.length === 0 ? "Waiting for Participants" : "Start Quiz"}
+                </button>
+              ) : (
+                <button className="button-hover"
+                  onClick={endQuiz}
+                  style={{
+                    padding: "12px 24px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: "#ff4757",
+                    color: "#fff",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontSize: 16
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                  onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+                >
+                  End Quiz
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 24 }}>
-          <div>
-            <h2 style={{ color: "#333", marginBottom: 16 }}>
-              Quiz Sets ({session.quiz_sets?.length || 0})
-            </h2>
-            
-            {session.quiz_sets?.map((sessionQuizSet, index) => (
-              <div
-                key={sessionQuizSet.id}
-                style={{
-                  border: "2px solid #e0e0e0",
-                  borderRadius: 12,
-                  padding: 20,
-                  marginBottom: 16,
-                  background: sessionQuizSet.completed ? "#f8f9fa" : "#fff",
-                  opacity: sessionQuizSet.completed ? 0.7 : 1
-                }}
-              >
-                <div style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center"
-                }}>
-                  <div>
-                    <h3 style={{
-                      margin: "0 0 8px 0",
-                      color: "#333",
-                      fontSize: 18
-                    }}>
-                      {sessionQuizSet.quiz_set.title}
-                    </h3>
-                    <p style={{
-                      margin: 0,
-                      color: "#666",
-                      fontSize: 14
-                    }}>
-                      {sessionQuizSet.quiz_set.questions?.length || 0} questions
-                    </p>
-                    {sessionQuizSet.completed && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 24 }}>
+            <div>
+              <h2 style={{ color: "#333", marginBottom: 16 }}>
+                Quiz Sets ({session.quiz_sets?.length || 0})
+              </h2>
+              
+              {session.quiz_sets?.map((sessionQuizSet, index) => (
+                <div
+                  key={sessionQuizSet.id}
+                  style={{
+                    border: "2px solid #e0e0e0",
+                    borderRadius: 12,
+                    padding: 20,
+                    marginBottom: 16,
+                    background: sessionQuizSet.completed ? "#f8f9fa" : "#fff",
+                    opacity: sessionQuizSet.completed ? 0.7 : 1
+                  }}
+                >
+                  <div style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center"
+                  }}>
+                    <div>
+                      <h3 style={{
+                        margin: "0 0 8px 0",
+                        color: "#333",
+                        fontSize: 18
+                      }}>
+                        {sessionQuizSet.quiz_set.title}
+                      </h3>
+                      <p style={{
+                        margin: 0,
+                        color: "#666",
+                        fontSize: 14
+                      }}>
+                        {sessionQuizSet.quiz_set.questions?.length || 0} questions
+                      </p>
+                      {sessionQuizSet.completed && (
+                        <span style={{
+                          background: "#4caf50",
+                          color: "#fff",
+                          padding: "4px 8px",
+                          borderRadius: 4,
+                          fontSize: 12,
+                          fontWeight: 600
+                        }}>
+                          Completed
+                        </span>
+                      )}
+                    </div>
+                    {quizStarted && session.current_quiz_set?.id === sessionQuizSet.quiz_set.id && (
                       <span style={{
-                        background: "#4caf50",
+                        background: "#ff9800",
                         color: "#fff",
-                        padding: "4px 8px",
-                        borderRadius: 4,
+                        padding: "6px 12px",
+                        borderRadius: 6,
                         fontSize: 12,
                         fontWeight: 600
                       }}>
-                        Completed
+                        Active
                       </span>
                     )}
                   </div>
-                  {quizStarted && session.current_quiz_set?.id === sessionQuizSet.quiz_set.id && (
-                    <span style={{
-                      background: "#ff9800",
-                      color: "#fff",
-                      padding: "6px 12px",
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: 600
-                    }}>
-                      Active
-                    </span>
-                  )}
                 </div>
-              </div>
-            ))}
+              ))}
 
-            {quizStarted && session.current_quiz_set && (
-              <div style={{
-                border: "2px solid #4caf50",
-                borderRadius: 12,
-                padding: 20,
-                marginTop: 24,
-                background: "#f1f8e9"
-              }}>
-                <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
-                  Current Quiz Set: {session.current_quiz_set.title}
-                </h3>
-                {currentQuestion && (
-                  <div style={{ 
-                    marginBottom: 16, 
-                    padding: "8px 12px", 
-                    background: questionPhase === "active" ? "#fff3cd" : questionPhase === "finished" ? "#d4edda" : "#f8f9fa",
-                    border: `2px solid ${questionPhase === "active" ? "#ffeaa7" : questionPhase === "finished" ? "#4caf50" : "#e9ecef"}`,
-                    borderRadius: 8,
-                    fontSize: 14
-                  }}>
-                    <strong>Current Question {questionIndex + 1}:</strong> {currentQuestion.text}
-                    <br />
-                    <span style={{ 
-                      color: questionPhase === "active" ? "#856404" : questionPhase === "finished" ? "#155724" : "#6c757d",
-                      fontSize: 12 
+              {quizStarted && session.current_quiz_set && (
+                <div style={{
+                  border: "2px solid #4caf50",
+                  borderRadius: 12,
+                  padding: 20,
+                  marginTop: 24,
+                  background: "#f1f8e9"
+                }}>
+                  <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
+                    Current Quiz Set: {session.current_quiz_set.title}
+                  </h3>
+                  {currentQuestion && (
+                    <div style={{ 
+                      marginBottom: 16, 
+                      padding: "8px 12px", 
+                      background: questionPhase === "active" ? "#fff3cd" : questionPhase === "finished" ? "#d4edda" : "#f8f9fa",
+                      border: `2px solid ${questionPhase === "active" ? "#ffeaa7" : questionPhase === "finished" ? "#4caf50" : "#e9ecef"}`,
+                      borderRadius: 8,
+                      fontSize: 14
                     }}>
-                      Status: {questionPhase === "active" ? "Active" : questionPhase === "finished" ? "Finished" : "Waiting"}
-                    </span>
-                    {session.current_quiz_set && session.current_quiz_set.questions && (
-                      <div style={{ 
-                        marginTop: 8, 
-                        fontSize: 12, 
-                        color: "#666" 
+                      <strong>Current Question {questionIndex + 1}:</strong> {currentQuestion.text}
+                      <br />
+                      <span style={{ 
+                        color: questionPhase === "active" ? "#856404" : questionPhase === "finished" ? "#155724" : "#6c757d",
+                        fontSize: 12 
                       }}>
-                        Progress: {questionIndex + 1} of {session.current_quiz_set.questions.length} questions
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div style={{ display: "flex", gap: 12 }}>
-                  <button className="button-hover"
-                    onClick={() => {
-                      if (currentQuestion) {
-                        broadcastQuestion(currentQuestion);
-                      }
-                    }}
-                    style={{
-                      padding: "10px 20px",
-                      borderRadius: 8,
-                      border: "none",
-                      background: "#6a11cb",
-                      color: "#fff",
-                      fontWeight: 600,
-                      cursor: "pointer"
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-                    onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                    onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
-                  >
-                    Broadcast Current Question
-                  </button>
-                  <button className="button-hover"
-                    onClick={nextQuestion}
-                    disabled={questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1}
-                    style={{
-                      padding: "10px 20px",
-                      borderRadius: 8,
-                      border: "none",
-                      background: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "#ccc" : "#4caf50",
-                      color: "#fff",
-                      fontWeight: 600,
-                      cursor: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "not-allowed" : "pointer"
-                    }}
-                    onMouseEnter={(e) => { 
-                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
-                        e.currentTarget.style.transform = "translateY(-2px)"; 
-                        e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; 
-                      }
-                    }}
-                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-                    onMouseDown={(e) => { 
-                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
-                        e.currentTarget.style.transform = "scale(0.95)"; 
-                      }
-                    }}
-                    onMouseUp={(e) => { 
-                      if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
-                        e.currentTarget.style.transform = "translateY(-2px)"; 
-                      }
-                    }}
-                  >
-                    Next Question
-                  </button>
-                  {questionPhase === "active" && (
+                        Status: {questionPhase === "active" ? "Active" : questionPhase === "finished" ? "Finished" : "Waiting"}
+                      </span>
+                      {session.current_quiz_set && session.current_quiz_set.questions && (
+                        <div style={{ 
+                          marginTop: 8, 
+                          fontSize: 12, 
+                          color: "#666" 
+                        }}>
+                          Progress: {questionIndex + 1} of {session.current_quiz_set.questions.length} questions
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 12 }}>
                     <button className="button-hover"
-                      onClick={() => setQuestionPhase("finished")}
+                      onClick={() => {
+                        if (currentQuestion) {
+                          broadcastQuestion(currentQuestion);
+                        }
+                      }}
                       style={{
                         padding: "10px 20px",
                         borderRadius: 8,
                         border: "none",
-                        background: "#ffc107",
-                        color: "#000",
+                        background: "#6a11cb",
+                        color: "#fff",
                         fontWeight: 600,
                         cursor: "pointer"
                       }}
-                      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 193, 7, 0.4)"; }}
+                      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
                       onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
                       onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
                     >
-                      Mark Finished
+                      Broadcast Current Question
                     </button>
-                  )}
-                  <button className="button-hover"
-                    onClick={nextQuizSet}
-                    style={{
-                      padding: "10px 20px",
-                      borderRadius: 8,
-                      border: "none",
-                      background: "#ff9800",
-                      color: "#fff",
-                      fontWeight: 600,
-                      cursor: "pointer"
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 152, 0, 0.4)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-                    onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                    onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
-                  >
-                    Next Quiz Set
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <h3 style={{ color: "#333", marginBottom: 16 }}>
-              Participants ({participants.length})
-            </h3>
-            <div style={{
-              border: "1px solid #e0e0e0",
-              borderRadius: 8,
-              padding: 16,
-              maxHeight: 400,
-              overflowY: "auto"
-            }}>
-              {participants.length === 0 ? (
-                <p style={{ textAlign: "center", color: "#666" }}>
-                  No participants yet
-                </p>
-              ) : (
-                participants.map((participant, index) => (
-                  <div
-                    key={participant.id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "8px 0",
-                      borderBottom: index < participants.length - 1 ? "1px solid #f0f0f0" : "none"
-                    }}
-                  >
-                    <span style={{ fontWeight: 600, color: "#333" }}>
-                      {participant.username}
-                    </span>
-                    <span style={{ color: "#666", fontSize: 14 }}>
-                      {participant.score} pts
-                    </span>
+                    <button className="button-hover"
+                      onClick={nextQuestion}
+                      disabled={questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1}
+                      style={{
+                        padding: "10px 20px",
+                        borderRadius: 8,
+                        border: "none",
+                        background: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "#ccc" : "#4caf50",
+                        color: "#fff",
+                        fontWeight: 600,
+                        cursor: (questionPhase !== "finished" || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "not-allowed" : "pointer"
+                      }}
+                      onMouseEnter={(e) => { 
+                        if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                          e.currentTarget.style.transform = "translateY(-2px)"; 
+                          e.currentTarget.style.boxShadow = "0 4px 10px rgba(76, 175, 80, 0.4)"; 
+                        }
+                      }}
+                      onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                      onMouseDown={(e) => { 
+                        if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                          e.currentTarget.style.transform = "scale(0.95)"; 
+                        }
+                      }}
+                      onMouseUp={(e) => { 
+                        if (questionPhase === "finished" && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
+                          e.currentTarget.style.transform = "translateY(-2px)"; 
+                        }
+                      }}
+                    >
+                      Next Question
+                    </button>
+                    {questionPhase === "active" && (
+                      <button className="button-hover"
+                        onClick={() => setQuestionPhase("finished")}
+                        style={{
+                          padding: "10px 20px",
+                          borderRadius: 8,
+                          border: "none",
+                          background: "#ffc107",
+                          color: "#000",
+                          fontWeight: 600,
+                          cursor: "pointer"
+                        }}
+                        onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 193, 7, 0.4)"; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                        onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                        onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+                      >
+                        Mark Finished
+                      </button>
+                    )}
+                    <button className="button-hover"
+                      onClick={nextQuizSet}
+                      style={{
+                        padding: "10px 20px",
+                        borderRadius: 8,
+                        border: "none",
+                        background: "#ff9800",
+                        color: "#fff",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 152, 0, 0.4)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
+                      onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
+                      onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+                    >
+                      Next Quiz Set
+                    </button>
                   </div>
-                ))
+                </div>
               )}
+            </div>
+
+            <div>
+              <h3 style={{ color: "#333", marginBottom: 16 }}>
+                Participants ({participants.length})
+              </h3>
+              <div style={{
+                border: "1px solid #e0e0e0",
+                borderRadius: 8,
+                padding: 16,
+                maxHeight: 400,
+                overflowY: "auto"
+              }}>
+                {participants.length === 0 ? (
+                  <p style={{ textAlign: "center", color: "#666" }}>
+                    No participants yet
+                  </p>
+                ) : (
+                  participants.map((participant, index) => (
+                    <div
+                      key={participant.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "8px 0",
+                        borderBottom: index < participants.length - 1 ? "1px solid #f0f0f0" : "none"
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, color: "#333" }}>
+                        {participant.username}
+                      </span>
+                      <span style={{ color: "#666", fontSize: 14 }}>
+                        {participant.score} pts
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

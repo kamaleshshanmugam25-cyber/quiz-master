@@ -3,7 +3,8 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     QuizSetViewSet, create_session, admin_login, admin_register, quizsets, 
     quizset_detail, question_detail, session_quiz, validate_pin, join_session, session_participants, 
-    start_quiz, end_quiz, end_session, next_quiz_set, next_question, active_session
+    start_quiz, end_quiz, end_session, next_quiz_set, next_question, active_session,
+    reports_quiz
 )
 
 router = DefaultRouter()
@@ -27,4 +28,5 @@ urlpatterns = [
     path('session/<str:code>/next/', next_quiz_set),
     path('session/<str:code>/next-question/', next_question),
     path('active_session/', active_session),
+    path('reports/<int:quiz_id>/', reports_quiz),
 ]

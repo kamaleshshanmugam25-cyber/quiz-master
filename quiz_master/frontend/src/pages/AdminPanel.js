@@ -29,6 +29,7 @@ import AssessmentIcon from "@mui/icons-material/Assessment";
 import LogoutIcon from "@mui/icons-material/Logout";
 import logo from "../assets/logo.png";
 import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
+import AdminSidebar from "../components/AdminSidebar";
 
 function emptyChoice() {
   return { text: "", is_correct: false, image: null };
@@ -36,11 +37,7 @@ function emptyChoice() {
 
 export default function AdminPanel() {
   const [title, setTitle] = useState("");
-  const [questions, setQuestions] = useState([
-    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
-    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
-    { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] }
-  ]);
+  const [questions, setQuestions] = useState([]);
   const [sessionCode, setSessionCode] = useState(null);
   const [decorativeElements, setDecorativeElements] = useState([]);
   const navigate = useNavigate();
@@ -199,99 +196,7 @@ const createSession = async () => {
        overflow: "hidden"
      }}>
              {/* Fixed Sidebar */}
-       <Box
-         sx={{
-           position: "fixed",
-           top: 0,
-           left: 0,
-           height: "100vh",
-           width: 240,
-           background: "rgba(30, 30, 30, 0.95)",
-           backdropFilter: "blur(10px)",
-           borderRight: "1px solid rgba(255, 255, 255, 0.1)",
-           boxShadow: "2px 0 10px rgba(0, 0, 0, 0.3)",
-           zIndex: 1000,
-           overflow: "hidden"
-         }}
-       >
-                 {/* Sidebar Header */}
-         <Box
-           sx={{
-             display: "flex",
-             alignItems: "center",
-             padding: "20px 16px",
-             borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
-             background: "rgba(255, 255, 255, 0.05)"
-           }}
-         >
-           <Typography
-             variant="h6"
-             sx={{
-               color: "#ffffff",
-               fontWeight: 600,
-               whiteSpace: "nowrap"
-             }}
-           >
-             Admin Panel
-           </Typography>
-         </Box>
-        
-        {/* Sidebar Menu Items */}
-        <Box
-          sx={{
-            height: "calc(100vh - 80px)",
-            overflowY: "auto",
-            overflowX: "hidden"
-          }}
-        >
-          <List sx={{ 
-            padding: "16px 0",
-            "& .MuiListItem-root": {
-              margin: "4px 12px",
-              borderRadius: "8px",
-              padding: "12px 16px"
-            }
-          }}>
-            {menuItems.map((item, index) => (
-                             <ListItem
-                 key={item.name}
-                 button
-                 onClick={item.onClick}
-                 sx={{
-                   color: "#ffffff",
-                   transition: "all 0.2s ease",
-                   "&:hover": {
-                     background: "rgba(255, 255, 255, 0.1)",
-                     transform: "translateX(4px)"
-                   }
-                 }}
-               >
-                 <ListItemIcon 
-                   sx={{ 
-                     color: "#ffffff", 
-                     minWidth: 40,
-                     display: "flex",
-                     alignItems: "center",
-                     justifyContent: "center"
-                   }}
-                 >
-                   {item.icon}
-                 </ListItemIcon>
-                 <ListItemText 
-                   primary={item.name} 
-                   sx={{ 
-                     "& .MuiListItemText-primary": {
-                       fontWeight: 500,
-                       fontSize: "0.95rem",
-                       color: "#ffffff"
-                     }
-                   }}
-                 />
-               </ListItem>
-            ))}
-          </List>
-        </Box>
-      </Box>
+        <AdminSidebar />
 
       {/* Logout Button - Fixed Top Right */}
       <Box
@@ -433,7 +338,7 @@ const createSession = async () => {
               <p style={{ 
                 margin: 0, 
                 fontSize: "1rem", 
-                color: "#555" 
+                color: "#090947ff" 
               }}>
                 Office Event
               </p>
@@ -547,10 +452,13 @@ const createSession = async () => {
              sm: "repeat(2, 1fr)", 
              md: "repeat(3, 1fr)" 
            }, 
-           gap: 3 
+           gap: 3,
+           width: "100%",
+           maxWidth: "100%",
+           justifyItems: "stretch"
          }}>
            {questions.map((q, i) => (
-             <Box key={i}>
+             <Box key={i} sx={{ width: "100%", minWidth: 0 }}>
               <Card sx={{ 
                 borderRadius: 3,
                 boxShadow: "0 8px 25px rgba(0,0,0,0.2)",
@@ -558,6 +466,7 @@ const createSession = async () => {
                 backdropFilter: "blur(10px)",
                 border: "1px solid rgba(255,255,255,0.3)",
                 transition: "all 0.3s ease",
+                width: "100%",
                 "&:hover": {
                   transform: "translateY(-5px)",
                   boxShadow: "0 12px 35px rgba(0,0,0,0.25)"

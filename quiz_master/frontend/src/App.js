@@ -11,6 +11,8 @@ import QuizManagement from "./pages/QuizManagement";
 import QuizSetEditor from "./pages/QuizSetEditor";
 import HostActiveQuiz from "./pages/HostActiveQuiz";
 import AudienceDisplay from "./pages/AudienceDisplay";
+import AdminSettings from "./pages/AdminSettings";
+import AdminReports from "./pages/AdminReports";
 
 function App() {
   return (
@@ -22,6 +24,8 @@ function App() {
         <Route path="/admin/quiz-management" element={<QuizManagement />} />
         <Route path="/admin/quiz-set/:quizSetId/edit" element={<QuizSetEditor />} />
         <Route path="/admin/active/:sessionCode" element={<HostActiveQuiz />} />
+        <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/admin/reports" element={<AdminReports />} />
         <Route path="/join" element={<AudienceJoin />} />
         <Route path="/lobby/:sessionCode" element={<Lobby />} />
         <Route path="/answer/:sessionCode" element={<AnswerPage />} />

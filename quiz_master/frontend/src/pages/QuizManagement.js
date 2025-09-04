@@ -4,6 +4,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import AdminSidebar from "../components/AdminSidebar";
 
 
 export default function QuizManagement() {
@@ -168,6 +169,7 @@ export default function QuizManagement() {
       position: "relative",
       overflow: "hidden"
     }}>
+      <AdminSidebar />
       <style>
         {`
           @keyframes float {
@@ -240,7 +242,8 @@ export default function QuizManagement() {
         background: "#fff",
         borderRadius: 12,
         padding: 24,
-        boxShadow: "0 10px 30px rgba(0,0,0,0.15)"
+        boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+        
       }}>
         <div style={{
           display: "flex",

@@ -388,3 +388,30 @@ def admin_login(request):
         'is_staff': user.is_staff,
         'is_superuser': user.is_superuser
     })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def reports_quiz(request, quiz_id: int):
+    try:
+        quizset = QuizSet.objects.get(id=quiz_id)
+    except QuizSet.DoesNotExist:
+        return Response({"detail": "Quiz set not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    sessions_qs = SessionQuizSet.objects.filter(quiz_set=quizset).values_list('session_id', flat=True)
+    participants_qs = Participant.objects.filter(session_id__in=sessions_qs)
+
+    participants = [
+        {
+            "username": p.username,
+            "score": int(p.score or 0),
+            "time_seconds": int((p.total_response_time or 0) / 1000),
+        }
+        for p in participants_qs
+    ]
+
+    data = {
+        "registered_count": len(participants),
+        "participants": participants,
+    }
+    return Response(data)

@@ -22,6 +22,7 @@ import AddIcon from "@mui/icons-material/Add";
 import SaveIcon from "@mui/icons-material/Save";
 import DeleteIcon from "@mui/icons-material/Delete";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import AdminSidebar from "../components/AdminSidebar";
 
 function emptyChoice() {
   return { text: "", is_correct: false };
@@ -184,6 +185,7 @@ export default function QuizSetEditor() {
       background: "linear-gradient(135deg,#6a11cb,#2575fc)",
       padding: 20
     }}>
+      <AdminSidebar />
       <Container maxWidth="lg">
         <Box sx={{ mb: 4 }}>
           <Button

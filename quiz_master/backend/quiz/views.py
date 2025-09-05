@@ -146,6 +146,7 @@ def join_session(request, code):
     print(f"Request headers: {request.headers}")
     
     username = request.data.get('username')
+    avatar_id = request.data.get('avatar_id', 0)
     if not username:
         return Response({"error": "Username is required"}, status=status.HTTP_400_BAD_REQUEST)
     
@@ -162,6 +163,10 @@ def join_session(request, code):
         existing_participant = Participant.objects.filter(session=session, username=username).first()
         if existing_participant:
             print(f"Found existing participant: {existing_participant}")
+            # Update avatar_id if provided
+            if existing_participant.avatar_id != avatar_id:
+                existing_participant.avatar_id = avatar_id
+                existing_participant.save(update_fields=['avatar_id'])
             # Return existing participant data
             serializer = ParticipantSerializer(existing_participant)
             return Response(serializer.data)
@@ -169,7 +174,8 @@ def join_session(request, code):
         # Create new participant
         participant = Participant.objects.create(
             session=session,
-            username=username
+            username=username,
+            avatar_id=avatar_id
         )
         print(f"Created new participant: {participant}")
         serializer = ParticipantSerializer(participant)

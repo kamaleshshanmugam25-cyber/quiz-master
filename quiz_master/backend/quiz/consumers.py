@@ -61,11 +61,12 @@ class QuizConsumer(AsyncWebsocketConsumer):
             # schedule end of question
             asyncio.create_task(self._close_question_after(self.session_code, expires_in))
 
-        # Participant joins: {action:'join', username: 'Bob'}
+        # Participant joins: {action:'join', username: 'Bob', avatar_id: 0}
         elif action == 'join':
             username = data.get('username') or 'Guest'
+            avatar_id = data.get('avatar_id', 0)
             # create participant in DB if desired (non-blocking)
-            await self._create_participant_db(username)
+            await self._create_participant_db(username, avatar_id)
             rs = runtime_sessions.get(self.session_code)
             if rs:
                 rs['usernames'].add(username)
@@ -171,11 +172,19 @@ class QuizConsumer(AsyncWebsocketConsumer):
             pass
 
     @sync_to_async
-    def _create_participant_db(self, username):
+    def _create_participant_db(self, username, avatar_id=0):
         # Create DB participant for session if exists
         try:
             session = QuizSession.objects.get(code=self.session_code)
-            participant, created = Participant.objects.get_or_create(session=session, username=username)
+            participant, created = Participant.objects.get_or_create(
+                session=session, 
+                username=username,
+                defaults={'avatar_id': avatar_id}
+            )
+            # Update avatar_id if participant already exists
+            if not created and participant.avatar_id != avatar_id:
+                participant.avatar_id = avatar_id
+                participant.save(update_fields=['avatar_id'])
             return participant
         except QuizSession.DoesNotExist:
             return None

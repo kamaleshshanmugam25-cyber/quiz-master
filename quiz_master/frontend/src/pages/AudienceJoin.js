@@ -29,7 +29,8 @@ export default function AudienceJoin() {
     setLoading(true);
     try {
       const response = await axios.post(`http://localhost:8000/api/join/${encodeURIComponent(sessionId)}/`, {
-        username: username.trim()
+        username: username.trim(),
+        avatar_id: selectedAvatar
       });
       
       if (response.data) {

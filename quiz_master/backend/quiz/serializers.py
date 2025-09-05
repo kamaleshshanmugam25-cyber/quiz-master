@@ -71,7 +71,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
         model = Participant
         fields = [
             'id', 'username', 'joined_at', 'score', 'total_response_time',
-            'avatar_url', 'avatar_svg'
+            'avatar_id', 'avatar_url', 'avatar_svg'
         ]
 
     def get_avatar_url(self, obj):

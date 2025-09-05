@@ -68,6 +68,7 @@ class Participant(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
     score = models.IntegerField(default=0)
     total_response_time = models.IntegerField(default=0)  # ms for tie-break
+    avatar_id = models.IntegerField(default=0)  # Store selected avatar ID
 
     def __str__(self):
         return f"{self.username} ({self.session.code})"

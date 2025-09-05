@@ -73,9 +73,11 @@ export default function AnswerPage() {
         console.log("WebSocket connected in AnswerPage");
         setWsConnected(true);
         // Join the session
+        const selectedAvatar = parseInt(localStorage.getItem(`selectedAvatar_${sessionCode}`) || localStorage.getItem("selectedAvatar") || "0");
         websocket.send(JSON.stringify({
           action: 'join',
-          username: playerName
+          username: playerName,
+          avatar_id: selectedAvatar
         }));
       };
 

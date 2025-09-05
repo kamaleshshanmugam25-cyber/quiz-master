@@ -4,6 +4,7 @@ import axios from "axios";
 
 export default function Lobby() {
   const { sessionCode } = useParams();
+  const normalizedSessionCode = String(sessionCode || "").trim().toUpperCase();
   const navigate = useNavigate();
   const [participants, setParticipants] = useState([]);
   const [sessionInfo, setSessionInfo] = useState(null);
@@ -11,7 +12,7 @@ export default function Lobby() {
   const [ws, setWs] = useState(null);
   const [playerName, setPlayerName] = useState(() => {
     // Get playerName specific to this session to prevent conflicts
-    const sessionPlayerName = localStorage.getItem(`playerName_${sessionCode}`);
+    const sessionPlayerName = localStorage.getItem(`playerName_${normalizedSessionCode}`);
     const globalPlayerName = localStorage.getItem("playerName");
     console.log("Lobby - Session-specific playerName:", sessionPlayerName);
     console.log("Lobby - Global playerName:", globalPlayerName);
@@ -21,6 +22,7 @@ export default function Lobby() {
   // Debug logging to check playerName value
   console.log("Lobby - playerName from state:", playerName);
   console.log("Lobby - sessionCode:", sessionCode);
+  console.log("Lobby - normalizedSessionCode:", normalizedSessionCode);
 
   // Log initial playerName when component mounts
   useEffect(() => {
@@ -31,7 +33,7 @@ export default function Lobby() {
   // Monitor localStorage changes for playerName
   useEffect(() => {
     const checkPlayerName = () => {
-      const sessionPlayerName = localStorage.getItem(`playerName_${sessionCode}`);
+      const sessionPlayerName = localStorage.getItem(`playerName_${normalizedSessionCode}`);
       const globalPlayerName = localStorage.getItem("playerName");
       console.log("Lobby - Checking localStorage, session-specific:", sessionPlayerName, "global:", globalPlayerName, "state:", playerName);
       
@@ -56,7 +58,7 @@ export default function Lobby() {
 
   useEffect(() => {
     const connectWebSocket = () => {
-      const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
+      const wsUrl = `ws://localhost:8000/ws/quiz/${normalizedSessionCode}/`;
       const websocket = new WebSocket(wsUrl);
 
       websocket.onopen = () => {
@@ -64,7 +66,8 @@ export default function Lobby() {
         // Join the session
         websocket.send(JSON.stringify({
           action: 'join',
-          username: playerName
+          username: playerName,
+          avatar_id: selectedAvatar
         }));
       };
 
@@ -87,11 +90,16 @@ export default function Lobby() {
         if (data.type === 'lobby_update') {
           console.log("Lobby - Received lobby_update:", data);
           console.log("Lobby - Setting participants to:", data.participants);
-          setParticipants(data.participants);
+          // Convert usernames to participant objects with default avatar_id
+          const participantObjects = data.participants.map(username => ({
+            username,
+            avatar_id: 0 // Default avatar for WebSocket updates
+          }));
+          setParticipants(participantObjects);
         } else if (data.type === 'quiz_started') {
-          navigate(`/answer/${sessionCode}`);
+          navigate(`/answer/${normalizedSessionCode}`);
         } else if (data.type === 'quiz_ended') {
-          navigate(`/result/${sessionCode}`);
+          navigate(`/result/${normalizedSessionCode}`);
         }
       };
 
@@ -110,7 +118,7 @@ export default function Lobby() {
 
     const loadSessionInfo = async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/`);
+        const response = await axios.get(`http://localhost:8000/api/session/${normalizedSessionCode}/`);
         setSessionInfo(response.data);
       } catch (error) {
         console.error("Failed to load session info:", error);
@@ -126,11 +134,10 @@ export default function Lobby() {
     // Poll for participants
     const participantInterval = setInterval(async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
+        const response = await axios.get(`http://localhost:8000/api/session/${normalizedSessionCode}/participants/`);
         console.log("Lobby - API participants response:", response.data);
-        const usernames = response.data.map(p => p.username);
-        console.log("Lobby - Setting participants from API to:", usernames);
-        setParticipants(usernames);
+        // Store full participant objects instead of just usernames
+        setParticipants(response.data);
       } catch (error) {
         console.error("Failed to fetch participants:", error);
       }
@@ -142,14 +149,14 @@ export default function Lobby() {
       }
       clearInterval(participantInterval);
     };
-  }, [sessionCode, playerName, navigate]);
+  }, [normalizedSessionCode, playerName, navigate]);
 
   // Calculate positions for other players: evenly spaced circle with seeded rotation
   const calculateRandomPosition = (index, total) => {
     if (total <= 0) return { x: 0, y: 0 };
 
     // Seeded rotation to look random but stable per session
-    const seed = Array.from(String(sessionCode || "")).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    const seed = Array.from(String(normalizedSessionCode || "")).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
     const rotation = ((Math.sin(seed) + 1) / 2) * 2 * Math.PI; // 0..2π
 
     // Even spacing by index around the circle
@@ -670,7 +677,7 @@ export default function Lobby() {
   
   const [selectedAvatar, setSelectedAvatar] = useState(() => {
     // Get avatar specific to this session
-    const sessionAvatar = localStorage.getItem(`selectedAvatar_${sessionCode}`);
+    const sessionAvatar = localStorage.getItem(`selectedAvatar_${normalizedSessionCode}`);
     const globalAvatar = localStorage.getItem("selectedAvatar");
     return parseInt(sessionAvatar || globalAvatar || "0");
   });
@@ -1067,9 +1074,10 @@ export default function Lobby() {
 
               {/* Other players in random positions */}
               {participants
-                .filter(p => p !== playerName)
+                .filter(p => p.username !== playerName)
                 .map((participant, index) => {
                   const position = calculateRandomPosition(index, participants.length - 1);
+                  const participantAvatarId = participant.avatar_id || 0;
                   return (
                     <div
                       key={index}
@@ -1083,7 +1091,7 @@ export default function Lobby() {
                       }}
                     >
                       <div style={{
-                        background: getAvatarColor(index),
+                        background: "#fff",
                         color: "#fff",
                         width: 60,
                         height: 60,
@@ -1097,9 +1105,18 @@ export default function Lobby() {
                         boxShadow: "0 6px 16px rgba(0,0,0,0.15)",
                         border: "3px solid #fff",
                         position: "relative",
-                        zIndex: 6
+                        zIndex: 6,
+                        overflow: "hidden"
                       }}>
-                        {participant.charAt(0).toUpperCase()}
+                        <div style={{
+                          width: "50px",
+                          height: "50px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center"
+                        }}>
+                          {avatarOptions[participantAvatarId]?.svg}
+                        </div>
                       </div>
                       <div style={{ 
                         textAlign: "center",
@@ -1111,7 +1128,7 @@ export default function Lobby() {
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap"
                       }}>
-                        {participant}
+                        {participant.username}
                       </div>
                     </div>
                   );
@@ -1387,7 +1404,7 @@ export default function Lobby() {
                     const finalId = (pendingAvatar ?? selectedAvatar);
                     setSelectedAvatar(finalId);
                     localStorage.setItem("selectedAvatar", finalId.toString());
-                    localStorage.setItem(`selectedAvatar_${sessionCode}`, finalId.toString());
+                    localStorage.setItem(`selectedAvatar_${normalizedSessionCode}`, finalId.toString());
                     setShowAvatarModal(false);
                   }}
                   style={{

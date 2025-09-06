@@ -40,6 +40,7 @@ export default function AdminPanel() {
   const [questions, setQuestions] = useState([]);
   const [sessionCode, setSessionCode] = useState(null);
   const [decorativeElements, setDecorativeElements] = useState([]);
+  const [isQuizSectionCollapsed, setIsQuizSectionCollapsed] = useState(true);
   const navigate = useNavigate();
 
 
@@ -78,6 +79,11 @@ const saveQuiz = async () => {
     });
 
     alert("Quiz set created!");
+    
+    // Collapse the quiz creation section and clear the form
+    setIsQuizSectionCollapsed(true);
+    setTitle("");
+    setQuestions([]);
   } catch (e) {
     alert("Save failed.");
   }
@@ -353,111 +359,161 @@ const createSession = async () => {
           width: "100%",
           mb: 4
         }}>
-                     <Card sx={{ 
-             maxWidth: 800, 
-             width: "100%",
-             borderRadius: 3,
-             boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-             background: "rgba(255,255,255,0.98)",
-             backdropFilter: "blur(10px)",
-             border: "1px solid rgba(255,255,255,0.2)"
-           }}>
-          <CardContent sx={{ p: 4 }}>
-            <Typography variant="h5" sx={{ 
-              mb: 3, 
-              color: "#1e3a8a", 
-              fontWeight: 600,
-              textAlign: "center"
+          {!isQuizSectionCollapsed ? (
+            <Card sx={{ 
+              maxWidth: 800, 
+              width: "100%",
+              borderRadius: 3,
+              boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
+              background: "rgba(255,255,255,0.98)",
+              backdropFilter: "blur(10px)",
+              border: "1px solid rgba(255,255,255,0.2)"
             }}>
-              Create New Quiz
-            </Typography>
-            
-            <TextField
-              fullWidth
-              label="Quiz Title"
-              placeholder="Enter Quiz Title..."
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  saveQuiz();
-                }
-              }}
-              sx={{ 
-                mb: 3,
-                "& .MuiOutlinedInput-root": {
-                  borderRadius: 2,
-                  "&:hover .MuiOutlinedInput-notchedOutline": {
-                    borderColor: "#6a11cb"
-                  }
-                }
-              }}
-              required
-            />
-            
-            <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
-              <Button 
-                variant="contained" 
-                startIcon={<AddIcon />} 
-                onClick={addQuestion}
-                sx={{
-                  background: "#3b82f6",
-                  borderRadius: "25px",
-                  px: 3,
-                  py: 1.5,
+              <CardContent sx={{ p: 4 }}>
+                <Typography variant="h5" sx={{ 
+                  mb: 3, 
+                  color: "#1e3a8a", 
                   fontWeight: 600,
-                  boxShadow: "0 4px 12px rgba(59, 130, 246, 0.3)",
-                  "&:hover": {
-                    background: "#2563eb",
-                    transform: "translateY(-2px)",
-                    boxShadow: "0 6px 16px rgba(59, 130, 246, 0.4)"
-                  },
-                  transition: "all 0.3s ease"
-                }}
-              >
-                Add Question
-              </Button>
-              <Button 
-                variant="contained" 
-                startIcon={<SaveIcon />} 
-                onClick={saveQuiz}
-                sx={{
-                  background: "#10b981",
-                  borderRadius: "25px",
-                  px: 3,
-                  py: 1.5,
-                  fontWeight: 600,
-                  boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)",
-                  "&:hover": {
-                    background: "#059669",
-                    transform: "translateY(-2px)",
-                    boxShadow: "0 6px 16px rgba(16, 185, 129, 0.4)"
-                  },
-                  transition: "all 0.3s ease"
-                }}
-              >
-                Save Quiz
-              </Button>
-            </Stack>
-          </CardContent>
-          </Card>
+                  textAlign: "center"
+                }}>
+                  Create New Quiz
+                </Typography>
+                
+                <TextField
+                  fullWidth
+                  label="Quiz Title"
+                  placeholder="Enter Quiz Title..."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveQuiz();
+                    }
+                  }}
+                  sx={{ 
+                    mb: 3,
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 2,
+                      "&:hover .MuiOutlinedInput-notchedOutline": {
+                        borderColor: "#6a11cb"
+                      }
+                    }
+                  }}
+                  required
+                />
+                
+                <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
+                  <Button 
+                    variant="contained" 
+                    startIcon={<AddIcon />} 
+                    onClick={addQuestion}
+                    sx={{
+                      background: "#3b82f6",
+                      borderRadius: "25px",
+                      px: 3,
+                      py: 1.5,
+                      fontWeight: 600,
+                      boxShadow: "0 4px 12px rgba(59, 130, 246, 0.3)",
+                      "&:hover": {
+                        background: "#2563eb",
+                        transform: "translateY(-2px)",
+                        boxShadow: "0 6px 16px rgba(59, 130, 246, 0.4)"
+                      },
+                      transition: "all 0.3s ease"
+                    }}
+                  >
+                    Add Question
+                  </Button>
+                  <Button 
+                    variant="contained" 
+                    startIcon={<SaveIcon />} 
+                    onClick={saveQuiz}
+                    sx={{
+                      background: "#10b981",
+                      borderRadius: "25px",
+                      px: 3,
+                      py: 1.5,
+                      fontWeight: 600,
+                      boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)",
+                      "&:hover": {
+                        background: "#059669",
+                        transform: "translateY(-2px)",
+                        boxShadow: "0 6px 16px rgba(16, 185, 129, 0.4)"
+                      },
+                      transition: "all 0.3s ease"
+                    }}
+                  >
+                    Save Quiz
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card sx={{ 
+              maxWidth: 800, 
+              width: "100%",
+              borderRadius: 3,
+              boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
+              background: "rgba(255,255,255,0.98)",
+              backdropFilter: "blur(10px)",
+              border: "1px solid rgba(255,255,255,0.2)"
+            }}>
+              <CardContent sx={{ p: 4, textAlign: "center" }}>
+                <Typography variant="h5" sx={{ 
+                  mb: 3, 
+                  color: "#1e3a8a", 
+                  fontWeight: 600
+                }}>
+                  Quiz Saved Successfully!
+                </Typography>
+                <Typography variant="body1" sx={{ 
+                  mb: 3, 
+                  color: "#6b7280"
+                }}>
+                  Your quiz has been created and saved. Click below to create another quiz.
+                </Typography>
+                <Button 
+                  variant="contained" 
+                  startIcon={<AddIcon />} 
+                  onClick={() => setIsQuizSectionCollapsed(false)}
+                  sx={{
+                    background: "#6a11cb",
+                    borderRadius: "25px",
+                    px: 4,
+                    py: 1.5,
+                    fontWeight: 600,
+                    boxShadow: "0 4px 12px rgba(106, 17, 203, 0.3)",
+                    "&:hover": {
+                      background: "#5a0bb8",
+                      transform: "translateY(-2px)",
+                      boxShadow: "0 6px 16px rgba(106, 17, 203, 0.4)"
+                    },
+                    transition: "all 0.3s ease"
+                  }}
+                >
+                  Create New Quiz
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </Box>
 
                  {/* Questions Grid */}
-         <Box sx={{ 
-           display: "grid", 
-           gridTemplateColumns: { 
-             xs: "1fr", 
-             sm: "repeat(2, 1fr)", 
-             md: "repeat(3, 1fr)" 
-           }, 
-           gap: 3,
-           width: "100%",
-           maxWidth: "100%",
-           justifyItems: "stretch"
-         }}>
-           {questions.map((q, i) => (
+         {!isQuizSectionCollapsed && (
+           <Box sx={{ 
+             display: "grid", 
+             gridTemplateColumns: { 
+               xs: "1fr", 
+               sm: "repeat(2, 1fr)", 
+               md: "repeat(3, 1fr)" 
+             }, 
+             gap: 3,
+             width: "100%",
+             maxWidth: "100%",
+             justifyItems: "stretch"
+           }}>
+             {questions.map((q, i) => (
              <Box key={i} sx={{ width: "100%", minWidth: 0 }}>
               <Card sx={{ 
                 borderRadius: 3,
@@ -707,7 +763,8 @@ const createSession = async () => {
               </Card>
             </Box>
           ))}
-        </Box>
+           </Box>
+         )}
 
         {/* Session Section */}
         {sessionCode && (

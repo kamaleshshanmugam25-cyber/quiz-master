@@ -98,6 +98,9 @@ export default function Lobby() {
           setParticipants(participantObjects);
         } else if (data.type === 'quiz_started') {
           navigate(`/answer/${normalizedSessionCode}`);
+        } else if (data.type === 'question_ended') {
+          // Quiz ended - stay on lobby, audience display will handle the transition
+          // No navigation needed as audience display will show correct answer then leaderboard
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${normalizedSessionCode}`);
         }

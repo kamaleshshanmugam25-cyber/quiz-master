@@ -132,10 +132,15 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs = runtime_sessions.get(self.session_code)
         if rs:
             rs['active'] = False
+            # Keep current question and counts for showing correct answer
+            counts = rs['counts']
+            current_q = rs['current_q']
+            # Broadcast question ended with current counts
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "question_ended", "counts": counts}})
+            # Clear after broadcasting
             rs['current_q'] = None
             rs['counts'] = {}
             rs['question_start'] = None
-            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_ended"}})
 
     async def _next_quiz_set(self):
         rs = runtime_sessions.get(self.session_code)

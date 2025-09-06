@@ -10,41 +10,81 @@ export default function AdminReports() {
   const [error, setError] = useState("");
 
   // Data from backend
-  const [participants, setParticipants] = useState([]); // [{ username, score, time_seconds }]
-  const [registeredCount, setRegisteredCount] = useState(0);
+  const [participants, setParticipants] = useState([]); // [{ username, score, time_seconds, submitted }]
+  const [totalJoined, setTotalJoined] = useState(0);
+  const [presentCount, setPresentCount] = useState(0);
+  const [absentCount, setAbsentCount] = useState(0);
 
   // Derived stats
-  const totalParticipants = participants.length;
-  const highestScore = participants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
-  const averageScore = totalParticipants === 0 ? 0 : Math.round((participants.reduce((s, p) => s + Number(p.score || 0), 0) / totalParticipants) * 10) / 10;
-  const present = totalParticipants;
-  const absent = Math.max(0, (registeredCount || 0) - present);
+  const totalParticipants = totalJoined; // All users who joined the session
+  const submittedParticipants = participants.filter(p => p.submitted);
+  const highestScore = submittedParticipants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
+  const averageScore = submittedParticipants.length === 0 ? 0 : Math.round((submittedParticipants.reduce((s, p) => s + Number(p.score || 0), 0) / submittedParticipants.length) * 10) / 10;
+  const present = presentCount;
+  const absent = absentCount;
 
-  // Bar chart distribution (0-100 grouped by 10s)
+  // Score distribution (0-1000, 1001-2000, etc.) - only for submitted participants
   const distribution = useMemo(() => {
-    const bins = new Array(10).fill(0);
-    participants.forEach(p => {
-      const s = Math.max(0, Math.min(100, Number(p.score || 0)));
-      const idx = Math.min(9, Math.floor(s / 10));
-      bins[idx] += 1;
+    if (submittedParticipants.length === 0) {
+      return { bins: [0], ranges: [{ min: 0, max: 999, count: 0 }] };
+    }
+    
+    const maxScore = Math.max(...submittedParticipants.map(p => Number(p.score || 0)), 0);
+    const rangeSize = 1000; // Each range covers 1000 points
+    const numRanges = Math.max(1, Math.ceil((maxScore + 1) / rangeSize)); // At least 1 range
+    const bins = new Array(numRanges).fill(0);
+    
+    submittedParticipants.forEach(p => {
+      const score = Math.max(0, Number(p.score || 0));
+      const rangeIndex = Math.min(numRanges - 1, Math.floor(score / rangeSize));
+      bins[rangeIndex] += 1;
     });
-    return bins; // 10 bins for 0-9,10-19,...,90-100
-  }, [participants]);
+    
+    return {
+      bins,
+      ranges: bins.map((_, i) => ({
+        min: i * rangeSize,
+        max: (i + 1) * rangeSize - 1,
+        count: bins[i]
+      }))
+    };
+  }, [submittedParticipants]);
 
-  // Leaderboard rows sorted and ranked
+  // Leaderboard rows - show all participants who joined
   const leaderboard = useMemo(() => {
-    const eligible = participants.filter((p) => {
-      const s = Number(p.score || 0);
-      const t = Number(p.time_seconds || p.time || 0);
-      return s > 0 || t > 0; // exclude pure non-participants
+    // First, show all submitted participants sorted by score
+    const submitted = participants.filter(p => p.submitted);
+    const sortedSubmitted = [...submitted].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+    
+    // Then add non-submitted participants
+    const nonSubmitted = participants.filter(p => !p.submitted);
+    
+    // Combine: submitted (with ranks) + non-submitted (with N/A)
+    const result = [];
+    
+    // Add submitted participants with ranks
+    sortedSubmitted.forEach((p, i) => {
+      result.push({
+        username: p.username || p.name || `User ${i + 1}`,
+        score: Number(p.score || 0),
+        time: formatTime(p.time_seconds || p.time || 0),
+        rank: i + 1,
+        submitted: true
+      });
     });
-    const sorted = [...eligible].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
-    return sorted.map((p, i) => ({
-      username: p.username || p.name || `User ${i + 1}`,
-      score: Number(p.score || 0),
-      time: formatTime(p.time_seconds || p.time || 0),
-      rank: i + 1
-    }));
+    
+    // Add non-submitted participants with N/A
+    nonSubmitted.forEach((p) => {
+      result.push({
+        username: p.username || p.name || "Unknown User",
+        score: 0,
+        time: "--",
+        rank: "N/A",
+        submitted: false
+      });
+    });
+    
+    return result;
   }, [participants]);
 
   function formatTime(seconds) {
@@ -79,17 +119,21 @@ export default function AdminReports() {
       try {
         const url = `http://localhost:8000/api/reports/${selectedQuizId}/`;
         const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
-        // Expected flexible shape:
-        // { registered_count, participants: [{ username, score, time_seconds }] }
+        // Expected shape:
+        // { total_joined, present_count, absent_count, participants: [{ username, score, time_seconds, submitted }] }
         const data = res.data || {};
-        setRegisteredCount(Number(data.registered_count || data.registered || 0));
+        setTotalJoined(Number(data.total_joined || 0));
+        setPresentCount(Number(data.present_count || 0));
+        setAbsentCount(Number(data.absent_count || 0));
         setParticipants(Array.isArray(data.participants) ? data.participants : []);
       } catch (e) {
         const status = e.response?.status;
         const detail = e.response?.data?.detail || e.response?.data?.error || e.message || "Unknown error";
         const msg = status ? `API error: ${status} - ${detail}` : `API error: ${detail}`;
         setError(msg);
-        setRegisteredCount(0);
+        setTotalJoined(0);
+        setPresentCount(0);
+        setAbsentCount(0);
         setParticipants([]);
       } finally {
         setLoading(false);
@@ -118,7 +162,7 @@ export default function AdminReports() {
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h2 style={{ margin: 0, color: "#fff" }}>Reports</h2>
-          <button
+          {/* <button
             onClick={download}
             style={{
               background: "#10b981",
@@ -132,7 +176,7 @@ export default function AdminReports() {
             }}
           >
             Download Report
-          </button>
+          </button> */}
         </div>
 
         {/* Card container */}
@@ -174,7 +218,7 @@ export default function AdminReports() {
           </div>
 
           {/* Empty state or charts */}
-          {(!loading && !error && totalParticipants === 0 && registeredCount === 0) ? (
+          {(!loading && !error && totalParticipants === 0) ? (
             <div style={{
               border: "1px solid #e5e7eb",
               borderRadius: 12,
@@ -187,37 +231,81 @@ export default function AdminReports() {
             </div>
           ) : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
-            {/* Bar chart placeholder */}
+            {/* Score Distribution Chart */}
             <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
               <div style={{ fontWeight: 600, marginBottom: 8, color: "#111827" }}>Score Distribution</div>
-              <div style={{ height: 240, width: "100%", display: "flex", alignItems: "flex-end", gap: 8, overflow: "hidden" }}>
-                {distribution.map((count, i) => (
-                  <div
-                    key={i}
-                    title={`${i * 10}-${i === 9 ? 100 : i * 10 + 9}: ${count}`}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      height: Math.max(4, count * 6),
-                      background: "#6366f1",
-                      borderRadius: 6
-                    }}
-                  />
-                ))}
-              </div>
+              {submittedParticipants.length === 0 ? (
+                <div style={{ 
+                  height: 200, 
+                  display: "flex", 
+                  alignItems: "center", 
+                  justifyContent: "center", 
+                  color: "#6b7280",
+                  fontSize: 14,
+                  flexDirection: "column",
+                  gap: 8
+                }}>
+                  <div>No submitted participants to display</div>
+                  <div style={{ fontSize: 12, color: "#9ca3af" }}>
+                    Chart will appear when participants submit their answers
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ height: 200, width: "100%", display: "flex", alignItems: "flex-end", gap: 4, overflow: "hidden", marginBottom: 12 }}>
+                    {distribution.bins.map((count, i) => {
+                      const maxCount = Math.max(...distribution.bins, 1);
+                      const height = Math.max(4, (count / maxCount) * 180);
+                      return (
+                        <div
+                          key={i}
+                          title={`${distribution.ranges[i].min}-${distribution.ranges[i].max}: ${count} participants`}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            height: height,
+                            background: count > 0 ? "#6366f1" : "#e5e7eb",
+                            borderRadius: 4,
+                            transition: "all 0.3s ease"
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  {/* Range labels */}
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#6b7280", marginTop: 8 }}>
+                    {distribution.ranges.map((range, i) => (
+                      <div key={i} style={{ textAlign: "center", flex: 1 }}>
+                        <div style={{ fontWeight: 600, color: "#374151" }}>{range.count}</div>
+                        <div style={{ fontSize: 10, marginTop: 2 }}>
+                          {range.min}-{range.max}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             {/* Pie chart placeholder */}
             <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
               <div style={{ fontWeight: 600, marginBottom: 8, color: "#111827" }}>Participation Breakdown</div>
-              <div style={{ height: 240, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+              <div style={{ height: 240, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
                 {/* Simple CSS "pie" ring approximation */}
                 <div style={{
                   width: "100%",
                   maxWidth: 220,
                   aspectRatio: "1 / 1",
                   borderRadius: "50%",
-                  background: `conic-gradient(#10b981 0 ${present + absent === 0 ? 0 : Math.round((present / (present + absent)) * 360)}deg, #ef4444 0 360deg)`
+                  background: `conic-gradient(#10b981 0 ${totalParticipants === 0 ? 0 : Math.round((present / totalParticipants) * 360)}deg, #ef4444 0 360deg)`
                 }} />
+                {/* Add labels */}
+                <div style={{ position: "absolute", display: "flex", flexDirection: "column", gap: 8, fontSize: 14, fontWeight: 600, right: 20, top: "50%", transform: "translateY(-50%)" }}>
+                  <div style={{ color: "#10b981" }}>Present: {present}</div>
+                  <div style={{ color: "#ef4444" }}>Absent: {absent}</div>
+                  <div style={{ color: "#6b7280", fontSize: 12 }}>
+                    {totalParticipants > 0 ? `${Math.round((present / totalParticipants) * 100)}% / ${Math.round((absent / totalParticipants) * 100)}%` : "0% / 0%"}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -258,5 +346,3 @@ export default function AdminReports() {
     </div>
   );
 }
-
-

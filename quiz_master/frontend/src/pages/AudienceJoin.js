@@ -9,6 +9,9 @@ export default function AudienceJoin() {
   const [selectedAvatar, setSelectedAvatar] = useState(0); // Default to first avatar
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [usernameError, setUsernameError] = useState("");
+  const [isCheckingUsername, setIsCheckingUsername] = useState(false);
+  const [usernameValid, setUsernameValid] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -20,9 +23,64 @@ export default function AudienceJoin() {
     }
   }, [searchParams]);
 
+  // Check username availability
+  const checkUsernameAvailability = async (username, sessionCode) => {
+    if (!username.trim() || !sessionCode.trim()) {
+      setUsernameError("");
+      setUsernameValid(false);
+      return;
+    }
+
+    setIsCheckingUsername(true);
+    setUsernameError("");
+
+    try {
+      const response = await axios.get(
+        `http://localhost:8000/api/session/${encodeURIComponent(sessionCode)}/check-username/${encodeURIComponent(username.trim())}/`
+      );
+      
+      if (response.data.available) {
+        setUsernameError("");
+        setUsernameValid(true);
+      } else {
+        setUsernameError(response.data.message || "Username is already taken");
+        setUsernameValid(false);
+      }
+    } catch (error) {
+      if (error.response?.status === 404) {
+        setUsernameError("Invalid session code");
+        setUsernameValid(false);
+      } else {
+        setUsernameError("Error checking username availability");
+        setUsernameValid(false);
+      }
+    } finally {
+      setIsCheckingUsername(false);
+    }
+  };
+
+  // Debounced username checking
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      if (username.trim() && sessionId.trim()) {
+        checkUsernameAvailability(username, sessionId);
+      } else {
+        setUsernameError("");
+        setUsernameValid(false);
+      }
+    }, 500); // 500ms delay
+
+    return () => clearTimeout(timeoutId);
+  }, [username, sessionId]);
+
   const join = async () => {
     if (!username.trim() || !sessionId.trim()) {
       alert("Please provide both username and session ID");
+      return;
+    }
+
+    if (!usernameValid) {
+      alert("Please choose a unique username before joining");
       return;
     }
     
@@ -44,6 +102,10 @@ export default function AudienceJoin() {
     } catch (error) {
       if (error.response?.status === 404) {
         alert("Invalid session ID. Please check and try again.");
+      } else if (error.response?.status === 409) {
+        setUsernameError(error.response.data.error || "Username is already taken");
+        setUsernameValid(false);
+        alert(error.response.data.error || "Username is already taken, please choose another.");
       } else {
         alert("Failed to join session. Please try again.");
       }
@@ -616,26 +678,64 @@ export default function AudienceJoin() {
               width: "100%",
               padding: "16px 20px",
               borderRadius: 12,
-              border: "2px solid #e1e5e9",
+              border: usernameError ? "2px solid #ef4444" : usernameValid ? "2px solid #10b981" : "2px solid #e1e5e9",
               fontSize: 16,
               boxSizing: "border-box",
               fontFamily: "'Inter', 'Poppins', sans-serif",
               transition: "all 0.3s ease",
               outline: "none",
-              backgroundColor: "#fafbfc"
+              backgroundColor: usernameError ? "#fef2f2" : usernameValid ? "#f0fdf4" : "#fafbfc"
             }}
             onKeyPress={(e) => e.key === 'Enter' && join()}
             onFocus={(e) => {
-              e.target.style.borderColor = "#8b5cf6";
-              e.target.style.backgroundColor = "#fff";
-              e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
+              if (!usernameError && !usernameValid) {
+                e.target.style.borderColor = "#8b5cf6";
+                e.target.style.backgroundColor = "#fff";
+                e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
+              }
             }}
             onBlur={(e) => {
-              e.target.style.borderColor = "#e1e5e9";
-              e.target.style.backgroundColor = "#fafbfc";
-              e.target.style.boxShadow = "none";
+              if (!usernameError && !usernameValid) {
+                e.target.style.borderColor = "#e1e5e9";
+                e.target.style.backgroundColor = "#fafbfc";
+                e.target.style.boxShadow = "none";
+              }
             }}
           />
+          {/* Username validation feedback */}
+          {username.trim() && (
+            <div style={{ 
+              marginTop: 8, 
+              fontSize: 14, 
+              display: "flex", 
+              alignItems: "center", 
+              gap: 8 
+            }}>
+              {isCheckingUsername ? (
+                <>
+                  <div style={{ 
+                    width: 16, 
+                    height: 16, 
+                    border: "2px solid #8b5cf6", 
+                    borderTop: "2px solid transparent", 
+                    borderRadius: "50%", 
+                    animation: "spin 1s linear infinite" 
+                  }} />
+                  <span style={{ color: "#6b7280" }}>Checking availability...</span>
+                </>
+              ) : usernameError ? (
+                <>
+                  <span style={{ color: "#ef4444", fontSize: 16 }}>✗</span>
+                  <span style={{ color: "#ef4444" }}>{usernameError}</span>
+                </>
+              ) : usernameValid ? (
+                <>
+                  <span style={{ color: "#10b981", fontSize: 16 }}>✓</span>
+                  <span style={{ color: "#10b981" }}>Username is available</span>
+                </>
+              ) : null}
+            </div>
+          )}
         </div>
         
         <div style={{ marginBottom: 28 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
@@ -827,36 +927,36 @@ export default function AudienceJoin() {
         
         <button
           onClick={join}
-          disabled={loading}
+          disabled={loading || !usernameValid || isCheckingUsername}
           style={{
             width: "100%",
             padding: "18px 24px",
             borderRadius: 16,
             border: "none",
-            background: loading ? "#ccc" : "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
+            background: loading || !usernameValid || isCheckingUsername ? "#ccc" : "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
             color: "#fff",
             fontWeight: 700,
-            cursor: loading ? "not-allowed" : "pointer",
+            cursor: loading || !usernameValid || isCheckingUsername ? "not-allowed" : "pointer",
             fontSize: 16,
             fontFamily: "'Inter', 'Poppins', sans-serif",
-            boxShadow: loading ? "none" : "0 8px 25px rgba(139, 92, 246, 0.3)",
+            boxShadow: loading || !usernameValid || isCheckingUsername ? "none" : "0 8px 25px rgba(139, 92, 246, 0.3)",
             transition: "all 0.3s ease",
             transform: "scale(1)"
           }}
           onMouseEnter={(e) => {
-            if (!loading) {
+            if (!loading && usernameValid && !isCheckingUsername) {
               e.currentTarget.style.transform = "scale(1.02)";
               e.currentTarget.style.boxShadow = "0 12px 35px rgba(139, 92, 246, 0.4)";
             }
           }}
           onMouseLeave={(e) => {
-            if (!loading) {
+            if (!loading && usernameValid && !isCheckingUsername) {
               e.currentTarget.style.transform = "scale(1)";
               e.currentTarget.style.boxShadow = "0 8px 25px rgba(139, 92, 246, 0.3)";
             }
           }}
         >
-          {loading ? "Joining..." : "Join Session"}
+          {loading ? "Joining..." : isCheckingUsername ? "Checking..." : !usernameValid ? "Choose a unique username" : "Join Session"}
         </button>
         
         <button
@@ -893,12 +993,16 @@ export default function AudienceJoin() {
         </button>
       </div>
       
-      {/* CSS Animation for gradient */}
+      {/* CSS Animation for gradient and spinner */}
       <style jsx>{`
         @keyframes gradientShift {
           0% { background-position: 0% 50%; }
           50% { background-position: 100% 50%; }
           100% { background-position: 0% 50%; }
+        }
+        @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
         }
       `}</style>
     </div>

@@ -559,6 +559,16 @@ export default function AudienceDisplay() {
             setPhase("leaderboard");
             fetchLeaderboard();
           }, 10000);
+        } else if (data.type === "question_ended") {
+          // Quiz ended - show correct answer, then leaderboard
+          setCounts(data.counts || {});
+          setPhase("correct");
+          
+          // After 5 seconds, show leaderboard
+          setTimeout(() => {
+            setPhase("leaderboard");
+            fetchLeaderboard();
+          }, 5000);
         } else if (data.type === "next_question") {
           // Don't change phase - stay on leaderboard until question is broadcasted
           // The next_question message just indicates the host moved to next question
@@ -900,17 +910,31 @@ export default function AudienceDisplay() {
         overflow: "hidden"
       }}>
         
-        {/* light beams */}
-        <div style={{ position: "absolute", top: 140, left: "15%", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
-        <div style={{ position: "absolute", top: 140, left: "calc(50% - 180px)", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "560px solid rgba(255,255,255,0.12)", filter: "blur(1px)" }} />
-        <div style={{ position: "absolute", top: 140, right: "15%", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderTop: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
-
-        {/* header */}
-        <div style={{ textAlign: "center", paddingTop: 28 }}>
-          <div style={{ fontSize: 42, fontWeight: 800, color: "#ffffff", letterSpacing: 0.5 }}>Final Results</div>
-          {session?.finished && (
-            <div style={{ color: "#bfbfd1", marginTop: 6 }}>Quiz session completed</div>
-          )}
+        {/* centered content container */}
+        <div style={{ 
+          position: "absolute", 
+          top: "70%", 
+          left: "50%", 
+          transform: "translate(-50%, -50%)", 
+          display: "flex",
+          zIndex: 5
+        }}><div style={{ 
+          position: "absolute", 
+          top: "-70%", 
+          left: "50%", 
+          transform: "translate(-50%, -50%)", 
+          zIndex: 5  }}>
+          {/* inverted light beams */}
+          <div style={{ position: "absolute", top: -200, left: "15%", width: 0, height: 0,transform: "rotate(10deg)", borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
+          <div style={{ position: "absolute", top: -200, left: "calc(50% - 180px)", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "560px solid rgba(255,255,255,0.12)", filter: "blur(1px)" }} />
+          <div style={{ position: "absolute", top: -200, right: "15%", width: 0, height: 0,transform: "rotate(-10deg)", borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
+        </div>
+        {/* podium stage */}
+          <div style={{ display: "flex", alignItems: "end", justifyContent: "center", gap: 60, height: 220 }}>
+            {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
+            {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
+            {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
+          </div>
         </div>
 
         {/* celebration overlay (confetti + sparkles + party poppers) */}
@@ -1023,19 +1047,13 @@ export default function AudienceDisplay() {
             }
             @keyframes burstL {
               0% { transform: translate(0,0) scale(0.8); opacity: 1; }
-              100% { transform: translate(180px,-180px) scale(1); opacity: 0; }
+              100% { transform: translate(180px,-180px) scale(1.5); opacity: 0; }
             }
             @keyframes burstR {
               0% { transform: translate(0,0) scale(0.8); opacity: 1; }
-              100% { transform: translate(-180px,-180px) scale(1); opacity: 0; }
+              100% { transform: translate(-180px,-180px) scale(1.5); opacity: 0; }
             }
           `}</style>
-        </div>
-        {/* podium stage */}
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 80, height: 220, display: "flex", alignItems: "end", justifyContent: "center", gap: 60 }}>
-          {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
-          {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
-          {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
         </div>
         {/* floor reflection */}
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0))" }} />

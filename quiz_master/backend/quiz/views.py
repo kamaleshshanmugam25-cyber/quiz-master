@@ -2,8 +2,8 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
-from .models import QuizSet, QuizSession, SessionQuizSet, Participant
-from .serializers import QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer, ParticipantSerializer
+from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice
+from .serializers import QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer, ParticipantSerializer, QuestionSerializer
 import random, string
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
@@ -163,13 +163,9 @@ def join_session(request, code):
         existing_participant = Participant.objects.filter(session=session, username=username).first()
         if existing_participant:
             print(f"Found existing participant: {existing_participant}")
-            # Update avatar_id if provided
-            if existing_participant.avatar_id != avatar_id:
-                existing_participant.avatar_id = avatar_id
-                existing_participant.save(update_fields=['avatar_id'])
-            # Return existing participant data
-            serializer = ParticipantSerializer(existing_participant)
-            return Response(serializer.data)
+            return Response({
+                "error": "Username is already taken, please choose another."
+            }, status=status.HTTP_409_CONFLICT)
         
         # Create new participant
         participant = Participant.objects.create(
@@ -189,6 +185,21 @@ def join_session(request, code):
         import traceback
         traceback.print_exc()
         return Response({"error": f"Server error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def check_username_availability(request, code, username):
+    """Check if a username is available in a specific session"""
+    try:
+        session = QuizSession.objects.get(code=code, finished=False)
+        existing_participant = Participant.objects.filter(session=session, username=username).first()
+        
+        return Response({
+            "available": existing_participant is None,
+            "message": "Username is available" if existing_participant is None else "Username is already taken"
+        })
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
@@ -407,17 +418,26 @@ def reports_quiz(request, quiz_id: int):
     sessions_qs = SessionQuizSet.objects.filter(quiz_set=quizset).values_list('session_id', flat=True)
     participants_qs = Participant.objects.filter(session_id__in=sessions_qs)
 
-    participants = [
+    # Get all participants who joined (regardless of whether they submitted)
+    all_participants = [
         {
             "username": p.username,
             "score": int(p.score or 0),
             "time_seconds": int((p.total_response_time or 0) / 1000),
+            "submitted": p.score > 0 or p.total_response_time > 0,  # Track if they actually submitted
         }
         for p in participants_qs
     ]
 
+    # Calculate present (submitted) vs absent (joined but didn't submit)
+    total_joined = len(all_participants)
+    present_count = len([p for p in all_participants if p["submitted"]])
+    absent_count = total_joined - present_count
+
     data = {
-        "registered_count": len(participants),
-        "participants": participants,
+        "total_joined": total_joined,
+        "present_count": present_count,
+        "absent_count": absent_count,
+        "participants": all_participants,
     }
     return Response(data)

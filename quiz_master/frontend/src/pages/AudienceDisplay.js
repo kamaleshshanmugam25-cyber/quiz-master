@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "axios";
+import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 
 export default function AudienceDisplay() {
@@ -18,6 +19,9 @@ export default function AudienceDisplay() {
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
+  const finalLockedRef = useRef(false);
+  const answerTimeoutRef = useRef(null);
+  const leaderboardTimeoutRef = useRef(null);
 
   const computeTimeLeft = () => {
     if (!deadlineRef.current) return 0;
@@ -492,14 +496,14 @@ export default function AudienceDisplay() {
   useEffect(() => {
     const fetchParticipants = async () => {
       try {
-        const r = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
+        const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
         setParticipants(r.data || []);
       } catch {}
     };
 
     const fetchLeaderboard = async () => {
       try {
-        const r = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
+        const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
         const sortedParticipants = r.data.sort((a, b) => b.score - a.score);
         setLeaderboard(sortedParticipants);
       } catch {}
@@ -508,8 +512,8 @@ export default function AudienceDisplay() {
     const fetchFinalResults = async () => {
       try {
         const [sessionResponse, participantsResponse] = await Promise.all([
-          axios.get(`http://localhost:8000/api/session/${sessionCode}/`),
-          axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`)
+          axios.get(apiUrl(`api/session/${sessionCode}/`)),
+          axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
         ]);
         
         setSession(sessionResponse.data);
@@ -523,11 +527,13 @@ export default function AudienceDisplay() {
     const connect = () => {
       if (isConnectingRef.current) return;
       isConnectingRef.current = true;
-      const ws = new WebSocket(`ws://localhost:8000/ws/quiz/${sessionCode}/`);
+      const ws = new WebSocket(wsUrl(`ws/quiz/${sessionCode}/`));
       ws.onopen = () => {
         isConnectingRef.current = false;
       };
       ws.onmessage = (event) => {
+        // If final screen is locked, ignore all subsequent messages
+        if (finalLockedRef.current) return;
         let data = null;
         try {
           if (typeof event.data === "string" && event.data.trim() !== "") data = JSON.parse(event.data);
@@ -550,12 +556,15 @@ export default function AudienceDisplay() {
           setPhase("answers");
           
           // After 5 seconds, show correct answers
-          setTimeout(() => {
-            setPhase("correct");
+          if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
+          answerTimeoutRef.current = setTimeout(() => {
+            if (!finalLockedRef.current) setPhase("correct");
           }, 5000);
           
           // After 10 seconds, show leaderboard
-          setTimeout(() => {
+          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
+          leaderboardTimeoutRef.current = setTimeout(() => {
+            if (finalLockedRef.current) return;
             setPhase("leaderboard");
             fetchLeaderboard();
           }, 10000);
@@ -565,7 +574,9 @@ export default function AudienceDisplay() {
           setPhase("correct");
           
           // After 5 seconds, show leaderboard
-          setTimeout(() => {
+          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
+          leaderboardTimeoutRef.current = setTimeout(() => {
+            if (finalLockedRef.current) return;
             setPhase("leaderboard");
             fetchLeaderboard();
           }, 5000);
@@ -578,13 +589,22 @@ export default function AudienceDisplay() {
           // The next_quiz_set message just indicates the host moved to next quiz set
           // but hasn't broadcasted a question yet
         } else if (data.type === "quiz_ended") {
+          // Lock UI on final screen and stop further WS activity
+          finalLockedRef.current = true;
+          // Cancel any pending timeouts that could change the phase later
+          if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
+          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
+          answerTimeoutRef.current = null;
+          leaderboardTimeoutRef.current = null;
           setPhase("final");
           fetchFinalResults();
+          try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
         }
       };
       ws.onclose = () => {
         isConnectingRef.current = false;
-        setTimeout(connect, 1000);
+        // Do not reconnect once final screen is shown
+        if (!finalLockedRef.current) setTimeout(connect, 1000);
       };
       wsRef.current = ws;
     };
@@ -593,7 +613,13 @@ export default function AudienceDisplay() {
     fetchParticipants();
     const pInt = setInterval(fetchParticipants, 3000);
     const tInt = setInterval(() => setTimeLeft(computeTimeLeft()), 250);
-    return () => { clearInterval(pInt); clearInterval(tInt); if (wsRef.current) wsRef.current.close(1000, "leaving"); };
+    return () => {
+      clearInterval(pInt);
+      clearInterval(tInt);
+      if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
+      if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
+      if (wsRef.current) wsRef.current.close(1000, "leaving");
+    };
   }, [sessionCode]);
 
   const formatTime = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;

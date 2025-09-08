@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { apiUrl } from "../config";
 import axios from "axios";
 import {
   Box,
@@ -40,7 +41,7 @@ export default function QuizSetEditor() {
   useEffect(() => {
     const loadQuizSet = async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/quizsets/${quizSetId}/`, {
+        const response = await axios.get(apiUrl(`api/quizsets/${quizSetId}/`), {
           headers: { Authorization: `Token ${token}` }
         });
         
@@ -126,7 +127,7 @@ export default function QuizSetEditor() {
     setSaving(true);
     try {
       const payload = { title, questions };
-      await axios.put(`http://localhost:8000/api/quizsets/${quizSetId}/`, payload, {
+      await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), payload, {
         headers: { Authorization: `Token ${token}` }
       });
 
@@ -146,7 +147,7 @@ export default function QuizSetEditor() {
     }
 
     try {
-      await axios.delete(`http://localhost:8000/api/quizsets/${quizSetId}/`, {
+      await axios.delete(apiUrl(`api/quizsets/${quizSetId}/`), {
         headers: { Authorization: `Token ${token}` }
       });
 

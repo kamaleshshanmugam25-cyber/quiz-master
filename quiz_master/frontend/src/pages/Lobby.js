@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { apiUrl, wsUrl } from "../config";
 import axios from "axios";
 
 export default function Lobby() {
@@ -58,8 +59,8 @@ export default function Lobby() {
 
   useEffect(() => {
     const connectWebSocket = () => {
-      const wsUrl = `ws://localhost:8000/ws/quiz/${normalizedSessionCode}/`;
-      const websocket = new WebSocket(wsUrl);
+      const wsAddress = wsUrl(`ws/quiz/${normalizedSessionCode}/`);
+      const websocket = new WebSocket(wsAddress);
 
       websocket.onopen = () => {
         console.log("Lobby - WebSocket connected, joining with playerName:", playerName);
@@ -121,7 +122,7 @@ export default function Lobby() {
 
     const loadSessionInfo = async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${normalizedSessionCode}/`);
+        const response = await axios.get(apiUrl(`api/session/${normalizedSessionCode}/`));
         setSessionInfo(response.data);
       } catch (error) {
         console.error("Failed to load session info:", error);
@@ -137,7 +138,7 @@ export default function Lobby() {
     // Poll for participants
     const participantInterval = setInterval(async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${normalizedSessionCode}/participants/`);
+        const response = await axios.get(apiUrl(`api/session/${normalizedSessionCode}/participants/`));
         console.log("Lobby - API participants response:", response.data);
         // Store full participant objects instead of just usernames
         setParticipants(response.data);

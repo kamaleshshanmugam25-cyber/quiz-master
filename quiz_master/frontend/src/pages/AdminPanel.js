@@ -1,6 +1,7 @@
 import React, { useState, useEffect} from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
+import { apiUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 import {
   Box,
@@ -74,7 +75,7 @@ const saveQuiz = async () => {
     const token = localStorage.getItem("authToken");
     const payload = { title, questions };
 
-    await axios.post("http://localhost:8000/api/quizsets/", payload, {
+    await axios.post(apiUrl("api/quizsets/"), payload, {
       headers: { Authorization: `Token ${token}` },
     });
 
@@ -94,7 +95,7 @@ const createSession = async () => {
     const token = localStorage.getItem("authToken");
 
     const r = await axios.post(
-      "http://localhost:8000/api/create_session/",
+      apiUrl("api/create_session/"),
       { quiz_id: 1 },
       { headers: { Authorization: `Token ${token}` } }
     );
@@ -116,7 +117,7 @@ const createSession = async () => {
     }
 
     try {
-      const response = await axios.get("http://localhost:8000/api/quizsets/", {
+      const response = await axios.get(apiUrl("api/quizsets/"), {
         headers: { Authorization: `Token ${token}` },
       });
       console.log("Fetched quiz sets:", response.data);

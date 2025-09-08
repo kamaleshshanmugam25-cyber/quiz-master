@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { apiUrl, wsUrl } from "../config";
 
 export default function AnswerPage() {
   const { sessionCode } = useParams();
@@ -65,8 +66,8 @@ export default function AnswerPage() {
         return;
       }
 
-      const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
-      const websocket = new WebSocket(wsUrl);
+      const wsAddress = wsUrl(`ws/quiz/${sessionCode}/`);
+      const websocket = new WebSocket(wsAddress);
       isConnectingRef.current = true;
 
       websocket.onopen = () => {
@@ -159,10 +160,10 @@ export default function AnswerPage() {
       try {
         let session = null;
         if (token) {
-          const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/`, { headers: getAuthHeaders() });
+          const response = await axios.get(apiUrl(`api/session/${sessionCode}/`), { headers: getAuthHeaders() });
           session = response.data;
         } else {
-          const validate = await axios.get(`http://localhost:8000/api/validate-pin/${sessionCode}/`);
+          const validate = await axios.get(apiUrl(`api/validate-pin/${sessionCode}/`));
           session = validate?.data?.valid ? { started: true } : { started: false };
         }
         

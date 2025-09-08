@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
+import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
 
 export default function AdminReports() {
@@ -98,7 +99,7 @@ export default function AdminReports() {
   useEffect(() => {
     const loadQuizzes = async () => {
       try {
-        const res = await axios.get("http://localhost:8000/api/quizsets/", { headers: { Authorization: `Token ${token}` } });
+        const res = await axios.get(apiUrl("api/quizsets/"), { headers: { Authorization: `Token ${token}` } });
         const list = Array.isArray(res.data) ? res.data : [];
         setQuizzes(list);
         if (list.length > 0) setSelectedQuizId(list[0].id);
@@ -117,7 +118,7 @@ export default function AdminReports() {
       setLoading(true);
       setError("");
       try {
-        const url = `http://localhost:8000/api/reports/${selectedQuizId}/`;
+        const url = apiUrl(`api/reports/${selectedQuizId}/`);
         const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
         // Expected shape:
         // { total_joined, present_count, absent_count, participants: [{ username, score, time_seconds, submitted }] }

@@ -141,6 +141,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs['current_q'] = None
             rs['counts'] = {}
             rs['question_start'] = None
+            # Notify all clients that the quiz has ended so UIs can navigate to results
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_ended"}})
 
     async def _next_quiz_set(self):
         rs = runtime_sessions.get(self.session_code)

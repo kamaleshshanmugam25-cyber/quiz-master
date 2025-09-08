@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { apiUrl, wsUrl } from "../config";
 import axios from "axios";
 import AdminSidebar from "../components/AdminSidebar";
 
@@ -26,7 +27,7 @@ export default function HostActiveQuiz() {
   useEffect(() => {
     const loadSession = async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/`, {
+        const response = await axios.get(apiUrl(`api/session/${sessionCode}/`), {
           headers: { Authorization: `Token ${token}` }
         });
         setSession(response.data);
@@ -49,8 +50,8 @@ export default function HostActiveQuiz() {
         return;
       }
 
-      const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
-      const websocket = new WebSocket(wsUrl);
+      const wsAddress = wsUrl(`ws/quiz/${sessionCode}/`);
+      const websocket = new WebSocket(wsAddress);
       isConnectingRef.current = true;
 
       websocket.onopen = () => {
@@ -112,7 +113,7 @@ export default function HostActiveQuiz() {
     // Poll for participants
     const participantInterval = setInterval(async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`);
+        const response = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
         setParticipants(response.data);
       } catch (error) {
         console.error("Failed to fetch participants:", error);
@@ -193,7 +194,7 @@ export default function HostActiveQuiz() {
       console.log("WebSocket status:", wsConnected ? "Connected" : "Not connected");
       console.log("WebSocket object:", ws ? "Exists" : "Not exists");
       
-      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/start/`, {}, {
+      const response = await axios.post(apiUrl(`api/session/${sessionCode}/start/`), {}, {
         headers: { Authorization: `Token ${token}` }
       });
       console.log("Quiz started successfully:", response.data);
@@ -224,7 +225,7 @@ export default function HostActiveQuiz() {
 
   const endQuiz = async () => {
     try {
-      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/end/`, {}, {
+      const response = await axios.post(apiUrl(`api/session/${sessionCode}/end/`), {}, {
         headers: { Authorization: `Token ${token}` }
       });
       setSession(response.data);
@@ -260,7 +261,7 @@ export default function HostActiveQuiz() {
     }
     
     try {
-      await axios.post(`http://localhost:8000/api/session/${sessionCode}/end-session/`, {}, {
+      await axios.post(apiUrl(`api/session/${sessionCode}/end-session/`), {}, {
         headers: { Authorization: `Token ${token}` }
       });
       
@@ -283,7 +284,7 @@ export default function HostActiveQuiz() {
 
   const nextQuestion = async () => {
     try {
-      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/next-question/`, {}, {
+      const response = await axios.post(apiUrl(`api/session/${sessionCode}/next-question/`), {}, {
         headers: { Authorization: `Token ${token}` }
       });
       
@@ -308,7 +309,7 @@ export default function HostActiveQuiz() {
 
   const nextQuizSet = async () => {
     try {
-      const response = await axios.post(`http://localhost:8000/api/session/${sessionCode}/next/`, {}, {
+      const response = await axios.post(apiUrl(`api/session/${sessionCode}/next/`), {}, {
         headers: { Authorization: `Token ${token}` }
       });
       
@@ -366,10 +367,10 @@ export default function HostActiveQuiz() {
         // lightweight trigger; connectWebSocket guards parallel attempts
         setTimeout(() => {
           // re-use existing connectWebSocket within effect scope
-          const wsUrl = `ws://localhost:8000/ws/quiz/${sessionCode}/`;
+          const wsAddress = wsUrl(`ws/quiz/${sessionCode}/`);
           if (!isConnectingRef.current) {
             try {
-              const websocket = new WebSocket(wsUrl);
+              const websocket = new WebSocket(wsAddress);
               isConnectingRef.current = true;
               websocket.onopen = () => {
                 setWsConnected(true);

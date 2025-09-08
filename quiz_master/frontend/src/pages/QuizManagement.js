@@ -4,6 +4,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
 
 
@@ -19,7 +20,7 @@ export default function QuizManagement() {
   useEffect(() => {
     const load = async () => {
       try {
-        const quizSetsResponse = await axios.get("http://localhost:8000/api/quizsets/", {
+        const quizSetsResponse = await axios.get(apiUrl("api/quizsets/"), {
           headers: { Authorization: `Token ${token}` },
         });
         setSavedSets(quizSetsResponse.data || []);
@@ -103,7 +104,7 @@ export default function QuizManagement() {
     }
 
     try {
-      await axios.delete(`http://localhost:8000/api/quizsets/${quizSetId}/`, {
+      await axios.delete(apiUrl(`api/quizsets/${quizSetId}/`), {
         headers: { Authorization: `Token ${token}` }
       });
 
@@ -128,7 +129,7 @@ export default function QuizManagement() {
     try {
       const quizSetIds = selectedSets.map(set => set.id);
       const r = await axios.post(
-        "http://localhost:8000/api/create_session/",
+        apiUrl("api/create_session/"),
         { quiz_set_ids: quizSetIds },
         { headers: { Authorization: `Token ${token}` } }
       );

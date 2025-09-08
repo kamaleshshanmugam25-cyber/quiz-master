@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
+import { apiUrl } from "../config";
 import { 
   Box, 
   TextField, 
@@ -44,7 +45,7 @@ export default function AdminLogin() {
 
     setLoading(true);
     try {
-      const response = await axios.post("http://localhost:8000/api/admin-login/", { 
+      const response = await axios.post(apiUrl("api/admin-login/"), { 
         username, 
         password 
       }, {
@@ -94,7 +95,7 @@ export default function AdminLogin() {
 
     setLoading(true);
     try {
-      const response = await axios.post("http://localhost:8000/api/admin-register/", { 
+      const response = await axios.post(apiUrl("api/admin-register/"), {
         username: regUsername,
         email, 
         password: regPassword 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { apiUrl } from "../config";
 import axios from "axios";
 import logo from "../assets/logo.png";
 
@@ -36,7 +37,7 @@ export default function AudienceJoin() {
 
     try {
       const response = await axios.get(
-        `http://localhost:8000/api/session/${encodeURIComponent(sessionCode)}/check-username/${encodeURIComponent(username.trim())}/`
+        apiUrl(`api/session/${encodeURIComponent(sessionCode)}/check-username/${encodeURIComponent(username.trim())}/`)
       );
       
       if (response.data.available) {
@@ -86,7 +87,7 @@ export default function AudienceJoin() {
     
     setLoading(true);
     try {
-      const response = await axios.post(`http://localhost:8000/api/join/${encodeURIComponent(sessionId)}/`, {
+      const response = await axios.post(apiUrl(`api/join/${encodeURIComponent(sessionId)}/`), {
         username: username.trim(),
         avatar_id: selectedAvatar
       });

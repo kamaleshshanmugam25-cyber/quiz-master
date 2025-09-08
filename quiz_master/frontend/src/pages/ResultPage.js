@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { apiUrl } from "../config";
 
 export default function ResultPage() {
   const { sessionCode } = useParams();
@@ -412,8 +413,8 @@ export default function ResultPage() {
     const loadResults = async () => {
       try {
         const [sessionResponse, participantsResponse] = await Promise.all([
-          axios.get(`http://localhost:8000/api/session/${sessionCode}/`),
-          axios.get(`http://localhost:8000/api/session/${sessionCode}/participants/`)
+          axios.get(apiUrl(`api/session/${sessionCode}/`)),
+          axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
         ]);
         
         setSession(sessionResponse.data);

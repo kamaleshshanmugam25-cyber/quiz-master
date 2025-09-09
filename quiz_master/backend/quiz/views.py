@@ -15,11 +15,16 @@ class QuizSetViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    def get_queryset(self):
+        # Only return quiz sets created by the authenticated user
+        return QuizSet.objects.filter(created_by=self.request.user)
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
 def quizsets(request):
     if request.method == 'GET':
-        quizzes = QuizSet.objects.all()
+        # Only return quiz sets created by the authenticated user
+        quizzes = QuizSet.objects.filter(created_by=request.user)
         serializer = QuizSetSerializer(quizzes, many=True)
         return Response(serializer.data)
 
@@ -34,7 +39,8 @@ def quizsets(request):
 @permission_classes([IsAuthenticated])
 def quizset_detail(request, quizset_id):
     try:
-        quizset = QuizSet.objects.get(id=quizset_id)
+        # Ensure only owner can access
+        quizset = QuizSet.objects.get(id=quizset_id, created_by=request.user)
     except QuizSet.DoesNotExist:
         return Response({"error": "Quiz set not found"}, status=status.HTTP_404_NOT_FOUND)
     
@@ -57,7 +63,8 @@ def quizset_detail(request, quizset_id):
 @permission_classes([IsAuthenticated])
 def question_detail(request, quizset_id, question_id):
     try:
-        quizset = QuizSet.objects.get(id=quizset_id)
+        # Ensure only owner can access questions under their quiz set
+        quizset = QuizSet.objects.get(id=quizset_id, created_by=request.user)
         question = quizset.questions.get(id=question_id)
     except (QuizSet.DoesNotExist, Question.DoesNotExist):
         return Response({"error": "Question not found"}, status=status.HTTP_404_NOT_FOUND)
@@ -109,17 +116,22 @@ def create_session(request):
     # Create session
     session = QuizSession.objects.create(code=code, host=request.user, started=False, finished=False)
     
-    # Add quiz sets to session
+    # Validate ownership of all quiz sets
+    owned_quizsets = list(QuizSet.objects.filter(id__in=quiz_set_ids, created_by=request.user))
+    if len(owned_quizsets) != len(quiz_set_ids):
+        return Response({"error": "You can only start sessions with your own quiz sets."}, status=status.HTTP_403_FORBIDDEN)
+
+    # Add quiz sets to session (preserve order from input)
+    quizset_map = {q.id: q for q in owned_quizsets}
     for i, quiz_set_id in enumerate(quiz_set_ids):
-        try:
-            quiz_set = QuizSet.objects.get(id=quiz_set_id)
-            SessionQuizSet.objects.create(
-                session=session,
-                quiz_set=quiz_set,
-                order=i
-            )
-        except QuizSet.DoesNotExist:
+        quiz_set = quizset_map.get(quiz_set_id)
+        if quiz_set is None:
             continue
+        SessionQuizSet.objects.create(
+            session=session,
+            quiz_set=quiz_set,
+            order=i
+        )
     
     return Response({"code": session.code, "session_id": session.id})
 
@@ -211,6 +223,31 @@ def session_participants(request, code):
         return Response(serializer.data)
     except QuizSession.DoesNotExist:
         return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def leave_session(request, code):
+    """Remove a participant from the session"""
+    try:
+        session = QuizSession.objects.get(code=code, finished=False)
+        username = request.data.get('username')
+        
+        if not username:
+            return Response({"error": "Username is required"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Remove participant from database
+        participant = Participant.objects.filter(session=session, username=username).first()
+        if participant:
+            participant.delete()
+            return Response({"message": "Successfully left session"})
+        else:
+            return Response({"error": "Participant not found"}, status=status.HTTP_404_NOT_FOUND)
+            
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        return Response({"error": f"Server error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -411,7 +448,8 @@ def admin_login(request):
 @permission_classes([IsAuthenticated])
 def reports_quiz(request, quiz_id: int):
     try:
-        quizset = QuizSet.objects.get(id=quiz_id)
+        # Only owner can view reports for their quiz set
+        quizset = QuizSet.objects.get(id=quiz_id, created_by=request.user)
     except QuizSet.DoesNotExist:
         return Response({"detail": "Quiz set not found"}, status=status.HTTP_404_NOT_FOUND)
 

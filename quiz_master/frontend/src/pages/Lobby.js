@@ -11,10 +11,11 @@ export default function Lobby() {
   const [sessionInfo, setSessionInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [ws, setWs] = useState(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [playerName, setPlayerName] = useState(() => {
     // Get playerName specific to this session to prevent conflicts
-    const sessionPlayerName = localStorage.getItem(`playerName_${normalizedSessionCode}`);
-    const globalPlayerName = localStorage.getItem("playerName");
+    const sessionPlayerName = sessionStorage.getItem(`playerName_${normalizedSessionCode}`);
+    const globalPlayerName = sessionStorage.getItem("playerName");
     console.log("Lobby - Session-specific playerName:", sessionPlayerName);
     console.log("Lobby - Global playerName:", globalPlayerName);
     return sessionPlayerName || globalPlayerName;
@@ -28,15 +29,15 @@ export default function Lobby() {
   // Log initial playerName when component mounts
   useEffect(() => {
     console.log("Lobby - Component mounted with playerName:", playerName);
-    console.log("Lobby - localStorage playerName:", localStorage.getItem("playerName"));
+    console.log("Lobby - sessionStorage playerName:", sessionStorage.getItem("playerName"));
   }, []);
 
   // Monitor localStorage changes for playerName
   useEffect(() => {
     const checkPlayerName = () => {
-      const sessionPlayerName = localStorage.getItem(`playerName_${normalizedSessionCode}`);
-      const globalPlayerName = localStorage.getItem("playerName");
-      console.log("Lobby - Checking localStorage, session-specific:", sessionPlayerName, "global:", globalPlayerName, "state:", playerName);
+      const sessionPlayerName = sessionStorage.getItem(`playerName_${normalizedSessionCode}`);
+      const globalPlayerName = sessionStorage.getItem("playerName");
+      console.log("Lobby - Checking sessionStorage, session-specific:", sessionPlayerName, "global:", globalPlayerName, "state:", playerName);
       
       // Only update if playerName is empty/undefined, don't overwrite with another user's name
       if (!playerName && (sessionPlayerName || globalPlayerName)) {
@@ -154,6 +155,50 @@ export default function Lobby() {
       clearInterval(participantInterval);
     };
   }, [normalizedSessionCode, playerName, navigate]);
+
+  // Intercept browser back and show custom confirmation modal
+  useEffect(() => {
+    const handlePopState = () => {
+      // Immediately push the state forward to prevent navigation and show modal
+      window.history.pushState(null, document.title, window.location.href);
+      setShowLeaveConfirm(true);
+    };
+
+    // Prime history so the first back press triggers popstate
+    window.history.pushState(null, document.title, window.location.href);
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
+  const handleLeaveSession = async () => {
+    try {
+      // Send leave action via WebSocket first
+      if (ws) {
+        ws.send(JSON.stringify({
+          action: 'leave',
+          username: playerName
+        }));
+      }
+      
+      // Call API to remove participant from database
+      await axios.post(apiUrl(`api/leave/${normalizedSessionCode}/`), {
+        username: playerName
+      });
+      
+      // Navigate to home page
+      navigate("/");
+    } catch (error) {
+      console.error("Failed to leave session:", error);
+      // Still navigate even if API call fails
+      navigate("/");
+    }
+  };
+
+  const handleLeaveClick = () => {
+    setShowLeaveConfirm(true);
+  };
 
   // Calculate positions for other players: evenly spaced circle with seeded rotation
   const calculateRandomPosition = (index, total) => {
@@ -681,8 +726,8 @@ export default function Lobby() {
   
   const [selectedAvatar, setSelectedAvatar] = useState(() => {
     // Get avatar specific to this session
-    const sessionAvatar = localStorage.getItem(`selectedAvatar_${normalizedSessionCode}`);
-    const globalAvatar = localStorage.getItem("selectedAvatar");
+    const sessionAvatar = sessionStorage.getItem(`selectedAvatar_${normalizedSessionCode}`);
+    const globalAvatar = sessionStorage.getItem("selectedAvatar");
     return parseInt(sessionAvatar || globalAvatar || "0");
   });
 
@@ -1170,7 +1215,7 @@ export default function Lobby() {
         {/* Leave Button */}
         <div style={{ textAlign: "center" }}>
           <button
-            onClick={() => navigate("/")}
+            onClick={handleLeaveClick}
             style={{
               padding: "14px 28px",
               borderRadius: 16,
@@ -1197,6 +1242,70 @@ export default function Lobby() {
             Leave Session
           </button>
         </div>
+
+        {/* Leave confirmation modal */}
+        {showLeaveConfirm && (
+          <div style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999
+          }}>
+            <div style={{
+              background: "#2d2d2d",
+              color: "#fff",
+              width: 420,
+              maxWidth: "90%",
+              borderRadius: 8,
+              boxShadow: "0 10px 30px rgba(0,0,0,0.4)",
+              border: "1px solid rgba(255,255,255,0.08)"
+            }}>
+              <div style={{ padding: 20, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Leave site?</h3>
+              </div>
+              <div style={{ padding: 20 }}>
+                <p style={{ margin: 0, color: "#ddd" }}>Are you sure about leaving the page?</p>
+              </div>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: 16, background: "rgba(0,0,0,0.2)", borderTop: "1px solid rgba(255,255,255,0.08)", borderBottomLeftRadius: 8, borderBottomRightRadius: 8 }}>
+                <button
+                  onClick={handleLeaveSession}
+                  style={{
+                    background: "#1e6bd6",
+                    color: "#fff",
+                    border: "none",
+                    padding: "8px 16px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    fontWeight: 600
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.filter = "brightness(1.1)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.filter = "none"; }}
+                >
+                  Leave
+                </button>
+                <button
+                  onClick={() => setShowLeaveConfirm(false)}
+                  style={{
+                    background: "#616161",
+                    color: "#fff",
+                    border: "none",
+                    padding: "8px 16px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    fontWeight: 600
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.filter = "brightness(1.1)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.filter = "none"; }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
          {/* Avatar Customization Modal */}
         {showAvatarModal && (
           <div style={{
@@ -1407,8 +1516,8 @@ export default function Lobby() {
                   onClick={() => {
                     const finalId = (pendingAvatar ?? selectedAvatar);
                     setSelectedAvatar(finalId);
-                    localStorage.setItem("selectedAvatar", finalId.toString());
-                    localStorage.setItem(`selectedAvatar_${normalizedSessionCode}`, finalId.toString());
+                    sessionStorage.setItem("selectedAvatar", finalId.toString());
+                    sessionStorage.setItem(`selectedAvatar_${normalizedSessionCode}`, finalId.toString());
                     setShowAvatarModal(false);
                   }}
                   style={{
@@ -1442,5 +1551,3 @@ export default function Lobby() {
     </div>
   );
 }
-
-

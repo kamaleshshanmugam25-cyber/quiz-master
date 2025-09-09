@@ -42,6 +42,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
         if self.session_code in runtime_sessions:
             runtime_sessions[self.session_code]["clients"].discard(self.channel_name)
+            # Note: We can't remove username here as we don't have access to it
+            # The leave action should be called before disconnect for proper cleanup
 
     async def receive(self, text_data):
         data = json.loads(text_data)
@@ -86,6 +88,18 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 await self._persist_answer(username, selected_choice_id, rt, rs['current_q'])
                 # broadcast graph update
                 await self.channel_layer.group_send(self.group_name, {"type":"send_json", "payload": {"type":"graph_update","choice_id": selected_choice_id, "counts": rs['counts']}})
+
+        # Participant leaves: {action:'leave', username: 'Bob'}
+        elif action == 'leave':
+            username = data.get('username')
+            if username:
+                await self._remove_participant_db(username)
+                rs = runtime_sessions.get(self.session_code)
+                if rs:
+                    rs['usernames'].discard(username)
+                    # broadcast lobby update with updated participant list
+                    await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "lobby_update", "participants": sorted(list(rs['usernames']))}})
+                await self.send_json({"type": "left", "username": username})
 
         # Admin starts quiz: {action:'start_quiz'}
         elif action == 'start_quiz':
@@ -210,3 +224,13 @@ class QuizConsumer(AsyncWebsocketConsumer):
             return participant
         except QuizSession.DoesNotExist:
             return None
+
+    @sync_to_async
+    def _remove_participant_db(self, username):
+        # Remove participant from database
+        try:
+            session = QuizSession.objects.get(code=self.session_code)
+            Participant.objects.filter(session=session, username=username).delete()
+            return True
+        except QuizSession.DoesNotExist:
+            return False

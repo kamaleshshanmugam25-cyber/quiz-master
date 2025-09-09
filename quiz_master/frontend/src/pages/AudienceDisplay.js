@@ -65,10 +65,10 @@ export default function AudienceDisplay() {
 
   // Avatar options - same as in Lobby.js
   const avatarOptions = [
-    { 
-      id: 0, 
-      name: "Classic", 
-      color: "#FF6B6B", 
+    {
+      id: 0,
+      name: "Classic",
+      color: "#FF6B6B",
       style: "classic",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -100,10 +100,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 1, 
-      name: "Modern", 
-      color: "#4ECDC4", 
+    {
+      id: 1,
+      name: "Modern",
+      color: "#4ECDC4",
       style: "modern",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -139,10 +139,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 2, 
-      name: "Elegant", 
-      color: "#45B7D1", 
+    {
+      id: 2,
+      name: "Elegant",
+      color: "#45B7D1",
       style: "elegant",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -180,10 +180,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 3, 
-      name: "Bold", 
-      color: "#96CEB4", 
+    {
+      id: 3,
+      name: "Bold",
+      color: "#96CEB4",
       style: "bold",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -218,10 +218,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 4, 
-      name: "Vibrant", 
-      color: "#FFEAA7", 
+    {
+      id: 4,
+      name: "Vibrant",
+      color: "#FFEAA7",
       style: "vibrant",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -257,10 +257,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 5, 
-      name: "Sophisticated", 
-      color: "#DDA0DD", 
+    {
+      id: 5,
+      name: "Sophisticated",
+      color: "#DDA0DD",
       style: "sophisticated",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -297,10 +297,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 6, 
-      name: "Dynamic", 
-      color: "#98D8C8", 
+    {
+      id: 6,
+      name: "Dynamic",
+      color: "#98D8C8",
       style: "dynamic",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -338,10 +338,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 7, 
-      name: "Creative", 
-      color: "#F7DC6F", 
+    {
+      id: 7,
+      name: "Creative",
+      color: "#F7DC6F",
       style: "creative",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -379,10 +379,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 8, 
-      name: "Adventurous", 
-      color: "#BB8FCE", 
+    {
+      id: 8,
+      name: "Adventurous",
+      color: "#BB8FCE",
       style: "adventurous",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -419,10 +419,10 @@ export default function AudienceDisplay() {
         </svg>
       )
     },
-    { 
-      id: 9, 
-      name: "Professional", 
-      color: "#85C1E9", 
+    {
+      id: 9,
+      name: "Professional",
+      color: "#85C1E9",
       style: "professional",
       svg: (
         <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -466,29 +466,29 @@ export default function AudienceDisplay() {
   useEffect(() => {
     const currentUsernames = participants.map(p => p.username);
     const previousUsernames = previousParticipantsRef.current.map(p => p.username);
-    
+   
     // Find new players
-    const newPlayerUsernames = currentUsernames.filter(username => 
+    const newPlayerUsernames = currentUsernames.filter(username =>
       !previousUsernames.includes(username)
     );
-    
+   
     if (newPlayerUsernames.length > 0) {
       const newPlayerObjects = newPlayerUsernames.map(username => ({
         username,
         id: Date.now() + Math.random(),
         timestamp: Date.now()
       }));
-      
+     
       setNewPlayers(prev => [...prev, ...newPlayerObjects]);
-      
+     
       // Remove from newPlayers after 5 seconds
       setTimeout(() => {
-        setNewPlayers(prev => prev.filter(player => 
+        setNewPlayers(prev => prev.filter(player =>
           !newPlayerUsernames.includes(player.username)
         ));
       }, 5000);
     }
-    
+   
     previousParticipantsRef.current = participants;
   }, [participants]);
 
@@ -521,7 +521,7 @@ export default function AudienceDisplay() {
           axios.get(apiUrl(`api/session/${sessionCode}/`)),
           axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
         ]);
-        
+       
         setSession(sessionResponse.data);
         const sortedParticipants = participantsResponse.data.sort((a, b) => b.score - a.score);
         setFinalResults(sortedParticipants);
@@ -563,12 +563,12 @@ export default function AudienceDisplay() {
         } else if (data.type === "question_closed") {
           setCounts(data.counts || {});
           setPhase("answers");
-          
+         
           // After 5 seconds, show correct answers
           setTimeout(() => {
             setPhase("correct");
           }, 5000);
-          
+         
           // After 10 seconds, show leaderboard
           setTimeout(() => {
             setPhase("leaderboard");
@@ -594,7 +594,7 @@ export default function AudienceDisplay() {
               setCounts(data.counts);
             }
             setPhase("correct");
-            
+           
             // After 5 seconds, show leaderboard
             setTimeout(() => {
               setPhase("leaderboard");
@@ -633,22 +633,22 @@ export default function AudienceDisplay() {
 
   const renderGraph = () => {
     if (!currentQuestion) return null;
-    
+   
     const total = Object.values(counts).reduce((a,b)=>a+b,0) || 1;
-    
+   
     return (
       <div style={{ display: "grid", gap: 16 }}>
         {currentQuestion.choices.map((c, idx) => {
           const v = counts[c.id] || 0;
           const pct = Math.round((v/total)*100);
           const isCorrect = c.is_correct;
-          
+         
           // Dynamic colors based on phase and correctness
           let barColor = "#8B5CF6";
           let borderColor = "#E5E7EB";
           let bgColor = "#fff";
           let textColor = "#374151";
-          
+         
           if (phase === "correct" || phase === "leaderboard") {
             if (isCorrect) {
               barColor = "#10B981";
@@ -662,11 +662,11 @@ export default function AudienceDisplay() {
               textColor = "#991B1B";
             }
           }
-          
+         
           return (
-            <div key={c.id} style={{ 
-              border: `2px solid ${borderColor}`, 
-              borderRadius: 16, 
+            <div key={c.id} style={{
+              border: `2px solid ${borderColor}`,
+              borderRadius: 16,
               padding: 20,
               background: bgColor,
               boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
@@ -691,8 +691,8 @@ export default function AudienceDisplay() {
                     {String.fromCharCode(65 + idx)}
                   </div>
                   <div>
-                    <div style={{ 
-                      fontWeight: 600, 
+                    <div style={{
+                      fontWeight: 600,
                       fontSize: "1.1rem",
                       color: textColor,
                       marginBottom: "4px"
@@ -700,30 +700,30 @@ export default function AudienceDisplay() {
                       {phase === "question" ? "..." : c.text}
                     </div>
                     {c.image && (
-                      <img 
-                        src={c.image} 
-                        alt={`Choice ${idx + 1}`} 
-                        style={{ 
-                          maxWidth: "24px", 
-                          maxHeight: "24px", 
+                      <img
+                        src={c.image}
+                        alt={`Choice ${idx + 1}`}
+                        style={{
+                          maxWidth: "24px",
+                          maxHeight: "24px",
                           borderRadius: "4px",
                           border: "1px solid #e0e0e0"
-                        }} 
+                        }}
                       />
                     )}
                   </div>
                 </div>
                 <div style={{ textAlign: "right" }}>
-                  <div style={{ 
-                    fontWeight: 700, 
+                  <div style={{
+                    fontWeight: 700,
                     fontSize: "1.3rem",
                     color: textColor,
                     marginBottom: "2px"
                   }}>
                     {v} votes
                   </div>
-                  <div style={{ 
-                    fontWeight: 600, 
+                  <div style={{
+                    fontWeight: 600,
                     fontSize: "1rem",
                     color: barColor
                   }}>
@@ -731,19 +731,19 @@ export default function AudienceDisplay() {
                   </div>
                 </div>
               </div>
-              
+             
               {/* Progress Bar */}
-              <div style={{ 
-                background: "#F3F4F6", 
-                borderRadius: 12, 
+              <div style={{
+                background: "#F3F4F6",
+                borderRadius: 12,
                 height: 20,
                 overflow: "hidden",
                 position: "relative"
               }}>
-                <div style={{ 
-                  width: `${pct}%`, 
-                  height: "100%", 
-                  background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`, 
+                <div style={{
+                  width: `${pct}%`,
+                  height: "100%",
+                  background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`,
                   borderRadius: 12,
                   transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)",
                   position: "relative",
@@ -760,15 +760,15 @@ export default function AudienceDisplay() {
                     animation: "shine 2s infinite"
                   }} />
                 </div>
-                
+               
               </div>
-              
+             
               {/* Correct Answer Indicator */}
               {(phase === "correct" || phase === "leaderboard") && isCorrect && (
-                <div style={{ 
-                  textAlign: "center", 
-                  marginTop: 12, 
-                  color: "#10B981", 
+                <div style={{
+                  textAlign: "center",
+                  marginTop: 12,
+                  color: "#10B981",
                   fontWeight: 700,
                   fontSize: "1rem",
                   padding: "8px 16px",
@@ -782,7 +782,7 @@ export default function AudienceDisplay() {
             </div>
           );
         })}
-        
+       
         {/* CSS for shine animation */}
         <style>{`
           @keyframes shine {
@@ -796,23 +796,23 @@ export default function AudienceDisplay() {
 
   const renderLeaderboard = () => {
     return (
-      <div style={{ 
-        border: "3px solid #10B981", 
-        borderRadius: 20, 
-        padding: 24, 
-        background: "#F0FDF4" 
+      <div style={{
+        border: "3px solid #10B981",
+        borderRadius: 20,
+        padding: 24,
+        background: "#F0FDF4"
       }}>
-        <h3 style={{ 
-          marginTop: 0, 
-          color: "#10B981", 
-          fontSize: "1.6rem", 
+        <h3 style={{
+          marginTop: 0,
+          color: "#10B981",
+          fontSize: "1.6rem",
           fontWeight: "700",
           textAlign: "center",
           marginBottom: 20
         }}>
           🏆 LEADERBOARD
         </h3>
-        
+       
         {leaderboard.length === 0 ? (
           <div style={{ textAlign: "center", color: "#6B7280", fontSize: "1.1rem" }}>
             No participants yet
@@ -875,7 +875,7 @@ export default function AudienceDisplay() {
                     color: "#666",
                     fontSize: 12
                   }}>
-                    Avg response: {participant.total_response_time > 0 ? 
+                    Avg response: {participant.total_response_time > 0 ?
                       Math.round(participant.total_response_time / 1000) + 's' : 'N/A'}
                   </div>
                 </div>
@@ -903,9 +903,9 @@ export default function AudienceDisplay() {
         <div style={{ position: "absolute", left: 0, right: 0, bottom: height + 16, textAlign: "center" }}>
           {/* Avatar above the name */}
           {person && (
-            <div style={{ 
-              display: "flex", 
-              justifyContent: "center", 
+            <div style={{
+              display: "flex",
+              justifyContent: "center",
               marginBottom: 8,
               width: 60,
               height: 60,
@@ -942,20 +942,20 @@ export default function AudienceDisplay() {
         position: "relative",
         overflow: "hidden"
       }}>
-        
+       
         {/* centered content container */}
-        <div style={{ 
-          position: "absolute", 
-          top: "70%", 
-          left: "50%", 
-          transform: "translate(-50%, -50%)", 
+        <div style={{
+          position: "absolute",
+          top: "70%",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
           display: "flex",
           zIndex: 5
-        }}><div style={{ 
-          position: "absolute", 
-          top: "-70%", 
-          left: "50%", 
-          transform: "translate(-50%, -50%)", 
+        }}><div style={{
+          position: "absolute",
+          top: "-70%",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
           zIndex: 5  }}>
           {/* inverted light beams */}
           <div style={{ position: "absolute", top: -200, left: "15%", width: 0, height: 0,transform: "rotate(10deg)", borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
@@ -1100,19 +1100,19 @@ export default function AudienceDisplay() {
   }
 
   return (
-    <div style={{ 
-      minHeight:"95vh", 
-      background:"#8B5CF6", 
+    <div style={{
+      minHeight:"95vh",
+      background:"#8B5CF6",
       padding:20,
       fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
     }}>
-      <div style={{ 
-        maxWidth:1200, 
-        margin:"0 auto", 
-        background:"#fff", 
-        borderRadius:24, 
-        padding:32, 
-        boxShadow:"0 20px 40px rgba(0,0,0,0.15)" 
+      <div style={{
+        maxWidth:1200,
+        margin:"0 auto",
+        background:"#fff",
+        borderRadius:24,
+        padding:32,
+        boxShadow:"0 20px 40px rgba(0,0,0,0.15)"
       }}>
         {/* Header with Session ID and QR Code - Only show in lobby phase */}
         {phase === "lobby" && (
@@ -1130,7 +1130,7 @@ export default function AudienceDisplay() {
 
         <div style={{ display:"grid", gridTemplateColumns: phase === "lobby" ? "2fr 1fr" : "1fr", gap:32 }}>
           <div>
-            
+           
 
             {/* Question Phase - Show live voting */}
             {phase === "question" && currentQuestion && (
@@ -1139,11 +1139,11 @@ export default function AudienceDisplay() {
                   <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600" }}>
                     Live Voting
                   </h2>
-                  <div style={{ 
-                    background: timeLeft <= 1 ? "#EF4444" : "#10B981", 
-                    color:"#fff", 
-                    padding:"12px 20px", 
-                    borderRadius:12, 
+                  <div style={{
+                    background: timeLeft <= 1 ? "#EF4444" : "#10B981",
+                    color:"#fff",
+                    padding:"12px 20px",
+                    borderRadius:12,
                     fontWeight:700,
                     fontSize: "1.1rem"
                   }}>
@@ -1154,30 +1154,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
-                  
+                 
                   {/* Display question image if available */}
                   {currentQuestion.image && (
-                    <div style={{ 
-                      textAlign: "center", 
+                    <div style={{
+                      textAlign: "center",
                       marginBottom: 20,
                       padding: "16px",
                       background: "#fff",
                       borderRadius: "12px",
                       border: "1px solid #E5E7EB"
                     }}>
-                      <img 
-                        src={currentQuestion.image} 
-                        alt="Question" 
-                        style={{ 
-                          maxWidth: "100%", 
-                          maxHeight: "300px", 
+                      <img
+                        src={currentQuestion.image}
+                        alt="Question"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "300px",
                           borderRadius: "8px",
                           boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }} 
+                        }}
                       />
                     </div>
                   )}
-                  
+                 
                   {renderGraph()}
                 </div>
               </div>
@@ -1193,30 +1193,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
-                  
+                 
                   {/* Display question image if available */}
                   {currentQuestion.image && (
-                    <div style={{ 
-                      textAlign: "center", 
+                    <div style={{
+                      textAlign: "center",
                       marginBottom: 20,
                       padding: "16px",
                       background: "#fff",
                       borderRadius: "12px",
                       border: "1px solid #E5E7EB"
                     }}>
-                      <img 
-                        src={currentQuestion.image} 
-                        alt="Question" 
-                        style={{ 
-                          maxWidth: "100%", 
-                          maxHeight: "300px", 
+                      <img
+                        src={currentQuestion.image}
+                        alt="Question"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "300px",
                           borderRadius: "8px",
                           boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }} 
+                        }}
                       />
                     </div>
                   )}
-                  
+                 
                   {renderGraph()}
                 </div>
               </div>
@@ -1224,7 +1224,7 @@ export default function AudienceDisplay() {
 
             {/* Correct Phase - Show results with correct answer highlighted */}
             {phase === "correct" && currentQuestion && (
-              <div style={{ 
+              <div style={{
                 opacity: phase === "correct" ? 1 : 0,
                 transform: phase === "correct" ? "translateY(0)" : "translateY(20px)",
                 transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
@@ -1236,30 +1236,30 @@ export default function AudienceDisplay() {
                   <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
                     {currentQuestion.text}
                   </h3>
-                  
+                 
                   {/* Display question image if available */}
                   {currentQuestion.image && (
-                    <div style={{ 
-                      textAlign: "center", 
+                    <div style={{
+                      textAlign: "center",
                       marginBottom: 20,
                       padding: "16px",
                       background: "#fff",
                       borderRadius: "12px",
                       border: "1px solid #10B981"
                     }}>
-                      <img 
-                        src={currentQuestion.image} 
-                        alt="Question" 
-                        style={{ 
-                          maxWidth: "100%", 
-                          maxHeight: "300px", 
+                      <img
+                        src={currentQuestion.image}
+                        alt="Question"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "300px",
                           borderRadius: "8px",
                           boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }} 
+                        }}
                       />
                     </div>
                   )}
-                  
+                 
                   {renderGraph()}
                 </div>
               </div>
@@ -1267,7 +1267,7 @@ export default function AudienceDisplay() {
 
             {/* Leaderboard Phase - Show leaderboard */}
             {phase === "leaderboard" && (
-              <div style={{ 
+              <div style={{
                 opacity: phase === "leaderboard" ? 1 : 0,
                 transform: phase === "leaderboard" ? "translateY(0)" : "translateY(20px)",
                 transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
@@ -1294,7 +1294,7 @@ export default function AudienceDisplay() {
           {phase === "lobby" && (
             <div>
               <h3 style={{ color:"#374151", marginTop:0, fontSize: "1.4rem", fontWeight: "800", marginBottom: 20, textAlign: "center", position: "absolute", left: "50%", transform: "translateX(-50%)", top: 180, pointerEvents: "none" }}>Joined Players ({participants.length})</h3>
-              
+             
               {/* Players Circle */}
               <div style={{
                 border: "none",
@@ -1351,7 +1351,7 @@ export default function AudienceDisplay() {
                     }}></div>
                   </div>
                 </div>
-                
+               
                 (
                   <>
                     {/* Regular players */}
@@ -1394,9 +1394,9 @@ export default function AudienceDisplay() {
                               {avatarOptions[p.avatar_id || 0]?.svg}
                             </div>
                           </div>
-                          <div style={{ 
+                          <div style={{
                             textAlign: "center",
-                            fontWeight: "600", 
+                            fontWeight: "600",
                             color: "#374151",
                             fontSize: "0.8rem",
                             maxWidth: "70px",
@@ -1413,12 +1413,12 @@ export default function AudienceDisplay() {
                     {/* Animated new players */}
                     {newPlayers.map((player) => {
                       const position = calculatePosition(
-                        participants.length + newPlayers.indexOf(player), 
-                        participants.length + newPlayers.length, 
+                        participants.length + newPlayers.indexOf(player),
+                        participants.length + newPlayers.length,
                         150
                       );
-                      
-                      // 
+                     
+                      //
                     })}
                   </>
                 )
@@ -1452,4 +1452,3 @@ export default function AudienceDisplay() {
     </div>
   );
 }
-

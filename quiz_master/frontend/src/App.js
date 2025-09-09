@@ -13,6 +13,7 @@ import HostActiveQuiz from "./pages/HostActiveQuiz";
 import AudienceDisplay from "./pages/AudienceDisplay";
 import AdminSettings from "./pages/AdminSettings";
 import AdminReports from "./pages/AdminReports";
+import AudienceEnterCode from "./pages/AudienceEnterCode";
 
 function App() {
   return (
@@ -26,7 +27,8 @@ function App() {
         <Route path="/admin/active/:sessionCode" element={<HostActiveQuiz />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
         <Route path="/admin/reports" element={<AdminReports />} />
-        <Route path="/join" element={<AudienceJoin />} />
+        <Route path="/join" element={<AudienceEnterCode />} />
+        <Route path="/join/details" element={<AudienceJoin />} />
         <Route path="/lobby/:sessionCode" element={<Lobby />} />
         <Route path="/answer/:sessionCode" element={<AnswerPage />} />
         <Route path="/result/:sessionCode" element={<ResultPage />} />

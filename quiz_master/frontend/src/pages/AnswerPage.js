@@ -22,7 +22,7 @@ export default function AnswerPage() {
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
-  const playerName = localStorage.getItem("playerName");
+  const playerName = sessionStorage.getItem("playerName");
 
   // Function to shuffle choices and create mapping
   const shuffleChoices = (choices) => {
@@ -74,7 +74,7 @@ export default function AnswerPage() {
         console.log("WebSocket connected in AnswerPage");
         setWsConnected(true);
         // Join the session
-        const selectedAvatar = parseInt(localStorage.getItem(`selectedAvatar_${sessionCode}`) || localStorage.getItem("selectedAvatar") || "0");
+        const selectedAvatar = parseInt(sessionStorage.getItem(`selectedAvatar_${sessionCode}`) || sessionStorage.getItem("selectedAvatar") || "0");
         websocket.send(JSON.stringify({
           action: 'join',
           username: playerName,

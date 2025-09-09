@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import QuizSet, Question, Choice
+from .models import QuizSet, Question, Choice, User, Participant
 
 
 # Choice inline under Question
@@ -39,3 +39,17 @@ class QuizSetAdmin(admin.ModelAdmin):
 admin.site.register(QuizSet, QuizSetAdmin)
 admin.site.register(Question, QuestionAdmin)
 admin.site.register(Choice)
+
+
+@admin.register(User)
+class UserAdmin(admin.ModelAdmin):
+    list_display = ("email", "username", "is_active", "is_staff")
+    list_filter = ("is_active", "is_staff")
+    search_fields = ("email", "username")
+
+
+@admin.register(Participant)
+class ParticipantAdmin(admin.ModelAdmin):
+    list_display = ("username", "session", "score", "total_response_time", "joined_at")
+    list_filter = ("session",)
+    search_fields = ("username", "session__code")

@@ -13,6 +13,12 @@ class QuizSet(models.Model):
     created_by = models.ForeignKey('User', on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        permissions = [
+            ("manage_quizzes", "Can create/update/delete quizzes and questions"),
+            ("view_reports", "Can view quiz performance reports"),
+        ]
+
     def __str__(self):
         return self.title
 
@@ -69,6 +75,8 @@ class Participant(models.Model):
     score = models.IntegerField(default=0)
     total_response_time = models.IntegerField(default=0)  # ms for tie-break
     avatar_id = models.IntegerField(default=0)  # Store selected avatar ID
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
 
     def __str__(self):
         return f"{self.username} ({self.session.code})"

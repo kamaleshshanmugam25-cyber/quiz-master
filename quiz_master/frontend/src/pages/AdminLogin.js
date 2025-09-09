@@ -10,10 +10,8 @@ import {
   Paper, 
   CircularProgress,
   Alert,
-  Snackbar,
-  IconButton
+  Snackbar
 } from "@mui/material";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import logo from "../assets/logo.png";
 
 export default function AdminLogin() {
@@ -158,23 +156,7 @@ export default function AdminLogin() {
         position: "relative",
       }}
     >
-      {/* Back Button */}
-      <IconButton
-        onClick={() => navigate("/")}
-        sx={{
-          position: "absolute",
-          top: 20,
-          left: 20,
-          backgroundColor: "rgba(255, 255, 255, 0.9)",
-          color: "#6a11cb",
-          "&:hover": {
-            backgroundColor: "rgba(255, 255, 255, 1)",
-          },
-          zIndex: 1000,
-        }}
-      >
-        <ArrowBackIcon />
-      </IconButton>
+      {/* Top-left back arrow removed */}
 
       <Paper
         elevation={12}
@@ -270,6 +252,39 @@ export default function AdminLogin() {
                 Register
               </span>
             </Typography>
+
+            <button
+          onClick={() => navigate("/")}
+          style={{
+            width: "100%",
+            padding: "14px 24px",
+            marginTop: 16,
+            borderRadius: 16,
+            border: "2px solid #8b5cf6",
+            background: "#fff",
+            color: "#8b5cf6",
+            fontWeight: 600,
+            cursor: "pointer",
+            fontFamily: "'Inter', 'Poppins', sans-serif",
+            fontSize: 16,
+            transition: "all 0.3s ease",
+            transform: "scale(1)"
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "scale(1.02)";
+            e.currentTarget.style.background = "#8b5cf6";
+            e.currentTarget.style.color = "#fff";
+            e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "scale(1)";
+            e.currentTarget.style.background = "#fff";
+            e.currentTarget.style.color = "#8b5cf6";
+            e.currentTarget.style.boxShadow = "none";
+          }}
+        >
+          Back to Home
+        </button>
           </Box>
         ) : (
           // Register Form

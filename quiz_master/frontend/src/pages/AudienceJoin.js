@@ -24,6 +24,14 @@ export default function AudienceJoin() {
     }
   }, [searchParams]);
 
+  // If no code present, redirect to code entry page
+  useEffect(() => {
+    const codeFromUrl = searchParams.get('code');
+    if (!codeFromUrl) {
+      navigate('/join');
+    }
+  }, [searchParams, navigate]);
+
   // Check username availability
   const checkUsernameAvailability = async (username, sessionCode) => {
     if (!username.trim() || !sessionCode.trim()) {
@@ -93,11 +101,11 @@ export default function AudienceJoin() {
       });
       
       if (response.data) {
-        localStorage.setItem("playerName", username.trim());
-        localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
-        localStorage.setItem("sessionId", sessionId.trim());
-        localStorage.setItem("selectedAvatar", selectedAvatar.toString());
-        localStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+        sessionStorage.setItem("playerName", username.trim());
+        sessionStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
+        sessionStorage.setItem("sessionId", sessionId.trim());
+        sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
+        sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
         navigate(`/lobby/${encodeURIComponent(sessionId)}`);
       }
     } catch (error) {
@@ -672,7 +680,7 @@ export default function AudienceJoin() {
         <div style={{ marginBottom: 20 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
           <input
             type="text"
-            placeholder="Enter your username"
+            placeholder="Enter your nice name!"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             style={{
@@ -738,38 +746,7 @@ export default function AudienceJoin() {
             </div>
           )}
         </div>
-        
-        <div style={{ marginBottom: 28 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
-          <input
-            type="text"
-            placeholder="Enter session ID"
-            value={sessionId}
-            onChange={(e) => setSessionId(e.target.value.toUpperCase())}
-            style={{
-              width: "100%",
-              padding: "16px 20px",
-              borderRadius: 12,
-              border: "2px solid #e1e5e9",
-              fontSize: 16,
-              boxSizing: "border-box",
-              fontFamily: "'Inter', 'Poppins', sans-serif",
-              transition: "all 0.3s ease",
-              outline: "none",
-              backgroundColor: "#fafbfc"
-            }}
-            onKeyPress={(e) => e.key === 'Enter' && join()}
-            onFocus={(e) => {
-              e.target.style.borderColor = "#8b5cf6";
-              e.target.style.backgroundColor = "#fff";
-              e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
-            }}
-            onBlur={(e) => {
-              e.target.style.borderColor = "#e1e5e9";
-              e.target.style.backgroundColor = "#fafbfc";
-              e.target.style.boxShadow = "none";
-            }}
-          />
-        </div>
+
 
         {/* Avatar Selection Section */}
         <div style={{ marginBottom: 28 }}>
@@ -995,7 +972,7 @@ export default function AudienceJoin() {
       </div>
       
       {/* CSS Animation for gradient and spinner */}
-      <style jsx>{`
+      <style>{`
         @keyframes gradientShift {
           0% { background-position: 0% 50%; }
           50% { background-position: 100% 50%; }

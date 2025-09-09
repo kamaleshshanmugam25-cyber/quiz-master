@@ -267,7 +267,7 @@ export default function HostActiveQuiz() {
       
       // Notify participants via WebSocket
       if (ws) {
-        ws.send(JSON.stringify({ action: 'end_quiz' }));
+        ws.send(JSON.stringify({ action: 'end_session' }));
       }
       
       navigate("/admin/quiz-management");

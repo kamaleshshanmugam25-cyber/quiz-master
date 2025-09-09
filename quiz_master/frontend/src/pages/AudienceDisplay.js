@@ -7,7 +7,7 @@ import { QRCode } from "react-qrcode-logo";
 export default function AudienceDisplay() {
   const { sessionCode } = useParams();
   const [participants, setParticipants] = useState([]);
-  const [phase, setPhase] = useState("lobby"); // lobby, question, answers, correct, leaderboard, final
+  const [phase, setPhase] = useState("lobby"); // lobby, question, answers, correct, leaderboard, final, quiz_finished
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [counts, setCounts] = useState({});
   const [timeLeft, setTimeLeft] = useState(0);
@@ -15,13 +15,12 @@ export default function AudienceDisplay() {
   const [leaderboard, setLeaderboard] = useState([]);
   const [finalResults, setFinalResults] = useState([]);
   const [session, setSession] = useState(null);
+  const [quizEnded, setQuizEnded] = useState(false);
   const deadlineRef = useRef(null);
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
-  const finalLockedRef = useRef(false);
-  const answerTimeoutRef = useRef(null);
-  const leaderboardTimeoutRef = useRef(null);
+  const isFinalRef = useRef(false);
 
   const computeTimeLeft = () => {
     if (!deadlineRef.current) return 0;
@@ -494,6 +493,13 @@ export default function AudienceDisplay() {
   }, [participants]);
 
   useEffect(() => {
+    // Persist final results: once phase becomes "final", keep it and ignore further updates
+    if (phase === "final") {
+      isFinalRef.current = true;
+    }
+  }, [phase]);
+
+  useEffect(() => {
     const fetchParticipants = async () => {
       try {
         const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
@@ -532,8 +538,6 @@ export default function AudienceDisplay() {
         isConnectingRef.current = false;
       };
       ws.onmessage = (event) => {
-        // If final screen is locked, ignore all subsequent messages
-        if (finalLockedRef.current) return;
         let data = null;
         try {
           if (typeof event.data === "string" && event.data.trim() !== "") data = JSON.parse(event.data);
@@ -541,12 +545,17 @@ export default function AudienceDisplay() {
         } catch { return; }
         if (!data || typeof data !== "object") return;
 
+        // If final results are already displayed, do not process any further messages
+        if (isFinalRef.current) return;
+
         if (data.type === "lobby_update") {
           setParticipants((data.participants || []).map(u => ({ username: u, score: 0 })));
+          setQuizEnded(false); // Reset quiz ended state when returning to lobby
         } else if (data.type === "question") {
           setCurrentQuestion(data.question);
           setCounts({});
           setPhase("question");
+          setQuizEnded(false); // Reset quiz ended state for new question
           deadlineRef.current = Date.now() + (Number(data.expires_in) || 5) * 1000;
           setTimeLeft(computeTimeLeft());
         } else if (data.type === "graph_update") {
@@ -556,30 +565,15 @@ export default function AudienceDisplay() {
           setPhase("answers");
           
           // After 5 seconds, show correct answers
-          if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
-          answerTimeoutRef.current = setTimeout(() => {
-            if (!finalLockedRef.current) setPhase("correct");
+          setTimeout(() => {
+            setPhase("correct");
           }, 5000);
           
           // After 10 seconds, show leaderboard
-          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
-          leaderboardTimeoutRef.current = setTimeout(() => {
-            if (finalLockedRef.current) return;
+          setTimeout(() => {
             setPhase("leaderboard");
             fetchLeaderboard();
           }, 10000);
-        } else if (data.type === "question_ended") {
-          // Quiz ended - show correct answer, then leaderboard
-          setCounts(data.counts || {});
-          setPhase("correct");
-          
-          // After 5 seconds, show leaderboard
-          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
-          leaderboardTimeoutRef.current = setTimeout(() => {
-            if (finalLockedRef.current) return;
-            setPhase("leaderboard");
-            fetchLeaderboard();
-          }, 5000);
         } else if (data.type === "next_question") {
           // Don't change phase - stay on leaderboard until question is broadcasted
           // The next_question message just indicates the host moved to next question
@@ -589,22 +583,41 @@ export default function AudienceDisplay() {
           // The next_quiz_set message just indicates the host moved to next quiz set
           // but hasn't broadcasted a question yet
         } else if (data.type === "quiz_ended") {
-          // Lock UI on final screen and stop further WS activity
-          finalLockedRef.current = true;
-          // Cancel any pending timeouts that could change the phase later
-          if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
-          if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
-          answerTimeoutRef.current = null;
-          leaderboardTimeoutRef.current = null;
+          // Only show correct answer sequence once per quiz
+          if (!quizEnded) {
+            setQuizEnded(true);
+            // Show correct answer first, then leaderboard
+            if (data.question) {
+              setCurrentQuestion(data.question);
+            }
+            if (data.counts) {
+              setCounts(data.counts);
+            }
+            setPhase("correct");
+            
+            // After 5 seconds, show leaderboard
+            setTimeout(() => {
+              setPhase("leaderboard");
+              fetchLeaderboard();
+            }, 5000);
+          }
+        } else if (data.type === "session_ended") {
+          // Session is completely finished - show final results immediately
           setPhase("final");
+          setQuizEnded(false); // Reset quiz ended state
+          fetchFinalResults();
+          try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
+        } else if (data.type === "session_finished") {
+          // Session is completely finished - show final results
+          setPhase("final");
+          setQuizEnded(false); // Reset quiz ended state
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
         }
       };
       ws.onclose = () => {
         isConnectingRef.current = false;
-        // Do not reconnect once final screen is shown
-        if (!finalLockedRef.current) setTimeout(connect, 1000);
+        setTimeout(connect, 1000);
       };
       wsRef.current = ws;
     };
@@ -613,13 +626,7 @@ export default function AudienceDisplay() {
     fetchParticipants();
     const pInt = setInterval(fetchParticipants, 3000);
     const tInt = setInterval(() => setTimeLeft(computeTimeLeft()), 250);
-    return () => {
-      clearInterval(pInt);
-      clearInterval(tInt);
-      if (answerTimeoutRef.current) { try { clearTimeout(answerTimeoutRef.current); } catch {} }
-      if (leaderboardTimeoutRef.current) { try { clearTimeout(leaderboardTimeoutRef.current); } catch {} }
-      if (wsRef.current) wsRef.current.close(1000, "leaving");
-    };
+    return () => { clearInterval(pInt); clearInterval(tInt); if (wsRef.current) wsRef.current.close(1000, "leaving"); };
   }, [sessionCode]);
 
   const formatTime = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
@@ -1217,7 +1224,11 @@ export default function AudienceDisplay() {
 
             {/* Correct Phase - Show results with correct answer highlighted */}
             {phase === "correct" && currentQuestion && (
-              <div>
+              <div style={{ 
+                opacity: phase === "correct" ? 1 : 0,
+                transform: phase === "correct" ? "translateY(0)" : "translateY(20px)",
+                transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
+              }}>
                 <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
                   Correct Answer Revealed
                 </h2>
@@ -1256,7 +1267,11 @@ export default function AudienceDisplay() {
 
             {/* Leaderboard Phase - Show leaderboard */}
             {phase === "leaderboard" && (
-              <div>
+              <div style={{ 
+                opacity: phase === "leaderboard" ? 1 : 0,
+                transform: phase === "leaderboard" ? "translateY(0)" : "translateY(20px)",
+                transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
+              }}>
                 <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
                   Waiting for Next Question
                 </h2>
@@ -1265,7 +1280,7 @@ export default function AudienceDisplay() {
             )}
 
             {/* Fallback - If phase is not recognized, show leaderboard */}
-            {phase !== "lobby" && phase !== "question" && phase !== "answers" && phase !== "correct" && phase !== "leaderboard" && (
+            {phase !== "lobby" && phase !== "question" && phase !== "answers" && phase !== "correct" && phase !== "leaderboard" && phase !== "final" && (
               <div>
                 <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
                   Waiting for Next Question

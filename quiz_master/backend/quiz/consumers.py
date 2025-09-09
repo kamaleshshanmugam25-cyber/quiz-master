@@ -95,6 +95,10 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == 'end_quiz':
             await self._end_quiz()
 
+        # Admin ends session: {action:'end_session'}
+        elif action == 'end_session':
+            await self._end_session()
+
         # Admin moves to next quiz set: {action:'next_quiz_set'}
         elif action == 'next_quiz_set':
             await self._next_quiz_set()
@@ -137,12 +141,23 @@ class QuizConsumer(AsyncWebsocketConsumer):
             current_q = rs['current_q']
             # Broadcast question ended with current counts
             await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "question_ended", "counts": counts}})
+            # Notify all clients that the quiz has ended with current question and counts for correct answer display
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_ended", "question": current_q, "counts": counts}})
             # Clear after broadcasting
             rs['current_q'] = None
             rs['counts'] = {}
             rs['question_start'] = None
-            # Notify all clients that the quiz has ended so UIs can navigate to results
-            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "quiz_ended"}})
+
+    async def _end_session(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs['active'] = False
+            # Clear all runtime data
+            rs['current_q'] = None
+            rs['counts'] = {}
+            rs['question_start'] = None
+            # Broadcast session ended to show final results
+            await self.channel_layer.group_send(self.group_name, {"type": "send_json", "payload": {"type": "session_ended"}})
 
     async def _next_quiz_set(self):
         rs = runtime_sessions.get(self.session_code)

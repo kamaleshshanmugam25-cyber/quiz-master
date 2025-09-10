@@ -156,6 +156,16 @@ export default function Lobby() {
     };
   }, [normalizedSessionCode, playerName, navigate]);
 
+  // Persist current participants to sessionStorage for this session and a generic key
+  useEffect(() => {
+    try {
+      const usernames = (participants || []).map(p => String(p.username));
+      const perSessionKey = `participants_${String(normalizedSessionCode || "")}`;
+      try { window.sessionStorage.setItem(perSessionKey, JSON.stringify(usernames)); } catch {}
+      try { window.sessionStorage.setItem('participants', JSON.stringify(usernames)); } catch {}
+    } catch {}
+  }, [participants, normalizedSessionCode]);
+
   // Intercept browser back and show custom confirmation modal
   useEffect(() => {
     const handlePopState = () => {

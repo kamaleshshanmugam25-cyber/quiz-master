@@ -165,7 +165,7 @@ export default function QuizManagement() {
   return (
     <div style={{
       minHeight: "100vh",
-      background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+      background: "var(--admin-bg)",
       padding: 20,
       position: "relative",
       overflow: "hidden"

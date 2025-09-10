@@ -10,21 +10,25 @@ import {
   IconButton,
   Typography
 } from "@mui/material";
+import Tooltip from "@mui/material/Tooltip";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import SettingsIcon from "@mui/icons-material/Settings";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { useAdminUI } from "../context/AdminUIContext";
+
 
 export default function AdminSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   // Consume global UI context for persistence
-  const { isSidebarOpen, setIsSidebarOpen } = require("../context/AdminUIContext");
-  const { useAdminUI } = require("../context/AdminUIContext");
+  // const { isSidebarOpen, setIsSidebarOpen } = require("../context/AdminUIContext");
+  // const { useAdminUI } = require("../context/AdminUIContext");
   const ui = useAdminUI();
   const collapsed = !ui.isSidebarOpen;
+  const isDark = ui.theme === "dark";
 
   const sidebarWidth = collapsed ? 72 : 240;
 
@@ -43,7 +47,7 @@ export default function AdminSidebar() {
         left: 0,
         height: "100vh",
         width: sidebarWidth,
-        background: "rgba(30, 30, 30, 0.95)",
+        background: isDark ? "rgba(17,24,39,0.95)" : "rgba(30, 30, 30, 0.95)",
         backdropFilter: "blur(10px)",
         borderRight: "1px solid rgba(255, 255, 255, 0.1)",
         boxShadow: "2px 0 10px rgba(0, 0, 0, 0.3)",
@@ -59,7 +63,7 @@ export default function AdminSidebar() {
           justifyContent: "space-between",
           padding: "20px 12px",
           borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
-          background: "rgba(255, 255, 255, 0.05)"
+          color: isDark ? "#e5e7eb" : "#ffffff",
         }}
       >
         <Typography
@@ -79,7 +83,7 @@ export default function AdminSidebar() {
         <IconButton
           size="small"
           onClick={() => ui.setIsSidebarOpen((v) => !v)}
-          sx={{ color: "#ffffff" }}
+          sx={{ color: isDark ? "#e5e7eb" : "#ffffff" }}
         >
           {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
         </IconButton>
@@ -110,14 +114,16 @@ export default function AdminSidebar() {
               >
                 <ListItemIcon
                   sx={{
-                    color: "#ffffff",
+                    color: isDark ? "#e5e7eb" : "#ffffff",
                     minWidth: collapsed ? 0 : 40,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center"
                   }}
                 >
-                  {item.icon}
+                  <Tooltip title={item.name} placement="right">
+                    <Box component="span">{item.icon}</Box>
+                  </Tooltip>
                 </ListItemIcon>
                 {!collapsed && (
                   <ListItemText
@@ -126,7 +132,7 @@ export default function AdminSidebar() {
                       "& .MuiListItemText-primary": {
                         fontWeight: 500,
                         fontSize: "0.95rem",
-                        color: "#ffffff"
+                        color: isDark ? "#e5e7eb" : "#ffffff"
                       }
                     }}
                   />

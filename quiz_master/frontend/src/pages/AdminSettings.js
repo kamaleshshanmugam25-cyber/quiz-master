@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import AdminSidebar from "../components/AdminSidebar";
+import { useAdminUI } from "../context/AdminUIContext";
 
 export default function AdminSettings() {
+  const ui = useAdminUI();
   const stored = useMemo(() => {
     try { return JSON.parse(localStorage.getItem("adminSettings") || "{}"); } catch { return {}; }
   }, []);
 
-  const [theme, setTheme] = useState(stored.theme || "light");
+  const [theme, setTheme] = useState(stored.theme || ui.theme || "light");
   const [shuffle, setShuffle] = useState(Boolean(stored.shuffle));
   const [timeLimit, setTimeLimit] = useState(Number.isFinite(stored.timeLimit) ? stored.timeLimit : 20);
   const [negative, setNegative] = useState(Boolean(stored.negative));
@@ -14,16 +16,22 @@ export default function AdminSettings() {
   const save = () => {
     const payload = { theme, shuffle, timeLimit: Number(timeLimit) || 0, negative };
     localStorage.setItem("adminSettings", JSON.stringify(payload));
+    ui.setTheme(theme);
     // Placeholder for backend integration
     // eslint-disable-next-line no-console
     console.log("Saved Admin Settings:", payload);
     alert("Settings saved (check console)");
   };
 
+   // keep background synced while editing
+  useEffect(() => {
+    ui.setTheme(theme);
+  }, [theme]);
+
   return (
     <div style={{
       minHeight: "100vh",
-      background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+      background: "var(--admin-bg)",
       padding: 20,
       position: "relative",
       overflow: "hidden"
@@ -59,13 +67,13 @@ export default function AdminSettings() {
               </select>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
+            {/* <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
               <div>
                 <div style={{ fontWeight: 600, color: "#374151" }}>Shuffle Questions</div>
                 <div style={{ color: "#6b7280", fontSize: 14 }}>Randomize the order of questions for participants.</div>
               </div>
               <input type="checkbox" checked={shuffle} onChange={(e) => setShuffle(e.target.checked)} />
-            </div>
+            </div> */}
 
             <div style={{ display: "grid", gap: 8 }}>
               <label style={{ fontWeight: 600, color: "#374151" }}>Default Time Limit (seconds)</label>
@@ -85,13 +93,13 @@ export default function AdminSettings() {
               />
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
+            {/* <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
               <div>
                 <div style={{ fontWeight: 600, color: "#374151" }}>Negative Marking</div>
                 <div style={{ color: "#6b7280", fontSize: 14 }}>Deduct points for incorrect answers.</div>
               </div>
               <input type="checkbox" checked={negative} onChange={(e) => setNegative(e.target.checked)} />
-            </div>
+            </div> */}
           </div>
 
           <div style={{ display: "flex", justifyContent: "center", marginTop: 24 }}>

@@ -193,6 +193,16 @@ export default function AnswerPage() {
     };
   }, [sessionCode, playerName, navigate]);
 
+  // Persist participants to sessionStorage for this session and a generic key
+  useEffect(() => {
+    try {
+      const usernames = (participants || []).map(p => String(p.username));
+      const perSessionKey = `participants_${String(sessionCode || "")}`;
+      try { window.sessionStorage.setItem(perSessionKey, JSON.stringify(usernames)); } catch {}
+      try { window.sessionStorage.setItem('participants', JSON.stringify(usernames)); } catch {}
+    } catch {}
+  }, [participants, sessionCode]);
+
   useEffect(() => {
     if (phase === "question" && timeLeft > 0) {
       timerRef.current = setInterval(() => {

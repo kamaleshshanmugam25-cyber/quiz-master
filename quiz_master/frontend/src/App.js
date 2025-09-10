@@ -14,9 +14,11 @@ import AudienceDisplay from "./pages/AudienceDisplay";
 import AdminSettings from "./pages/AdminSettings";
 import AdminReports from "./pages/AdminReports";
 import AudienceEnterCode from "./pages/AudienceEnterCode";
+import { AdminUIProvider } from "./context/AdminUIContext";
 
 function App() {
   return (
+    <AdminUIProvider>
     <Router>
       <Routes>
         <Route path="/" element={<Landing />} />
@@ -35,6 +37,7 @@ function App() {
         <Route path="/audience/:sessionCode" element={<AudienceDisplay />} />
       </Routes>
     </Router>
+    </AdminUIProvider>
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect} from "react";
+import React, { useState, useEffect, useMemo} from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
@@ -31,18 +31,72 @@ import LogoutIcon from "@mui/icons-material/Logout";
 import logo from "../assets/logo.png";
 import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
 import AdminSidebar from "../components/AdminSidebar";
+import { useAdminUI } from "../context/AdminUIContext";
 
 function emptyChoice() {
   return { text: "", is_correct: false, image: null };
 }
 
 export default function AdminPanel() {
+  const ui = useAdminUI();
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState([]);
   const [sessionCode, setSessionCode] = useState(null);
   const [decorativeElements, setDecorativeElements] = useState([]);
   const [isQuizSectionCollapsed, setIsQuizSectionCollapsed] = useState(true);
   const navigate = useNavigate();
+
+  // Read default time limit from admin settings stored globally in localStorage
+  const defaultTimeLimit = useMemo(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("adminSettings") || "{}");
+      const value = Number(stored?.timeLimit);
+      return Number.isFinite(value) ? value : 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
+  // PDF upload & preview state
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [parsedPreview, setParsedPreview] = useState([]);
+
+  const handlePdfSelected = async (file) => {
+    if (!file) return;
+    setPdfError("");
+    setUploadingPdf(true);
+    try {
+      const token = localStorage.getItem("authToken");
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(apiUrl("api/quiz/upload-pdf/"), {
+        method: "POST",
+        headers: {
+          Authorization: `Token ${token}`
+        },
+        body: form
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Upload failed (${res.status})`);
+      }
+      const data = await res.json();
+      const imported = Array.isArray(data.questions) ? data.questions : [];
+      // Enforce default time if present
+      const normalized = defaultTimeLimit > 0
+        ? imported.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
+        : imported.map(q => ({ ...q, timer_seconds: q.timer_seconds || 20 }));
+      setParsedPreview(normalized);
+      // Also load into editable questions grid so admin can refine directly
+      setQuestions(normalized);
+      if (isQuizSectionCollapsed) setIsQuizSectionCollapsed(false);
+    } catch (e) {
+      setPdfError(e.message || "Failed to upload PDF");
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
 
 
   const removeQuestion = (questionIndex) => {
@@ -61,7 +115,7 @@ export default function AdminPanel() {
   const addQuestion = () =>
     setQuestions([
       ...questions,
-      { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
+      { text: "", timer_seconds: defaultTimeLimit > 0 ? defaultTimeLimit : 20, image: null, choices: [emptyChoice(), emptyChoice()] },
     ]);
 
   const updateQuestion = (i, newQ) => {
@@ -73,7 +127,11 @@ export default function AdminPanel() {
 const saveQuiz = async () => {
   try {
     const token = localStorage.getItem("authToken");
-    const payload = { title, questions };
+    // Enforce default time limit if set for all questions
+    const preparedQuestions = defaultTimeLimit > 0
+      ? questions.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
+      : questions;
+    const payload = { title, questions: preparedQuestions };
 
     await axios.post(apiUrl("api/quizsets/"), payload, {
       headers: { Authorization: `Token ${token}` },
@@ -198,7 +256,7 @@ const createSession = async () => {
   return (
          <Box sx={{ 
        minHeight: "100vh",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        background: "var(--admin-bg)",
        position: "relative",
        overflow: "hidden"
      }}>
@@ -338,14 +396,14 @@ const createSession = async () => {
                 fontSize: "2rem", 
                 fontWeight: "700", 
                 fontFamily: "'Montserrat', sans-serif", 
-                color: "#1d1d1f" 
+                color: "var(--admin-hero)" 
               }}>
                 Quiz Master
               </h1>
               <p style={{ 
                 margin: 0, 
                 fontSize: "1rem", 
-                color: "#090947ff" 
+                color: "var(--admin-muted)" 
               }}>
                 Office Event
               </p>
@@ -405,6 +463,26 @@ const createSession = async () => {
                 />
                 
                 <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
+                  {/* PDF Upload */}
+                  <Button
+                    component="label"
+                    variant="outlined"
+                    disabled={uploadingPdf}
+                    sx={{
+                      borderRadius: "25px",
+                      px: 3,
+                      py: 1.5,
+                      fontWeight: 600
+                    }}
+                  >
+                    {uploadingPdf ? "Uploading..." : "Upload PDF"}
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      hidden
+                      onChange={(e) => handlePdfSelected(e.target.files && e.target.files[0])}
+                    />
+                  </Button>
                   <Button 
                     variant="contained" 
                     startIcon={<AddIcon />} 
@@ -448,6 +526,91 @@ const createSession = async () => {
                     Save Quiz
                   </Button>
                 </Stack>
+                {pdfError && (
+                  <Typography variant="body2" sx={{ color: "#b91c1c", mt: 1, textAlign: "center" }}>
+                    {pdfError}
+                  </Typography>
+                )}
+                {/* Parsed Preview Table (editable) */}
+                {parsedPreview.length > 0 && (
+                  <Box sx={{ mt: 3 }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, color: "#111827" }}>
+                      Parsed Questions Preview (Editable)
+                    </Typography>
+                    <Box sx={{
+                      border: "1px solid #e5e7eb",
+                      borderRadius: 2,
+                      overflowX: "auto"
+                    }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                        <thead>
+                          <tr style={{ background: "#f9fafb" }}>
+                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Question</th>
+                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Choices</th>
+                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Timer (s)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {questions.map((q, qi) => (
+                            <tr key={qi}>
+                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6", minWidth: 260 }}>
+                                <TextField
+                                  fullWidth
+                                  value={q.text}
+                                  onChange={(e) => updateQuestion(qi, { ...q, text: e.target.value })}
+                                  size="small"
+                                />
+                              </td>
+                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>
+                                <Stack spacing={1}>
+                                  {q.choices.map((c, ci) => (
+                                    <Stack key={ci} direction="row" spacing={1} alignItems="center">
+                                      <Checkbox
+                                        checked={c.is_correct}
+                                        onChange={(e) => {
+                                          const nc = q.choices.map((x, idx) => idx === ci ? { ...x, is_correct: e.target.checked } : x);
+                                          updateQuestion(qi, { ...q, choices: nc });
+                                        }}
+                                        sx={{ p: 0.5 }}
+                                      />
+                                      <TextField
+                                        value={c.text}
+                                        onChange={(e) => {
+                                          const nc = q.choices.map((x, idx) => idx === ci ? { ...x, text: e.target.value } : x);
+                                          updateQuestion(qi, { ...q, choices: nc });
+                                        }}
+                                        size="small"
+                                        sx={{ flexGrow: 1 }}
+                                      />
+                                    </Stack>
+                                  ))}
+                                </Stack>
+                              </td>
+                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6", minWidth: 140 }}>
+                                {defaultTimeLimit > 0 ? (
+                                  <TextField
+                                    value={defaultTimeLimit}
+                                    size="small"
+                                    InputProps={{ readOnly: true }}
+                                    disabled
+                                  />
+                                ) : (
+                                  <TextField
+                                    type="number"
+                                    value={q.timer_seconds}
+                                    size="small"
+                                    onChange={(e) => updateQuestion(qi, { ...q, timer_seconds: Number(e.target.value) })}
+                                    sx={{ width: 120 }}
+                                  />
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </Box>
+                  </Box>
+                )}
               </CardContent>
             </Card>
           ) : (
@@ -599,22 +762,34 @@ const createSession = async () => {
                     )}
                   </Box>
                   
-                  <TextField
-                    type="number"
-                    label="Timer (seconds)"
-                    value={q.timer_seconds}
-                    inputProps={{ min: 5, max: 300 }}
-                    onChange={(e) =>
-                      updateQuestion(i, { ...q, timer_seconds: Number(e.target.value) })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        saveQuiz();
+                  {defaultTimeLimit > 0 ? (
+                    <TextField
+                      type="number"
+                      label="Timer (seconds)"
+                      value={defaultTimeLimit}
+                      InputProps={{ readOnly: true }}
+                      disabled
+                      sx={{ mb: 2, width: "150px" }}
+                      helperText="Using admin default time limit"
+                    />
+                  ) : (
+                    <TextField
+                      type="number"
+                      label="Timer (seconds)"
+                      value={q.timer_seconds}
+                      inputProps={{ min: 5, max: 300 }}
+                      onChange={(e) =>
+                        updateQuestion(i, { ...q, timer_seconds: Number(e.target.value) })
                       }
-                    }}
-                    sx={{ mb: 2, width: "150px" }}
-                  />
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          saveQuiz();
+                        }
+                      }}
+                      sx={{ mb: 2, width: "150px" }}
+                    />
+                  )}
                   
                   <Typography variant="subtitle1" sx={{ 
                     mb: 2, 

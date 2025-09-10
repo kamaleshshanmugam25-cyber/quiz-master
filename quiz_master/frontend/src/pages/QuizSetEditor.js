@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { apiUrl } from "../config";
 import axios from "axios";
@@ -38,6 +38,17 @@ export default function QuizSetEditor() {
   const [saving, setSaving] = useState(false);
   const token = localStorage.getItem("authToken");
 
+  // Global default time limit from Admin Settings
+  const defaultTimeLimit = useMemo(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("adminSettings") || "{}");
+      const value = Number(stored?.timeLimit);
+      return Number.isFinite(value) ? value : 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
   useEffect(() => {
     const loadQuizSet = async () => {
       try {
@@ -46,7 +57,12 @@ export default function QuizSetEditor() {
         });
         
         setTitle(response.data.title);
-        setQuestions(response.data.questions || []);
+        const loadedQs = response.data.questions || [];
+        // If default is set, enforce it on load for display/editing
+        const normalized = defaultTimeLimit > 0
+          ? loadedQs.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
+          : loadedQs;
+        setQuestions(normalized);
       } catch (error) {
         console.error("Failed to load quiz set:", error);
         alert("Failed to load quiz set");
@@ -64,7 +80,7 @@ export default function QuizSetEditor() {
   const addQuestion = () => {
     setQuestions([
       ...questions,
-      { text: "", timer_seconds: 20, image: null, choices: [emptyChoice(), emptyChoice()] },
+      { text: "", timer_seconds: defaultTimeLimit > 0 ? defaultTimeLimit : 20, image: null, choices: [emptyChoice(), emptyChoice()] },
     ]);
   };
 
@@ -126,7 +142,11 @@ export default function QuizSetEditor() {
 
     setSaving(true);
     try {
-      const payload = { title, questions };
+      // Enforce default time limit across all questions if set
+      const preparedQuestions = defaultTimeLimit > 0
+        ? questions.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
+        : questions;
+      const payload = { title, questions: preparedQuestions };
       await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), payload, {
         headers: { Authorization: `Token ${token}` }
       });
@@ -300,14 +320,27 @@ export default function QuizSetEditor() {
                     )}
                   </div>
 
-                  <TextField
-                    type="number"
-                    value={question.timer_seconds}
-                    onChange={(e) => updateQuestion(questionIndex, { ...question, timer_seconds: parseInt(e.target.value) || 20 })}
-                    label="Timer (seconds)"
-                    variant="outlined"
-                    sx={{ mb: 2, width: 200 }}
-                  />
+                  {defaultTimeLimit > 0 ? (
+                    <TextField
+                      type="number"
+                      value={defaultTimeLimit}
+                      label="Timer (seconds)"
+                      variant="outlined"
+                      InputProps={{ readOnly: true }}
+                      disabled
+                      helperText="Using admin default time limit"
+                      sx={{ mb: 2, width: 200 }}
+                    />
+                  ) : (
+                    <TextField
+                      type="number"
+                      value={question.timer_seconds}
+                      onChange={(e) => updateQuestion(questionIndex, { ...question, timer_seconds: parseInt(e.target.value) || 20 })}
+                      label="Timer (seconds)"
+                      variant="outlined"
+                      sx={{ mb: 2, width: 200 }}
+                    />
+                  )}
 
                   <Typography variant="subtitle1" sx={{ mb: 1 }}>
                     Choices ({question.choices.length})

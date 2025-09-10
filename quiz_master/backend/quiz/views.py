@@ -1,11 +1,55 @@
 from rest_framework import viewsets, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, parser_classes
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from .consumers import runtime_sessions
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice
 from .serializers import QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer, ParticipantSerializer, QuestionSerializer
 import random, string
 from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.parsers import MultiPartParser, FormParser
+import re
+
+# ----------------- Utility: Parse extracted PDF text into questions -----------------
+def _parse_text_to_questions(raw_text: str):
+    lines = [l.strip() for l in raw_text.splitlines()]
+    # Simple heuristic: questions start with digits and a dot: "1.", options with letters A-D and a dot
+    question_pattern = re.compile(r"^\s*(\d{1,3})[\).]\s+(.*)")
+    option_pattern = re.compile(r"^\s*([A-Da-d])[\).]\s+(.*)")
+
+    questions = []
+    current = None
+    for line in lines:
+        if not line:
+            continue
+        qmatch = question_pattern.match(line)
+        if qmatch:
+            # start new question
+            if current is not None:
+                # finalize current if has text and at least 2 options
+                if current.get("text") and len(current.get("choices", [])) >= 2:
+                    questions.append(current)
+            current = {"text": qmatch.group(2).strip(), "timer_seconds": 0, "image": None, "choices": []}
+            continue
+        omatch = option_pattern.match(line)
+        if omatch and current is not None:
+            opt_text = omatch.group(2).strip()
+            current["choices"].append({"text": opt_text, "is_correct": False})
+            continue
+        # If it's a continuation of the question text
+        if current is not None and not option_pattern.match(line):
+            if current.get("text"):
+                current["text"] += " " + line
+            else:
+                current["text"] = line
+
+    if current is not None and current.get("text") and len(current.get("choices", [])) >= 2:
+        questions.append(current)
+
+    return questions
+
 
 class QuizSetViewSet(viewsets.ModelViewSet):
     queryset = QuizSet.objects.all()
@@ -139,6 +183,12 @@ def create_session(request):
 @permission_classes([AllowAny])
 def session_quiz(request, code):
     session = get_object_or_404(QuizSession, code=code)
+    # Persist active game pin inside Django session for consistency
+    try:
+        request.session['active_game_pin'] = code
+        request.session.modified = True
+    except Exception:
+        pass
     serializer = QuizSessionSerializer(session)
     return Response(serializer.data)
 
@@ -148,6 +198,12 @@ def validate_pin(request, code):
     exists = QuizSession.objects.filter(code=code, finished=False).exists()
     if exists:
         return Response({"valid": True})
+    # Persist attempted/validated pin for client consistency
+    try:
+        request.session['active_game_pin'] = code
+        request.session.modified = True
+    except Exception:
+        pass
     return Response({"valid": False}, status=status.HTTP_404_NOT_FOUND)
 
 @api_view(['POST'])
@@ -186,6 +242,34 @@ def join_session(request, code):
             avatar_id=avatar_id
         )
         print(f"Created new participant: {participant}")
+        # Store session code in Django session for client alignment
+        try:
+            request.session['active_game_pin'] = session.code
+            request.session['player_username'] = username
+            request.session.modified = True
+        except Exception:
+            pass
+
+        # Also update in-memory runtime session and broadcast lobby update to audience
+        try:
+            if session.code not in runtime_sessions:
+                runtime_sessions[session.code] = {
+                    "current_q": None,
+                    "counts": {},
+                    "question_start": None,
+                    "clients": set(),
+                    "usernames": set(),
+                    "active": True,
+                    "current_quiz_set_id": None,
+                    "quiz_sets": []
+                }
+            runtime_sessions[session.code]["usernames"].add(username)
+            channel_layer = get_channel_layer()
+            payload = {"type": "lobby_update", "participants": sorted(list(runtime_sessions[session.code]["usernames"]))}
+            async_to_sync(channel_layer.group_send)(f"quiz_{session.code}", {"type": "send_json", "payload": payload})
+        except Exception:
+            # Non-fatal: WS broadcast best-effort
+            pass
         serializer = ParticipantSerializer(participant)
         return Response(serializer.data)
         
@@ -239,6 +323,15 @@ def leave_session(request, code):
         participant = Participant.objects.filter(session=session, username=username).first()
         if participant:
             participant.delete()
+            # Update runtime usernames and broadcast
+            try:
+                if code in runtime_sessions:
+                    runtime_sessions[code]["usernames"].discard(username)
+                    channel_layer = get_channel_layer()
+                    payload = {"type": "lobby_update", "participants": sorted(list(runtime_sessions[code]["usernames"]))}
+                    async_to_sync(channel_layer.group_send)(f"quiz_{code}", {"type": "send_json", "payload": payload})
+            except Exception:
+                pass
             return Response({"message": "Successfully left session"})
         else:
             return Response({"error": "Participant not found"}, status=status.HTTP_404_NOT_FOUND)
@@ -256,6 +349,13 @@ def start_quiz(request, code):
         session = QuizSession.objects.get(code=code, host=request.user, finished=False)
         if not session.quiz_sets.exists():
             return Response({"error": "No quiz sets added to session"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if all quiz sets are completed - if so, reset them
+        all_completed = session.quiz_sets.filter(completed=False).count() == 0
+        if all_completed:
+            # Reset all quiz sets to not completed
+            session.quiz_sets.update(completed=False)
+            session.finished = False  # Reset session finished status
         
         # Set the first quiz set as current
         first_quiz_set = session.quiz_sets.first()
@@ -479,3 +579,43 @@ def reports_quiz(request, quiz_id: int):
         "participants": all_participants,
     }
     return Response(data)
+
+# ----------------- Upload PDF to extract questions -----------------
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@parser_classes([MultiPartParser, FormParser])
+def upload_pdf(request):
+    uploaded = request.FILES.get('file') or request.FILES.get('pdf')
+    if not uploaded:
+        return Response({"error": "No PDF file uploaded. Use field name 'file'"}, status=status.HTTP_400_BAD_REQUEST)
+
+    content_type = getattr(uploaded, 'content_type', '') or ''
+    if 'pdf' not in content_type and not uploaded.name.lower().endswith('.pdf'):
+        return Response({"error": "Uploaded file is not a PDF"}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Try to extract text using PyPDF2
+    extracted_text = ""
+    try:
+        try:
+            from PyPDF2 import PdfReader  # type: ignore
+            reader = PdfReader(uploaded)
+            parts = []
+            for page in reader.pages:
+                try:
+                    parts.append(page.extract_text() or "")
+                except Exception:
+                    continue
+            extracted_text = "\n".join(parts)
+        except Exception as e:
+            return Response({"error": f"Failed to parse PDF: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not extracted_text.strip():
+            return Response({"error": "No extractable text found in PDF"}, status=status.HTTP_400_BAD_REQUEST)
+
+        questions = _parse_text_to_questions(extracted_text)
+        return Response({
+            "questions": questions,
+            "count": len(questions)
+        })
+    except Exception as e:
+        return Response({"error": f"Server error processing PDF: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

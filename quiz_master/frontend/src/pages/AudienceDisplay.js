@@ -629,6 +629,16 @@ export default function AudienceDisplay() {
     return () => { clearInterval(pInt); clearInterval(tInt); if (wsRef.current) wsRef.current.close(1000, "leaving"); };
   }, [sessionCode]);
 
+  // Persist the current joined players into sessionStorage for this session and a generic key
+  useEffect(() => {
+    try {
+      const usernames = (participants || []).map(p => String(p.username));
+      const perSessionKey = `participants_${String(sessionCode || "")}`;
+      try { window.sessionStorage.setItem(perSessionKey, JSON.stringify(usernames)); } catch {}
+      try { window.sessionStorage.setItem('participants', JSON.stringify(usernames)); } catch {}
+    } catch {}
+  }, [participants, sessionCode]);
+
   const formatTime = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 
   const renderGraph = () => {

@@ -102,13 +102,28 @@ export default function AdminReports() {
         const res = await axios.get(apiUrl("api/quizsets/"), { headers: { Authorization: `Token ${token}` } });
         const list = Array.isArray(res.data) ? res.data : [];
         setQuizzes(list);
-        if (list.length > 0) setSelectedQuizId(list[0].id);
+        if (list.length > 0) {
+          setSelectedQuizId(list[0].id);
+        } else {
+          setSelectedQuizId(null);
+        }
       } catch (e) {
+        console.error("Error loading quiz sets:", e);
+        if (e.response?.status === 401 || e.response?.status === 403) {
+          console.error("Authentication error - user may need to login again");
+        }
         // fallback to empty
         setQuizzes([]);
+        setSelectedQuizId(null);
       }
     };
-    loadQuizzes();
+    if (token) {
+      loadQuizzes();
+    } else {
+      console.error("No authentication token found");
+      setQuizzes([]);
+      setSelectedQuizId(null);
+    }
   }, [token]);
 
   // Fetch report data on selection
@@ -128,6 +143,7 @@ export default function AdminReports() {
         setAbsentCount(Number(data.absent_count || 0));
         setParticipants(Array.isArray(data.participants) ? data.participants : []);
       } catch (e) {
+        console.error("Error fetching report data:", e);
         const status = e.response?.status;
         const detail = e.response?.data?.detail || e.response?.data?.error || e.message || "Unknown error";
         const msg = status ? `API error: ${status} - ${detail}` : `API error: ${detail}`;
@@ -152,7 +168,7 @@ export default function AdminReports() {
   return (
     <div style={{
       minHeight: "100vh",
-      background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+      background: "var(--admin-bg)",
       padding: 20,
       position: "relative",
       overflow: "hidden"
@@ -162,7 +178,7 @@ export default function AdminReports() {
       <div style={{ maxWidth: 1200, margin: "0 auto", marginTop: 12 }}>
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h2 style={{ margin: 0, color: "#fff" }}>Reports</h2>
+          <h2 style={{ margin: 0, color: "var(--admin-on-bg)" }}>Reports</h2>
           {/* <button
             onClick={download}
             style={{
@@ -183,21 +199,43 @@ export default function AdminReports() {
         {/* Card container */}
         <div style={{ background: "#fff", borderRadius: 12, padding: 24, boxShadow: "0 10px 30px rgba(0,0,0,0.15)" }}>
           {/* Quiz selector */}
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-            <span style={{ fontWeight: 600, color: "#374151" }}>Select Quiz:</span>
-            <select
-              value={selectedQuizId || ""}
-              onChange={(e) => setSelectedQuizId(Number(e.target.value))}
-              style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e7eb" }}
-            >
-              {quizzes.map((q) => (
-                <option key={q.id} value={q.id}>{q.title}</option>
-              ))}
-            </select>
-          </div>
+          {quizzes.length > 0 ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
+              <span style={{ fontWeight: 600, color: "#374151" }}>Select Quiz:</span>
+              <select
+                value={selectedQuizId || ""}
+              onChange={(e) => {
+                const newQuizId = Number(e.target.value);
+                setSelectedQuizId(newQuizId);
+              }}
+                style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e7eb" }}
+              >
+                {quizzes.map((q) => (
+                  <option key={q.id} value={q.id}>{q.title}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div style={{ 
+              padding: 20, 
+              textAlign: "center", 
+              color: "#6b7280", 
+              border: "1px solid #e5e7eb", 
+              borderRadius: 8, 
+              marginBottom: 20 
+            }}>
+              <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>No Quiz Sets Found</div>
+              <div style={{ fontSize: 14 }}>
+                You haven't created any quiz sets yet. Create a quiz set first to view reports.
+              </div>
+            </div>
+          )}
 
-          {/* Summary cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
+          {/* Only show report content if there are quiz sets */}
+          {quizzes.length > 0 && (
+            <>
+              {/* Summary cards */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
             <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
               <div style={{ color: "#6b7280", fontSize: 14 }}>Total Participants</div>
               <div style={{ fontSize: 24, fontWeight: 700, color: "#1f2937" }}>{totalParticipants}</div>
@@ -341,6 +379,9 @@ export default function AdminReports() {
           )}
           {error && (
             <div style={{ marginTop: 12, color: "#ef4444" }}>{error}</div>
+          )}
+          
+            </>
           )}
         </div>
       </div>

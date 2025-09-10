@@ -30,6 +30,16 @@ export default function AudienceJoin() {
     if (!codeFromUrl) {
       navigate('/join');
     }
+    // If already joined on this device, redirect immediately
+    if (codeFromUrl) {
+      const tokenKey = `joined_token_${codeFromUrl.toUpperCase()}`;
+      try {
+        const token = localStorage.getItem(tokenKey);
+        if (token) {
+          navigate(`/already-joined?code=${encodeURIComponent(codeFromUrl.toUpperCase())}`);
+        }
+      } catch {}
+    }
   }, [searchParams, navigate]);
 
   // Check username availability
@@ -106,6 +116,14 @@ export default function AudienceJoin() {
         sessionStorage.setItem("sessionId", sessionId.trim());
         sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
         sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+        // Create a per-session device token to prevent re-entry from URL
+        try {
+          const tokenKey = `joined_token_${sessionId.trim()}`;
+          // Use a stable token based on time and random to avoid collisions; content not validated server-side
+          if (!localStorage.getItem(tokenKey)) {
+            localStorage.setItem(tokenKey, `${Date.now()}_${Math.random().toString(36).slice(2)}`);
+          }
+        } catch {}
         navigate(`/lobby/${encodeURIComponent(sessionId)}`);
       }
     } catch (error) {

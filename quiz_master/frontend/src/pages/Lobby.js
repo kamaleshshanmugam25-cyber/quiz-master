@@ -59,13 +59,34 @@ export default function Lobby() {
   }, [playerName, sessionCode]);
 
   useEffect(() => {
+    // Guard 1: require playerName to exist for this session
+    if (!playerName || String(playerName).trim() === "") {
+      navigate(`/join/details?code=${encodeURIComponent(normalizedSessionCode)}`);
+      return;
+    }
+
+    // Guard 2: require per-session device token from join flow
+    try {
+      const tokenKey = `joined_token_${normalizedSessionCode}`;
+      const token = localStorage.getItem(tokenKey);
+      if (!token) {
+        navigate(`/join/details?code=${encodeURIComponent(normalizedSessionCode)}`);
+        return;
+      }
+    } catch {}
+
     const connectWebSocket = () => {
       const wsAddress = wsUrl(`ws/quiz/${normalizedSessionCode}/`);
       const websocket = new WebSocket(wsAddress);
 
       websocket.onopen = () => {
+        // Safety: never join without a valid playerName
+        if (!playerName || String(playerName).trim() === "") {
+          websocket.close();
+          navigate(`/join/details?code=${encodeURIComponent(normalizedSessionCode)}`);
+          return;
+        }
         console.log("Lobby - WebSocket connected, joining with playerName:", playerName);
-        // Join the session
         websocket.send(JSON.stringify({
           action: 'join',
           username: playerName,

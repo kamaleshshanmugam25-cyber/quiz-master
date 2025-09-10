@@ -14,6 +14,7 @@ import AudienceDisplay from "./pages/AudienceDisplay";
 import AdminSettings from "./pages/AdminSettings";
 import AdminReports from "./pages/AdminReports";
 import AudienceEnterCode from "./pages/AudienceEnterCode";
+import AlreadyJoined from "./pages/AlreadyJoined";
 import { AdminUIProvider } from "./context/AdminUIContext";
 
 function App() {
@@ -31,6 +32,7 @@ function App() {
         <Route path="/admin/reports" element={<AdminReports />} />
         <Route path="/join" element={<AudienceEnterCode />} />
         <Route path="/join/details" element={<AudienceJoin />} />
+        <Route path="/already-joined" element={<AlreadyJoined />} />
         <Route path="/lobby/:sessionCode" element={<Lobby />} />
         <Route path="/answer/:sessionCode" element={<AnswerPage />} />
         <Route path="/result/:sessionCode" element={<ResultPage />} />

@@ -21,6 +21,8 @@ export default function AudienceDisplay() {
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
   const isFinalRef = useRef(false);
+  // Position assignment state per session to avoid overlaps and center
+  const positionStateRef = useRef({});
 
   const computeTimeLeft = () => {
     if (!deadlineRef.current) return 0;
@@ -28,28 +30,106 @@ export default function AudienceDisplay() {
     return diff;
   };
 
-  // Calculate positions for rectangular random layout (no circle), non-overlapping
+  // Calculate positions using spaced preset positions (corners, edges, rings), avoiding center
   const calculatePosition = (index, total, _ignored = 0) => {
-    if (total <= 1) return { x: 0, y: 0 };
+    // Helper: simple hash for deterministic but pseudo-random selection
+    const hash = (str) => {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+      }
+      return Math.abs(h >>> 0);
+    };
 
-    // Grid parameters to avoid overlap (avatar ~50px, keep 80px spacing)
-    const cols = 5; // widen as needed
-    const rows = 5;
-    const spacing = 80; // px between centers
+    // Build or reuse a positions pool for this session
+    const getSessionPositions = () => {
+      const key = String(sessionCode || "default");
+      if (!positionStateRef.current[key]) {
+        // Precompute spaced positions (px offsets from center). No (0,0) center.
+        const positions = [];
+        const add = (x, y) => positions.push({ x, y });
+        // Corners
+        add(-520, -280); add(520, -280); add(-520, 280); add(520, 280);
+        // Edge midpoints
+        add(0, -340); add(0, 340); add(-620, 0); add(620, 0);
+        // Ring 1 (~200px)
+        const r1 = 200;
+        for (let deg = 0; deg < 360; deg += 30) {
+          const rad = (deg * Math.PI) / 180;
+          add(Math.round(Math.cos(rad) * r1), Math.round(Math.sin(rad) * r1));
+        }
+        // Ring 2 (~300px)
+        const r2 = 300;
+        for (let deg = 15; deg < 360; deg += 30) {
+          const rad = (deg * Math.PI) / 180;
+          add(Math.round(Math.cos(rad) * r2), Math.round(Math.sin(rad) * r2));
+        }
+        // Ring 3 (~420px)
+        const r3 = 420;
+        for (let deg = 0; deg < 360; deg += 45) {
+          const rad = (deg * Math.PI) / 180;
+          add(Math.round(Math.cos(rad) * r3), Math.round(Math.sin(rad) * r3));
+        }
+        // Remove any near-center positions as extra safety
+        const minRadius = 100;
+        const safePositions = positions.filter(p => (p.x * p.x + p.y * p.y) >= (minRadius * minRadius));
+        positionStateRef.current[key] = {
+          positions: safePositions,
+          assignedByUser: {}, // username -> index in positions
+          taken: new Set(),   // indices taken
+          lastCleanupId: 0
+        };
+      }
+      return positionStateRef.current[key];
+    };
 
-    // Seeded pseudo-random permutation based on sessionCode
-    const seed = Array.from(String(sessionCode || "")).reduce((a, c) => a + c.charCodeAt(0), 0) || 1;
-    const cells = cols * rows;
-    const permIndex = (index * 7 + (seed % cells)) % cells; // 7 is prime to distribute
+    // Ensure cleanup of stale assignments (users who left)
+    const cleanupAssignments = (state) => {
+      try {
+        const active = new Set((participants || []).map(p => String(p.username)));
+        Object.keys(state.assignedByUser).forEach(u => {
+          if (!active.has(u)) {
+            const idx = state.assignedByUser[u];
+            delete state.assignedByUser[u];
+            if (typeof idx === 'number') state.taken.delete(idx);
+          }
+        });
+      } catch {}
+    };
 
-    const col = permIndex % cols;
-    const row = Math.floor(permIndex / cols);
+    const sessionState = getSessionPositions();
+    // Periodic cleanup (once per render call sequence)
+    if (index === 0) cleanupAssignments(sessionState);
 
-    // Center the grid around container center
-    const x = (col - (cols - 1) / 2) * spacing;
-    const y = (row - (rows - 1) / 2) * spacing;
+    // Resolve username for this index to assign stable position
+    const username = (participants && participants[index] && participants[index].username) ? String(participants[index].username) : `guest_${index}`;
 
-    return { x, y };
+    if (typeof sessionState.assignedByUser[username] === 'number') {
+      const pos = sessionState.positions[sessionState.assignedByUser[username]];
+      return pos || { x: 0, y: -300 };
+    }
+
+    // Start from a hashed index then probe to next free slot
+    const positions = sessionState.positions;
+    if (!positions || positions.length === 0) return { x: 0, y: -300 };
+    const start = hash(`${String(sessionCode || '')}::${username}`) % positions.length;
+    let chosen = -1;
+    for (let i = 0; i < positions.length; i++) {
+      const tryIdx = (start + i) % positions.length;
+      if (!sessionState.taken.has(tryIdx)) {
+        chosen = tryIdx;
+        break;
+      }
+    }
+    if (chosen === -1) {
+      // Fallback: if all taken, just place on an outer ring position deterministically
+      chosen = start;
+    }
+    sessionState.assignedByUser[username] = chosen;
+    sessionState.taken.add(chosen);
+    const pos = sessionState.positions[chosen];
+    return pos || { x: 0, y: -300 };
   };
 
   // Generate random background colors for avatars
@@ -1323,7 +1403,8 @@ export default function AudienceDisplay() {
                 pointerEvents: "none"
               }}>
                 {/* VS Logo - Always centered */}
-                <div style={{
+                
+               <div style={{
                   position: "absolute",
                   top: "50%",
                   left: "50%",
@@ -1361,7 +1442,6 @@ export default function AudienceDisplay() {
                     }}></div>
                   </div>
                 </div>
-               
                 (
                   <>
                     {/* Regular players */}

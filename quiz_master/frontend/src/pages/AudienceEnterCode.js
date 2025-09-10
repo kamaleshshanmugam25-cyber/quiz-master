@@ -16,6 +16,15 @@ export default function AudienceEnterCode() {
       setError("Please enter a Game Code");
       return;
     }
+    // Client-side guard: if this device already joined this session, redirect
+    try {
+      const tokenKey = `joined_token_${trimmed}`;
+      const token = localStorage.getItem(tokenKey);
+      if (token) {
+        navigate(`/already-joined?code=${encodeURIComponent(trimmed)}`);
+        return;
+      }
+    } catch {}
     setLoading(true);
     setError("");
     try {

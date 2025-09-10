@@ -58,6 +58,42 @@ export default function Lobby() {
     return () => clearInterval(interval);
   }, [playerName, sessionCode]);
 
+  // Cross-tab communication for single-tab restriction
+  useEffect(() => {
+    if (!playerName) return;
+
+    // Generate unique tab ID for this session
+    const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const sessionKey = `active_session_${normalizedSessionCode}_${playerName}`;
+    
+    // Set this tab as the active session
+    localStorage.setItem(sessionKey, tabId);
+    
+    // Listen for other tabs trying to take over this session
+    const handleStorageChange = (e) => {
+      if (e.key === sessionKey && e.newValue && e.newValue !== tabId) {
+        console.log("Another tab has taken over this session. Logging out...");
+        // Close WebSocket and redirect to home
+        if (ws) {
+          ws.close();
+        }
+        navigate('/');
+      }
+    };
+
+    // Listen for storage changes
+    window.addEventListener('storage', handleStorageChange);
+    
+    // Cleanup on unmount
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      // Remove this tab's session if it's still active
+      if (localStorage.getItem(sessionKey) === tabId) {
+        localStorage.removeItem(sessionKey);
+      }
+    };
+  }, [playerName, normalizedSessionCode, ws, navigate]);
+
   useEffect(() => {
     // Guard 1: require playerName to exist for this session
     if (!playerName || String(playerName).trim() === "") {

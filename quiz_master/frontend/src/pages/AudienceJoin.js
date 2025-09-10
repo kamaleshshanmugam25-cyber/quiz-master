@@ -112,10 +112,14 @@ export default function AudienceJoin() {
       
       if (response.data) {
         sessionStorage.setItem("playerName", username.trim());
-        sessionStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
-        sessionStorage.setItem("sessionId", sessionId.trim());
-        sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
-        sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+sessionStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
+sessionStorage.setItem("sessionId", sessionId.trim());
+sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
+sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+
+// ✅ persist playerName in localStorage too
+localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
+
         // Create a per-session device token to prevent re-entry from URL
         try {
           const tokenKey = `joined_token_${sessionId.trim()}`;
@@ -124,6 +128,12 @@ export default function AudienceJoin() {
             localStorage.setItem(tokenKey, `${Date.now()}_${Math.random().toString(36).slice(2)}`);
           }
         } catch {}
+
+        // Notify other tabs that this user is joining (single-tab restriction)
+        const sessionKey = `active_session_${sessionId.trim()}_${username.trim()}`;
+        const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        localStorage.setItem(sessionKey, tabId);
+        
         navigate(`/lobby/${encodeURIComponent(sessionId)}`);
       }
     } catch (error) {

@@ -227,6 +227,20 @@ def join_session(request, code):
         session = QuizSession.objects.get(code=code, finished=False)
         print(f"Found session: {session}")
         
+        # Check if quiz has already started
+        if session.started:
+            # Check if user is already a participant
+            existing_participant = Participant.objects.filter(session=session, username=username).first()
+            if existing_participant:
+                print(f"Found existing participant: {existing_participant}")
+                return Response({
+                    "error": "You were already in the game session"
+                }, status=status.HTTP_409_CONFLICT)
+            else:
+                return Response({
+                    "error": "The quiz has already started. New participants cannot join."
+                }, status=status.HTTP_403_FORBIDDEN)
+        
         # Check if username is already taken in this session
         existing_participant = Participant.objects.filter(session=session, username=username).first()
         if existing_participant:

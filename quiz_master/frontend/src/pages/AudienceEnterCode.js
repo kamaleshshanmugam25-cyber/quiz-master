@@ -30,6 +30,21 @@ export default function AudienceEnterCode() {
     try {
       const r = await axios.get(apiUrl(`api/validate-pin/${encodeURIComponent(trimmed)}/`));
       if (r.data && r.data.valid) {
+        // Check if quiz has already started
+        try {
+          const sessionResponse = await axios.get(apiUrl(`api/session/${trimmed}/`));
+          const sessionData = sessionResponse.data;
+          
+          if (sessionData.started) {
+            setError("The quiz has already started. New participants cannot join.");
+            setLoading(false);
+            return;
+          }
+        } catch (sessionError) {
+          console.error("Error checking session status:", sessionError);
+          // Continue with normal flow if session check fails
+        }
+        
         navigate(`/join/details?code=${encodeURIComponent(trimmed)}`);
       } else {
         setError("Invalid Game Code. Please try again.");

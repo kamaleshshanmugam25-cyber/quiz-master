@@ -18,6 +18,9 @@ export default function AnswerPage() {
   const [answered, setAnswered] = useState(false);
   const [startTime, setStartTime] = useState(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [accessMessage, setAccessMessage] = useState("");
+  const [sessionInfo, setSessionInfo] = useState(null);
   const timerRef = useRef(null);
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
@@ -58,7 +61,69 @@ export default function AnswerPage() {
     return { shuffled, mapping };
   };
 
+  // Access control check
   useEffect(() => {
+    const checkAccess = async () => {
+      // Check if required session data exists
+      const sessionId = sessionStorage.getItem("sessionId");
+      const playerName = sessionStorage.getItem("playerName");
+      const selectedAvatar = sessionStorage.getItem("selectedAvatar");
+      
+      if (!sessionId || !playerName || selectedAvatar === null) {
+        setAccessDenied(true);
+        setAccessMessage("Missing session information. Please join the session first.");
+        return;
+      }
+
+      // Check if session code matches stored session ID
+      if (sessionId !== sessionCode) {
+        setAccessDenied(true);
+        setAccessMessage("Session mismatch. Please join the correct session.");
+        return;
+      }
+
+      // Check if user has already joined this session
+      const joinedToken = localStorage.getItem(`joined_token_${sessionCode}`);
+      if (!joinedToken) {
+        setAccessDenied(true);
+        setAccessMessage("You haven't joined this session. Please join first.");
+        return;
+      }
+
+      // Check if quiz has already started and if user is allowed to join
+      try {
+        const response = await axios.get(apiUrl(`api/session/${sessionCode}/`));
+        const sessionData = response.data;
+        setSessionInfo(sessionData);
+        
+        if (sessionData.started) {
+          // Check if user is already a participant
+          const isParticipant = sessionData.participants && 
+            sessionData.participants.some(p => p.username === playerName);
+          
+          if (!isParticipant) {
+            setAccessDenied(true);
+            setAccessMessage("The quiz has already started. New participants cannot join.");
+            return;
+          }
+        }
+      } catch (error) {
+        console.error("Error checking session status:", error);
+        setAccessDenied(true);
+        setAccessMessage("Unable to verify session status. Please try again.");
+        return;
+      }
+    };
+
+    checkAccess();
+  }, [sessionCode]);
+
+  useEffect(() => {
+    // Don't proceed if access is denied or if we haven't completed access validation yet
+    if (accessDenied || sessionInfo === null) {
+      return;
+    }
+
     const token = localStorage.getItem("authToken");
 
     const connectWebSocket = () => {
@@ -129,6 +194,13 @@ export default function AnswerPage() {
           setCurrentQuestion(null);
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${sessionCode}`);
+        } else if (data.type === 'join_denied') {
+          console.log("Join denied:", data.message);
+          setAccessDenied(true);
+          setAccessMessage(data.message || "Access denied. Please join through the proper flow.");
+          if (wsRef.current) {
+            wsRef.current.close();
+          }
         }
       };
 
@@ -191,7 +263,7 @@ export default function AnswerPage() {
         clearInterval(timerRef.current);
       }
     };
-  }, [sessionCode, playerName, navigate]);
+  }, [sessionCode, playerName, navigate, accessDenied, sessionInfo]);
 
   // Persist participants to sessionStorage for this session and a generic key
   useEffect(() => {
@@ -256,6 +328,73 @@ export default function AnswerPage() {
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
+
+  // Show access denied UI if access is denied
+  if (accessDenied) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        fontFamily: "'Inter', 'Poppins', sans-serif",
+        padding: 16
+      }}>
+        <div style={{
+          background: "#fff",
+          padding: 32,
+          borderRadius: 20,
+          textAlign: "center",
+          boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+          width: "100%",
+          maxWidth: 420
+        }}>
+          <h2 style={{ margin: "0 0 16px 0", color: "#e74c3c" }}>
+            Access Denied
+          </h2>
+          <p style={{ margin: "0 0 24px 0", color: "#666", lineHeight: 1.5 }}>
+            {accessMessage}
+          </p>
+          <div style={{ display: "flex", gap: 12, flexDirection: "column" }}>
+            <button
+              onClick={() => navigate(`/join/details?code=${encodeURIComponent(sessionCode)}`)}
+              style={{
+                width: "100%",
+                padding: "14px 24px",
+                borderRadius: 16,
+                border: "none",
+                background: "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
+                color: "#fff",
+                fontWeight: 700,
+                cursor: "pointer",
+                fontSize: 16,
+                boxShadow: "0 8px 25px rgba(139, 92, 246, 0.3)",
+              }}
+            >
+              Join Session
+            </button>
+            <button
+              onClick={() => navigate("/")}
+              style={{
+                width: "100%",
+                padding: "12px 24px",
+                borderRadius: 16,
+                border: "2px solid #8b5cf6",
+                background: "#fff",
+                color: "#8b5cf6",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: 16,
+              }}
+            >
+              Back to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (phase === "waiting") {
     return (

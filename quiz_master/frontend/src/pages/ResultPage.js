@@ -9,6 +9,7 @@ export default function ResultPage() {
   const [participants, setParticipants] = useState([]);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [accessDenied, setAccessDenied] = useState(false);
 
   // Avatar options - same as in Lobby.js
   const avatarOptions = [
@@ -412,6 +413,14 @@ export default function ResultPage() {
   useEffect(() => {
     const loadResults = async () => {
       try {
+        // Check if user has joined this session
+        const joinedToken = localStorage.getItem(`joined_token_${sessionCode}`);
+        if (!joinedToken) {
+          setAccessDenied(true);
+          setLoading(false);
+          return;
+        }
+
         const [sessionResponse, participantsResponse] = await Promise.all([
           axios.get(apiUrl(`api/session/${sessionCode}/`)),
           axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
@@ -421,7 +430,7 @@ export default function ResultPage() {
         setParticipants(participantsResponse.data);
       } catch (error) {
         console.error("Failed to load results:", error);
-        alert("Failed to load results");
+        setAccessDenied(true);
       } finally {
         setLoading(false);
       }
@@ -431,7 +440,7 @@ export default function ResultPage() {
   }, [sessionCode]);
 
   if (loading) {
-  return (
+    return (
       <div style={{
         minHeight: "100vh",
         display: "flex",
@@ -446,9 +455,75 @@ export default function ResultPage() {
           textAlign: "center"
         }}>
           <h2>Loading Results...</h2>
-              </div>
-            </div>
-          );
+        </div>
+      </div>
+    );
+  }
+
+  if (accessDenied) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        fontFamily: "'Inter', 'Poppins', sans-serif",
+        padding: 16
+      }}>
+        <div style={{
+          background: "#fff",
+          padding: 32,
+          borderRadius: 20,
+          textAlign: "center",
+          boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+          width: "100%",
+          maxWidth: 420
+        }}>
+          <h2 style={{ margin: "0 0 16px 0", color: "#e74c3c" }}>
+            Access Denied
+          </h2>
+          <p style={{ margin: "0 0 24px 0", color: "#666", lineHeight: 1.5 }}>
+            You need to join the session to view the results.
+          </p>
+          <div style={{ display: "flex", gap: 12, flexDirection: "column" }}>
+            <button
+              onClick={() => navigate(`/join/details?code=${encodeURIComponent(sessionCode)}`)}
+              style={{
+                width: "100%",
+                padding: "14px 24px",
+                borderRadius: 16,
+                border: "none",
+                background: "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
+                color: "#fff",
+                fontWeight: 700,
+                cursor: "pointer",
+                fontSize: 16,
+                boxShadow: "0 8px 25px rgba(139, 92, 246, 0.3)",
+              }}
+            >
+              Join Session
+            </button>
+            <button
+              onClick={() => navigate("/")}
+              style={{
+                width: "100%",
+                padding: "12px 24px",
+                borderRadius: 16,
+                border: "2px solid #8b5cf6",
+                background: "#fff",
+                color: "#8b5cf6",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: 16,
+              }}
+            >
+              Back to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Sort participants by score (highest first)

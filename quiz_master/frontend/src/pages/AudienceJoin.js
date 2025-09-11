@@ -105,6 +105,22 @@ export default function AudienceJoin() {
     
     setLoading(true);
     try {
+      // First check if quiz has already started
+      const sessionResponse = await axios.get(apiUrl(`api/session/${sessionId}/`));
+      const sessionData = sessionResponse.data;
+      
+      if (sessionData.started) {
+        // Check if user is already a participant
+        const isParticipant = sessionData.participants && 
+          sessionData.participants.some(p => p.username === username.trim());
+        
+        if (!isParticipant) {
+          alert("The quiz has already started. New participants cannot join.");
+          setLoading(false);
+          return;
+        }
+      }
+
       const response = await axios.post(apiUrl(`api/join/${encodeURIComponent(sessionId)}/`), {
         username: username.trim(),
         avatar_id: selectedAvatar

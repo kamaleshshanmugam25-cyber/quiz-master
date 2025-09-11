@@ -1,10 +1,34 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import axios from "axios";
+import { apiUrl } from "../config";
 
 export default function AlreadyJoined() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const [sessionInfo, setSessionInfo] = useState(null);
+  const [loading, setLoading] = useState(true);
   const code = (params.get("code") || "").trim(); // 👈 no uppercasing
+
+  useEffect(() => {
+    const checkSessionStatus = async () => {
+      if (!code) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const response = await axios.get(apiUrl(`api/session/${code}/`));
+        setSessionInfo(response.data);
+      } catch (error) {
+        console.error("Error checking session status:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkSessionStatus();
+  }, [code]);
 
   return (
     <div
@@ -30,12 +54,17 @@ export default function AlreadyJoined() {
         }}
       >
         <h1 style={{ margin: 0, marginBottom: 12, color: "#8B5CF6" }}>
-          Already Joined
+          {loading ? "Checking Session..." : sessionInfo?.started ? "Quiz in Progress" : "Already Joined"}
         </h1>
         <p style={{ marginTop: 0, marginBottom: 24, color: "#6B7280" }}>
-          You have already joined this session on this device.
+          {loading 
+            ? "Please wait while we check the session status..."
+            : sessionInfo?.started 
+              ? "The quiz has already started. You were already in the game session."
+              : "You have already joined this session on this device."
+          }
         </p>
-        {code && (
+        {code && !loading && (
           <button
             onClick={() => {
               const paramCode = params.get("code")?.trim();
@@ -71,7 +100,12 @@ export default function AlreadyJoined() {
                 const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
                 localStorage.setItem(sessionKey, tabId);
 
-                navigate(`/lobby/${encodeURIComponent(target)}`);
+                // Navigate based on session status
+                if (sessionInfo?.started) {
+                  navigate(`/answer/${encodeURIComponent(target)}`);
+                } else {
+                  navigate(`/lobby/${encodeURIComponent(target)}`);
+                }
               } else {
                 alert("No session found. Please rejoin.");
                 navigate("/join");
@@ -90,7 +124,7 @@ export default function AlreadyJoined() {
               boxShadow: "0 8px 25px rgba(139, 92, 246, 0.3)",
             }}
           >
-            Go to Lobby
+            {sessionInfo?.started ? "Continue to Quiz" : "Go to Lobby"}
           </button>
         )}
         <button

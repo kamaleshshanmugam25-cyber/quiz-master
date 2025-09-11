@@ -162,6 +162,9 @@ export default function Lobby() {
           // No navigation needed as audience display will show correct answer then leaderboard
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${normalizedSessionCode}`);
+        } else if (data.type === 'join_denied') {
+          console.log("Join denied in Lobby:", data.message);
+          navigate(`/join/details?code=${encodeURIComponent(normalizedSessionCode)}`);
         }
       };
 

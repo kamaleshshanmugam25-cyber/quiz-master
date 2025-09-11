@@ -67,6 +67,14 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == 'join':
             username = data.get('username') or 'Guest'
             avatar_id = data.get('avatar_id', 0)
+            
+            # Validate that this user is a legitimate participant
+            is_valid_participant = await self._validate_participant(username)
+            if not is_valid_participant:
+                await self.send_json({"type": "join_denied", "message": "Access denied. Please join through the proper flow."})
+                await self.close()
+                return
+            
             # create participant in DB if desired (non-blocking)
             await self._create_participant_db(username, avatar_id)
             rs = runtime_sessions.get(self.session_code)
@@ -206,6 +214,17 @@ class QuizConsumer(AsyncWebsocketConsumer):
             participant.save(update_fields=["score", "total_response_time"])
         except Exception:
             pass
+
+    @sync_to_async
+    def _validate_participant(self, username):
+        """Validate that the user is a legitimate participant in the session"""
+        try:
+            session = QuizSession.objects.get(code=self.session_code)
+            # Check if user exists as a participant in the database
+            participant = Participant.objects.filter(session=session, username=username).first()
+            return participant is not None
+        except QuizSession.DoesNotExist:
+            return False
 
     @sync_to_async
     def _create_participant_db(self, username, avatar_id=0):

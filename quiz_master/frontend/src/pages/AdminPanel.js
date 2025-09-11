@@ -398,19 +398,13 @@ const createSession = async () => {
               <h1 style={{ 
                 margin: 0, 
                 fontSize: "2rem", 
-                fontWeight: "700", 
+                fontWeight: "900", 
                 fontFamily: "'Montserrat', sans-serif", 
-                color: "var(--admin-hero)" 
+                color: "#fdad88ff", 
+                borderColor: "#f5eae5ff",
               }}>
                 Quiz Master
               </h1>
-              <p style={{ 
-                margin: 0, 
-                fontSize: "1rem", 
-                color: "var(--admin-muted)" 
-              }}>
-                Office Event
-              </p>
             </div>
           </div>
         </Box>

@@ -64,69 +64,7 @@ export default function AlreadyJoined() {
               : "You have already joined this session on this device."
           }
         </p>
-        {code && !loading && (
-          <button
-            onClick={() => {
-              const paramCode = params.get("code")?.trim();
-              const storedSessionId = sessionStorage.getItem("sessionId")?.trim();
-              const target = paramCode || storedSessionId;
-
-              if (target) {
-                // ✅ Now checks sessionStorage, then localStorage
-                const playerName =
-                  sessionStorage.getItem(`playerName_${target}`) ||
-                  sessionStorage.getItem("playerName") ||
-                  localStorage.getItem(`playerName_${target}`);
-
-                if (playerName) {
-                  sessionStorage.setItem("playerName", playerName);
-                  sessionStorage.setItem(`playerName_${target}`, playerName);
-                } else {
-                  alert("Player name not found. Please rejoin.");
-                  navigate(`/join/details?code=${encodeURIComponent(target)}`);
-                  return;
-                }
-
-                const tokenKey = `joined_token_${target}`;
-                if (!localStorage.getItem(tokenKey)) {
-                  localStorage.setItem(
-                    tokenKey,
-                    `${Date.now()}_${Math.random().toString(36).slice(2)}`
-                  );
-                }
-
-                // Notify other tabs that this user is rejoining (single-tab restriction)
-                const sessionKey = `active_session_${target}_${playerName}`;
-                const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-                localStorage.setItem(sessionKey, tabId);
-
-                // Navigate based on session status
-                if (sessionInfo?.started) {
-                  navigate(`/answer/${encodeURIComponent(target)}`);
-                } else {
-                  navigate(`/lobby/${encodeURIComponent(target)}`);
-                }
-              } else {
-                alert("No session found. Please rejoin.");
-                navigate("/join");
-              }
-            }}
-            style={{
-              width: "100%",
-              padding: "14px 24px",
-              borderRadius: 16,
-              border: "none",
-              background: "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
-              color: "#fff",
-              fontWeight: 700,
-              cursor: "pointer",
-              fontSize: 16,
-              boxShadow: "0 8px 25px rgba(139, 92, 246, 0.3)",
-            }}
-          >
-            {sessionInfo?.started ? "Continue to Quiz" : "Go to Lobby"}
-          </button>
-        )}
+        
         <button
           onClick={() => navigate("/")}
           style={{

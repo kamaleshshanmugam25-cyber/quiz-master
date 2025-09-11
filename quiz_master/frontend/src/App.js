@@ -16,6 +16,7 @@ import AdminReports from "./pages/AdminReports";
 import AudienceEnterCode from "./pages/AudienceEnterCode";
 import AlreadyJoined from "./pages/AlreadyJoined";
 import { AdminUIProvider } from "./context/AdminUIContext";
+import LobbyGate from "./pages/LobbyGate";
 
 function App() {
   return (
@@ -33,7 +34,7 @@ function App() {
         <Route path="/join" element={<AudienceEnterCode />} />
         <Route path="/join/details" element={<AudienceJoin />} />
         <Route path="/already-joined" element={<AlreadyJoined />} />
-        <Route path="/lobby/:sessionCode" element={<Lobby />} />
+        <Route path="/lobby/:sessionCode" element={<LobbyGate />} />
         <Route path="/answer/:sessionCode" element={<AnswerPage />} />
         <Route path="/result/:sessionCode" element={<ResultPage />} />
         <Route path="/audience/:sessionCode" element={<AudienceDisplay />} />

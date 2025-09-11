@@ -347,7 +347,7 @@ export default function QuizSetEditor() {
                   </Typography>
 
                   {question.choices.map((choice, choiceIndex) => (
-                    <Box key={choiceIndex} sx={{ display: "flex", alignItems: "center", mb: 1 }}>
+                    <Box key={choiceIndex} sx={{ display: "flex", alignItems: "center", mb: 1, gap: 1 }}>
                       <Checkbox
                         checked={choice.is_correct}
                         onChange={(e) => updateChoice(questionIndex, choiceIndex, { ...choice, is_correct: e.target.checked })}
@@ -360,8 +360,35 @@ export default function QuizSetEditor() {
                         placeholder={`Choice ${choiceIndex + 1}`}
                         variant="outlined"
                         size="small"
-                        sx={{ mr: 1 }}
                       />
+                      {/* Choice Image Upload (optional) */}
+                      <div>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files && e.target.files[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              updateChoice(questionIndex, choiceIndex, { ...choice, image: reader.result });
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                        {choice.image && (
+                          <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                            <img
+                              src={choice.image}
+                              alt={`Choice ${choiceIndex + 1} preview`}
+                              style={{ width: 48, height: 32, objectFit: "cover", borderRadius: 4, border: "1px solid #e0e0e0" }}
+                            />
+                            <Button size="small" variant="outlined" color="error" onClick={() => updateChoice(questionIndex, choiceIndex, { ...choice, image: null })}>
+                              Remove
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                       <IconButton
                         onClick={() => removeChoice(questionIndex, choiceIndex)}
                         color="error"

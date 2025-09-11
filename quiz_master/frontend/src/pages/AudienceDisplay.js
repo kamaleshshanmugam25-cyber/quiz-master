@@ -16,6 +16,12 @@ export default function AudienceDisplay() {
   const [finalResults, setFinalResults] = useState([]);
   const [session, setSession] = useState(null);
   const [quizEnded, setQuizEnded] = useState(false);
+  // Final screen reveal sequencing state
+  const [finalRevealStep, setFinalRevealStep] = useState(0); // 0:none, 1:third, 2:second, 3:first
+  const [smokeFor, setSmokeFor] = useState(null); // 3,2,1 or null
+  // Preload final background to avoid flash before image is ready
+  const finalBgUrl = `${process.env.PUBLIC_URL}/final_bg.jpg`;
+  const [finalBgReady, setFinalBgReady] = useState(false);
   const deadlineRef = useRef(null);
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
@@ -579,6 +585,40 @@ export default function AudienceDisplay() {
     }
   }, [phase]);
 
+  // Preload the final background image as early as possible
+  useEffect(() => {
+    try {
+      const img = new Image();
+      img.src = finalBgUrl;
+      if (img.complete) {
+        setFinalBgReady(true);
+      } else {
+        img.onload = () => setFinalBgReady(true);
+        img.onerror = () => setFinalBgReady(true); // fail-safe: still avoid gradient flash
+      }
+    } catch {}
+  }, [finalBgUrl]);
+
+  // Trigger staged reveal and smoke glow when entering final phase
+  // IMPORTANT: depend only on `phase` so timers are not cleaned up when the step changes
+  useEffect(() => {
+    if (phase !== "final") return;
+    const STEP_MS = 3000;   // exact 3 seconds between reveals
+    const SMOKE_MS = 1800;  // smoke visibility per step
+
+    // Show 3rd place immediately
+    const t1 = setTimeout(() => { setFinalRevealStep(1); setSmokeFor(3); }, 0);
+    const t1c = setTimeout(() => setSmokeFor(null), SMOKE_MS);
+    // After 3 seconds, show 2nd place
+    const t2 = setTimeout(() => { setFinalRevealStep(2); setSmokeFor(2); }, STEP_MS);
+    const t2c = setTimeout(() => setSmokeFor(null), STEP_MS + SMOKE_MS);
+    // After another 3 seconds, show 1st place (winner)
+    const t3 = setTimeout(() => { setFinalRevealStep(3); setSmokeFor(1); }, STEP_MS * 2);
+    const t3c = setTimeout(() => setSmokeFor(null), STEP_MS * 2 + SMOKE_MS);
+
+    return () => { clearTimeout(t1); clearTimeout(t1c); clearTimeout(t2); clearTimeout(t2c); clearTimeout(t3); clearTimeout(t3c); };
+  }, [phase]);
+
   useEffect(() => {
     const fetchParticipants = async () => {
       try {
@@ -1028,9 +1068,14 @@ export default function AudienceDisplay() {
     return (
       <div style={{
         minHeight: "100vh",
-        background: "radial-gradient(1200px 500px at 50% 100%, #1c1c21 0%, #111118 60%, #0a0a10 100%)",
+        backgroundColor: "#000", // solid fallback so no purple/blue shows while loading
+        backgroundImage: finalBgReady ? `url(${finalBgUrl})` : "none",
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
         position: "relative",
-        overflow: "hidden"
+        overflow: "hidden",
+        transition: "background-image 300ms ease-out"
       }}>
        
         {/* centered content container */}
@@ -1041,26 +1086,57 @@ export default function AudienceDisplay() {
           transform: "translate(-50%, -50%)",
           display: "flex",
           zIndex: 5
-        }}><div style={{
-          position: "absolute",
-          top: "-70%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
-          zIndex: 5  }}>
-          {/* inverted light beams */}
-          <div style={{ position: "absolute", top: -200, left: "15%", width: 0, height: 0,transform: "rotate(10deg)", borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
-          <div style={{ position: "absolute", top: -200, left: "calc(50% - 180px)", width: 0, height: 0, borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "560px solid rgba(255,255,255,0.12)", filter: "blur(1px)" }} />
-          <div style={{ position: "absolute", top: -200, right: "15%", width: 0, height: 0,transform: "rotate(-10deg)", borderLeft: "180px solid transparent", borderRight: "180px solid transparent", borderBottom: "520px solid rgba(255,255,255,0.08)", filter: "blur(1px)" }} />
-        </div>
-        {/* podium stage */}
+        }}>
+        {/* Glow smoke for current reveal */}
+        {smokeFor && (
+          <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}>
+            <div style={{
+              position: "absolute",
+              top: "70%",
+              left: `calc(50% + ${smokeFor === 2 ? -220 : smokeFor === 3 ? 220 : 0}px)`,
+              transform: "translate(-50%, -50%)",
+              width: 600,
+              height: 600,
+              borderRadius: "50%",
+              background: "radial-gradient(circle, rgba(255,255,255,0.35) 0%, rgba(139,92,246,0.28) 40%, rgba(0,0,0,0) 70%)",
+              filter: "blur(28px)",
+              mixBlendMode: "screen",
+              animation: "smokeGlow 1.8s ease-out"
+            }} />
+          </div>
+        )}
+
+        {/* podium stage with staged reveal (3rd → 2nd → 1st) */}
           <div style={{ display: "flex", alignItems: "end", justifyContent: "center", gap: 60, height: 220 }}>
-            {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
-            {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
-            {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
+            {/* Left: 1st runner-up (rank 2) appears second */}
+            <div style={{
+              opacity: finalRevealStep >= 2 ? 1 : 0,
+              transform: finalRevealStep >= 2 ? "translateY(0)" : "translateY(16px)",
+              transition: "opacity 600ms ease, transform 600ms ease"
+            }}>
+              {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
+            </div>
+            {/* Center: Winner (rank 1) appears last */}
+            <div style={{
+              opacity: finalRevealStep >= 3 ? 1 : 0,
+              transform: finalRevealStep >= 3 ? "translateY(0)" : "translateY(16px)",
+              transition: "opacity 700ms ease, transform 700ms ease"
+            }}>
+              {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
+            </div>
+            {/* Right: 2nd runner-up (rank 3) appears first */}
+            <div style={{
+              opacity: finalRevealStep >= 1 ? 1 : 0,
+              transform: finalRevealStep >= 1 ? "translateY(0)" : "translateY(16px)",
+              transition: "opacity 600ms ease, transform 600ms ease"
+            }}>
+              {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
+            </div>
           </div>
         </div>
 
-        {/* celebration overlay (confetti + sparkles + party poppers) */}
+        {/* celebration overlay (confetti + sparkles + party poppers) - only when winner appears */}
+        {finalRevealStep >= 3 && (
         <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden", zIndex: 4 }}>
           {[...Array(120)].map((_, i) => {
             const leftPct = Math.random() * 100;
@@ -1176,8 +1252,14 @@ export default function AudienceDisplay() {
               0% { transform: translate(0,0) scale(0.8); opacity: 1; }
               100% { transform: translate(-180px,-180px) scale(1.5); opacity: 0; }
             }
+            @keyframes smokeGlow {
+              0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+              50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+              100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+            }
           `}</style>
         </div>
+        )}
         {/* floor reflection */}
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0))" }} />
       </div>
@@ -1379,72 +1461,60 @@ export default function AudienceDisplay() {
               </div>
             )}
           </div>
+        </div>
+      </div>
 
-          {/* Joined Participants - Only show in lobby phase */}
-          {phase === "lobby" && (
-            <div>
-              <h3 style={{ color:"#374151", marginTop:0, fontSize: "1.4rem", fontWeight: "800", marginBottom: 20, textAlign: "center", position: "absolute", left: "50%", transform: "translateX(-50%)", top: 180, pointerEvents: "none" }}>Joined Players ({participants.length})</h3>
-             
-              {/* Players Circle */}
-              <div style={{
-                border: "none",
-                borderRadius: 20,
-                padding: 32,
-                background: "transparent",
-                position: "fixed",
-                top: 0,
-                left: 0,
-                width: "100vw",
-                height: "100vh",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                zIndex: 1,
-                pointerEvents: "none"
-              }}>
-                {/* VS Logo - Always centered */}
-                
-               <div style={{
-                  position: "absolute",
-                  top: "50%",
-                  left: "50%",
-                  transform: "translate(-50%, -50%)",
-                  zIndex: 5,
-                  background: "#000",
-                  color: "#fff",
-                  width: 80,
-                  height: 80,
-                  borderRadius: "50%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontWeight: "800",
-                  fontSize: "1.8rem",
-                  boxShadow: "0 6px 16px rgba(0,0,0,0.3)",
-                  border: "4px solid #fff"
-                }}>
-                  <div style={{
-                    position: "relative",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: "100%",
-                    height: "100%"
-                  }}>
-                    <span style={{ position: "absolute", left: "25%", top: "50%", transform: "translateY(-50%)" }}>V</span>
-                    <span style={{ position: "absolute", right: "25%", top: "50%", transform: "translateY(-50%)" }}>S</span>
-                    <div style={{
-                      position: "absolute",
-                      width: "2px",
-                      height: "60%",
-                      background: "#fff",
-                      transform: "rotate(20deg)"
-                    }}></div>
-                  </div>
-                </div>
-                (
-                  <>
-                    {/* Regular players */}
+      {/* Joined Participants - Only show in lobby phase, positioned below the main card */}
+      {phase === "lobby" && (
+        <div style={{ marginTop: -45 }}>
+          <h3 style={{ 
+            color: "#121212ff", 
+            marginTop: 0, 
+            fontSize: "2rem", 
+            fontWeight: "700", 
+            marginBottom: 50,
+            textAlign: "center" 
+          }}>
+            Joined Players ({participants.length})
+          </h3>
+         
+          {/* Players Circle */}
+          <div style={{
+            border: "none",
+            borderRadius: 20,
+            padding: 32,
+            background: "transparent",
+            position: "relative",
+            width: "100%",
+            height: "400px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1,
+            pointerEvents: "none"
+          }}>
+            {/* VS Logo - Always centered */}
+            <div style={{
+              position: "absolute",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              zIndex: 5,
+              background: "#000",
+              color: "#fff",
+              width: 80,
+              height: 80,
+              borderRadius: "50%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "1.2rem",
+              fontWeight: "700",
+              boxShadow: "0 8px 20px rgba(0,0,0,0.3)"
+            }}>
+              V/S
+            </div>
+            {/* Render participants in a circle around the center */}
                     {participants.map((p, index) => {
                       const position = calculatePosition(index, participants.length, 150);
                       return (
@@ -1508,37 +1578,31 @@ export default function AudienceDisplay() {
                         150
                       );
                      
-                      //
-                    })}
-                  </>
-                )
-              </div>
+            })}
+          </div>
 
-              {/* CSS for fade-in/fade-out animation */}
-              <style>{`
-                @keyframes fadeInOut {
-                  0% {
-                    opacity: 0;
-                    transform: scale(0.8);
-                  }
-                  10% {
-                    opacity: 1;
-                    transform: scale(1);
-                  }
-                  80% {
-                    opacity: 1;
-                    transform: scale(1);
-                  }
-                  100% {
-                    opacity: 0;
-                    transform: scale(0.8);
-                  }
-                }
-              `}</style>
-            </div>
-          )}
+          <style>{`
+            @keyframes playerJoinAnimation {
+              0% {
+                opacity: 0;
+                transform: scale(0.8);
+              }
+              10% {
+                opacity: 1;
+                transform: scale(1);
+              }
+              80% {
+                opacity: 1;
+                transform: scale(1);
+              }
+              100% {
+                opacity: 0;
+                transform: scale(0.8);
+              }
+            }
+          `}</style>
         </div>
-      </div>
+      )}
     </div>
   );
 }

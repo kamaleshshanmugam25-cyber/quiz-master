@@ -14,41 +14,109 @@ import re
 
 # ----------------- Utility: Parse extracted PDF text into questions -----------------
 def _parse_text_to_questions(raw_text: str):
+    """
+    Enhanced PDF text parser that extracts questions in the format:
+    Q1. What is the capital of France?
+    A) Paris
+    B) London
+    C) Berlin
+    D) Rome
+    Answer: A
+    """
     lines = [l.strip() for l in raw_text.splitlines()]
-    # Simple heuristic: questions start with digits and a dot: "1.", options with letters A-D and a dot
-    question_pattern = re.compile(r"^\s*(\d{1,3})[\).]\s+(.*)")
-    option_pattern = re.compile(r"^\s*([A-Da-d])[\).]\s+(.*)")
+    
+    # Enhanced regex patterns for better matching
+    question_pattern = re.compile(r"^\s*Q?(\d{1,3})[\.\)]\s+(.*)", re.IGNORECASE)
+    option_pattern = re.compile(r"^\s*([A-Da-d])[\.\)]\s+(.*)")
+    answer_pattern = re.compile(r"^\s*Answer:\s*([A-Da-d])\s*$", re.IGNORECASE)
 
     questions = []
     current = None
+    correct_answer = None
+    
     for line in lines:
         if not line:
             continue
+            
+        # Check for answer line first
+        answer_match = answer_pattern.match(line)
+        if answer_match and current is not None:
+            correct_answer = answer_match.group(1).upper()
+            # Mark the correct choice based on the letter stored in the choice
+            for choice in current.get("choices", []):
+                if choice.get("letter") == correct_answer:
+                    choice["is_correct"] = True
+            continue
+            
+        # Check for question
         qmatch = question_pattern.match(line)
         if qmatch:
-            # start new question
-            if current is not None:
-                # finalize current if has text and at least 2 options
-                if current.get("text") and len(current.get("choices", [])) >= 2:
-                    questions.append(current)
-            current = {"text": qmatch.group(2).strip(), "timer_seconds": 0, "image": None, "choices": []}
+            # Save previous question if valid
+            if current is not None and current.get("text") and len(current.get("choices", [])) >= 2:
+                questions.append(current)
+            
+            # Start new question
+            current = {
+                "text": qmatch.group(2).strip(), 
+                "timer_seconds": 20, 
+                "image": None, 
+                "choices": []
+            }
+            correct_answer = None
             continue
+            
+        # Check for option
         omatch = option_pattern.match(line)
         if omatch and current is not None:
             opt_text = omatch.group(2).strip()
-            current["choices"].append({"text": opt_text, "is_correct": False})
+            choice_letter = omatch.group(1).upper()
+            current["choices"].append({
+                "text": opt_text, 
+                "is_correct": False,
+                "letter": choice_letter
+            })
             continue
-        # If it's a continuation of the question text
-        if current is not None and not option_pattern.match(line):
+            
+        # If it's a continuation of the question text (not an option)
+        if current is not None and not option_pattern.match(line) and not answer_pattern.match(line):
             if current.get("text"):
                 current["text"] += " " + line
             else:
                 current["text"] = line
 
+    # Save the last question if valid
     if current is not None and current.get("text") and len(current.get("choices", [])) >= 2:
         questions.append(current)
 
     return questions
+
+
+# ----------------- Utility: Guess a quiz title from extracted text -----------------
+def _guess_title_from_text(raw_text: str) -> str:
+    """
+    Best-effort title guess:
+    - Prefer the first non-empty line that does NOT look like a question (Q1., 1.) or an option (A) ...)
+    - Fallback to the PDF filename (handled by caller if available) or an empty string
+    """
+    try:
+        lines = [l.strip() for l in raw_text.splitlines()]
+        question_pattern = re.compile(r"^\s*(Q?\d{1,3}[\).])\s+", re.IGNORECASE)
+        option_pattern = re.compile(r"^\s*[A-Da-d][\).]\s+")
+        answer_pattern = re.compile(r"^\s*Answer:\s*[A-Da-d]\s*$", re.IGNORECASE)
+        for line in lines:
+            if not line:
+                continue
+            if question_pattern.match(line):
+                continue
+            if option_pattern.match(line):
+                continue
+            if answer_pattern.match(line):
+                continue
+            # Avoid extremely long lines
+            return line[:120]
+    except Exception:
+        pass
+    return ""
 
 
 class QuizSetViewSet(viewsets.ModelViewSet):
@@ -627,9 +695,104 @@ def upload_pdf(request):
             return Response({"error": "No extractable text found in PDF"}, status=status.HTTP_400_BAD_REQUEST)
 
         questions = _parse_text_to_questions(extracted_text)
+        guessed_title = _guess_title_from_text(extracted_text) or (uploaded.name.rsplit('.', 1)[0] if getattr(uploaded, 'name', None) else "")
         return Response({
             "questions": questions,
-            "count": len(questions)
+            "count": len(questions),
+            "title": guessed_title
         })
+    except Exception as e:
+        return Response({"error": f"Server error processing PDF: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+# ----------------- Auto-create questions from PDF -----------------
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@parser_classes([MultiPartParser, FormParser])
+def auto_create_questions_from_pdf(request):
+    """
+    Automatically creates questions and choices from uploaded PDF.
+    Expects: quiz_id in form data and PDF file
+    """
+    uploaded = request.FILES.get('file') or request.FILES.get('pdf')
+    quiz_id = request.data.get('quiz_id')
+    
+    if not uploaded:
+        return Response({"error": "No PDF file uploaded. Use field name 'file'"}, status=status.HTTP_400_BAD_REQUEST)
+    
+    if not quiz_id:
+        return Response({"error": "quiz_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+    content_type = getattr(uploaded, 'content_type', '') or ''
+    if 'pdf' not in content_type and not uploaded.name.lower().endswith('.pdf'):
+        return Response({"error": "Uploaded file is not a PDF"}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Verify quiz ownership
+    try:
+        quiz = QuizSet.objects.get(id=quiz_id, created_by=request.user)
+    except QuizSet.DoesNotExist:
+        return Response({"error": "Quiz not found or you don't have permission"}, status=status.HTTP_404_NOT_FOUND)
+
+    # Extract text from PDF
+    extracted_text = ""
+    try:
+        try:
+            from PyPDF2 import PdfReader  # type: ignore
+            reader = PdfReader(uploaded)
+            parts = []
+            for page in reader.pages:
+                try:
+                    parts.append(page.extract_text() or "")
+                except Exception:
+                    continue
+            extracted_text = "\n".join(parts)
+        except Exception as e:
+            return Response({"error": f"Failed to parse PDF: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not extracted_text.strip():
+            return Response({"error": "No extractable text found in PDF"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Parse questions from text
+        questions_data = _parse_text_to_questions(extracted_text)
+        
+        if not questions_data:
+            return Response({"error": "No valid questions found in PDF"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Create questions and choices in database
+        created_questions = []
+        question_order = 1
+        
+        for question_data in questions_data:
+            # Create question
+            question = Question.objects.create(
+                quiz=quiz,
+                text=question_data['text'],
+                timer_seconds=question_data.get('timer_seconds', 20),
+                order=question_order
+            )
+            
+            # Create choices
+            for choice_data in question_data.get('choices', []):
+                Choice.objects.create(
+                    question=question,
+                    text=choice_data['text'],
+                    is_correct=choice_data.get('is_correct', False)
+                )
+            
+            created_questions.append({
+                'id': question.id,
+                'text': question.text,
+                'order': question.order,
+                'choices_count': len(question_data.get('choices', []))
+            })
+            
+            question_order += 1
+
+        return Response({
+            "message": f"Successfully created {len(created_questions)} questions",
+            "questions_created": len(created_questions),
+            "quiz_id": quiz.id,
+            "questions": created_questions
+        })
+        
     except Exception as e:
         return Response({"error": f"Server error processing PDF: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

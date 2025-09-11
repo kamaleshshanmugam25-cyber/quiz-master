@@ -4,7 +4,7 @@ from .views import (
     QuizSetViewSet, create_session, admin_login, admin_register, quizsets, 
     quizset_detail, question_detail, session_quiz, validate_pin, join_session, session_participants, 
     start_quiz, end_quiz, end_session, next_quiz_set, next_question, active_session,
-    reports_quiz, check_username_availability, leave_session, upload_pdf
+    reports_quiz, check_username_availability, leave_session, upload_pdf, auto_create_questions_from_pdf
 )
 
 router = DefaultRouter()
@@ -32,4 +32,5 @@ urlpatterns = [
     path('active_session/', active_session),
     path('reports/<int:quiz_id>/', reports_quiz),
     path('quiz/upload-pdf/', upload_pdf),
+    path('quiz/auto-create-questions/', auto_create_questions_from_pdf),
 ]

@@ -90,6 +90,10 @@ export default function AdminPanel() {
       setParsedPreview(normalized);
       // Also load into editable questions grid so admin can refine directly
       setQuestions(normalized);
+      // Auto-fill quiz title if provided by backend
+      if (typeof data.title === "string" && data.title.trim().length > 0) {
+        setTitle(data.title.trim());
+      }
       if (isQuizSectionCollapsed) setIsQuizSectionCollapsed(false);
     } catch (e) {
       setPdfError(e.message || "Failed to upload PDF");

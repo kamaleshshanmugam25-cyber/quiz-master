@@ -662,27 +662,7 @@ export default function HostActiveQuiz() {
                 >
                   {participants.length === 0 ? "Waiting for Participants" : "Start Quiz"}
                 </button>
-              ) : (
-                <button className="button-hover"
-                  onClick={endQuiz}
-                  style={{
-                    padding: "12px 24px",
-                    borderRadius: 8,
-                    border: "none",
-                    background: "#ff4757",
-                    color: "#fff",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    fontSize: 16
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
-                  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                  onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
-                >
-                  End Quiz
-                </button>
-              )}
+              ) : null}
             </div>
           </div>
 

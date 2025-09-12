@@ -194,6 +194,11 @@ export default function AnswerPage() {
           setCurrentQuestion(null);
         } else if (data.type === 'quiz_ended') {
           navigate(`/result/${sessionCode}`);
+        } else if (data.type === 'session_ended' || data.type === 'session_finished') {
+          if (wsRef.current) {
+            try { wsRef.current.close(1000, 'final'); } catch {}
+          }
+          navigate(`/result/${sessionCode}`);
         } else if (data.type === 'join_denied') {
           console.log("Join denied:", data.message);
           setAccessDenied(true);
@@ -329,7 +334,7 @@ export default function AnswerPage() {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Show access denied UI if access is denied
+  // Show quiz-in-progress UI if access is denied (unauthorized access to answer page)
   if (accessDenied) {
     return (
       <div style={{
@@ -337,7 +342,7 @@ export default function AnswerPage() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+        background: "linear-gradient(135deg,#8b5cf6,#7c3aed)",
         fontFamily: "'Inter', 'Poppins', sans-serif",
         padding: 16
       }}>
@@ -350,40 +355,23 @@ export default function AnswerPage() {
           width: "100%",
           maxWidth: 420
         }}>
-          <h2 style={{ margin: "0 0 16px 0", color: "#e74c3c" }}>
-            Access Denied
+          <h2 style={{ margin: "0 0 16px 0", color: "#6a11cb" }}>
+            Quiz in Progress
           </h2>
           <p style={{ margin: "0 0 24px 0", color: "#666", lineHeight: 1.5 }}>
-            {accessMessage}
+            The quiz is currently ongoing and cannot accept new participants at this time.
           </p>
           <div style={{ display: "flex", gap: 12, flexDirection: "column" }}>
-            <button
-              onClick={() => navigate(`/join/details?code=${encodeURIComponent(sessionCode)}`)}
-              style={{
-                width: "100%",
-                padding: "14px 24px",
-                borderRadius: 16,
-                border: "none",
-                background: "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
-                color: "#fff",
-                fontWeight: 700,
-                cursor: "pointer",
-                fontSize: 16,
-                boxShadow: "0 8px 25px rgba(139, 92, 246, 0.3)",
-              }}
-            >
-              Join Session
-            </button>
             <button
               onClick={() => navigate("/")}
               style={{
                 width: "100%",
-                padding: "12px 24px",
+                padding: "14px 24px",
                 borderRadius: 16,
                 border: "2px solid #8b5cf6",
                 background: "#fff",
                 color: "#8b5cf6",
-                fontWeight: 600,
+                fontWeight: 700,
                 cursor: "pointer",
                 fontSize: 16,
               }}

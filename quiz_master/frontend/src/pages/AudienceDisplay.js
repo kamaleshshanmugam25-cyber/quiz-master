@@ -27,6 +27,7 @@ export default function AudienceDisplay() {
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
   const isFinalRef = useRef(false);
+  const finalSequenceStartedRef = useRef(false);
   // Position assignment state per session to avoid overlaps and center
   const positionStateRef = useRef({});
 
@@ -603,6 +604,12 @@ export default function AudienceDisplay() {
   // IMPORTANT: depend only on `phase` so timers are not cleaned up when the step changes
   useEffect(() => {
     if (phase !== "final") return;
+    // Prevent double-initialization (e.g., React StrictMode) of the staged reveal
+    if (finalSequenceStartedRef.current) return;
+    finalSequenceStartedRef.current = true;
+    // Reset reveal state to ensure correct sequential order every time we enter final
+    setFinalRevealStep(0);
+    setSmokeFor(null);
     const STEP_MS = 3000;   // exact 3 seconds between reveals
     const SMOKE_MS = 1800;  // smoke visibility per step
 
@@ -723,12 +730,16 @@ export default function AudienceDisplay() {
           }
         } else if (data.type === "session_ended") {
           // Session is completely finished - show final results immediately
+          // Hard reset reveal state BEFORE first final render to avoid out-of-order flashes
+          try { setFinalRevealStep(0); setSmokeFor(null); finalSequenceStartedRef.current = false; } catch {}
           setPhase("final");
           setQuizEnded(false); // Reset quiz ended state
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
         } else if (data.type === "session_finished") {
           // Session is completely finished - show final results
+          // Hard reset reveal state BEFORE first final render to avoid out-of-order flashes
+          try { setFinalRevealStep(0); setSmokeFor(null); finalSequenceStartedRef.current = false; } catch {}
           setPhase("final");
           setQuizEnded(false); // Reset quiz ended state
           fetchFinalResults();
@@ -1109,29 +1120,35 @@ export default function AudienceDisplay() {
         {/* podium stage with staged reveal (3rd → 2nd → 1st) */}
           <div style={{ display: "flex", alignItems: "end", justifyContent: "center", gap: 60, height: 220 }}>
             {/* Left: 1st runner-up (rank 2) appears second */}
-            <div style={{
-              opacity: finalRevealStep >= 2 ? 1 : 0,
-              transform: finalRevealStep >= 2 ? "translateY(0)" : "translateY(16px)",
-              transition: "opacity 600ms ease, transform 600ms ease"
-            }}>
-              {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
-            </div>
+            {finalRevealStep >= 2 && (
+              <div style={{
+                opacity: 1,
+                transform: "translateY(0)",
+                transition: "opacity 600ms ease, transform 600ms ease"
+              }}>
+                {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
+              </div>
+            )}
             {/* Center: Winner (rank 1) appears last */}
-            <div style={{
-              opacity: finalRevealStep >= 3 ? 1 : 0,
-              transform: finalRevealStep >= 3 ? "translateY(0)" : "translateY(16px)",
-              transition: "opacity 700ms ease, transform 700ms ease"
-            }}>
-              {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
-            </div>
+            {finalRevealStep >= 3 && (
+              <div style={{
+                opacity: 1,
+                transform: "translateY(0)",
+                transition: "opacity 700ms ease, transform 700ms ease"
+              }}>
+                {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
+              </div>
+            )}
             {/* Right: 2nd runner-up (rank 3) appears first */}
-            <div style={{
-              opacity: finalRevealStep >= 1 ? 1 : 0,
-              transform: finalRevealStep >= 1 ? "translateY(0)" : "translateY(16px)",
-              transition: "opacity 600ms ease, transform 600ms ease"
-            }}>
-              {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
-            </div>
+            {finalRevealStep >= 1 && (
+              <div style={{
+                opacity: 1,
+                transform: "translateY(0)",
+                transition: "opacity 600ms ease, transform 600ms ease"
+              }}>
+                {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1276,7 +1293,8 @@ export default function AudienceDisplay() {
       minHeight:"95vh",
       background:"#8B5CF6",
       padding:20,
-      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
+      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
+      overflowX: "hidden"
     }}>
       <div style={{
         maxWidth:1200,
@@ -1491,7 +1509,8 @@ export default function AudienceDisplay() {
             alignItems: "center",
             justifyContent: "center",
             zIndex: 1,
-            pointerEvents: "none"
+            pointerEvents: "none",
+            overflow: "hidden"
           }}>
             {/* VS Logo - Always centered */}
             <div style={{
@@ -1514,6 +1533,57 @@ export default function AudienceDisplay() {
             }}>
               V/S
             </div>
+             {/* Ripple waves around VS - visible even as participants join */}
+            <>
+              <div style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "60vmin",
+                height: "60vmin",
+                borderRadius: "50%",
+                border: "3px solid rgba(255,255,255,0.55)",
+                boxShadow: "0 0 0 8px rgba(255,255,255,0.08)",
+                zIndex: 2,
+                animation: "ripple 3.2s ease-out infinite"
+              }} />
+              <div style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "90vmin",
+                height: "90vmin",
+                borderRadius: "50%",
+                border: "3px solid rgba(255,255,255,0.35)",
+                boxShadow: "0 0 0 8px rgba(255,255,255,0.06)",
+                zIndex: 2,
+                animation: "ripple 3.2s ease-out 0.5s infinite"
+              }} />
+              <div style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "140vmin",
+                height: "140vmin",
+                borderRadius: "50%",
+                border: "3px solid rgba(255,255,255,0.22)",
+                boxShadow: "0 0 0 8px rgba(255,255,255,0.04)",
+                zIndex: 2,
+                animation: "ripple 3.2s ease-out 1s infinite"
+              }} />
+              <style>{`
+                @keyframes ripple {
+                  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.06); }
+                  10% { opacity: 1; }
+                  80% { opacity: 0.35; }
+                  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.05); }
+                }
+              `}</style>
+            </>
+
             {/* Render participants in a circle around the center */}
                     {participants.map((p, index) => {
                       const position = calculatePosition(index, participants.length, 150);

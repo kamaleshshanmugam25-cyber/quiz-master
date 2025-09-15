@@ -1,5 +1,10 @@
-export const API_BASE = process.env.REACT_APP_API_BASE || "http://localhost:8000";
-export const WS_BASE = process.env.REACT_APP_WS_BASE || "ws://localhost:8000";
+const currentProtocol = typeof window !== "undefined" ? window.location.protocol : "http:";
+const currentHost = typeof window !== "undefined" ? window.location.hostname : "localhost";
+const apiPort = process.env.REACT_APP_API_PORT || "8000";
+const wsProtocol = currentProtocol === "https:" ? "wss" : "ws";
+
+export const API_BASE = process.env.REACT_APP_API_BASE || `${currentProtocol}//${currentHost}:${apiPort}`;
+export const WS_BASE = process.env.REACT_APP_WS_BASE || `${wsProtocol}://${currentHost}:${apiPort}`;
 
 export const apiUrl = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;

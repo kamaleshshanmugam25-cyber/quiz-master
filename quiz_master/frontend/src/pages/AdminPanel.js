@@ -671,9 +671,9 @@ const createSession = async () => {
                md: "repeat(3, 1fr)" 
              }, 
              gap: 3,
-             width: "100%",
-             maxWidth: "100%",
-             justifyItems: "stretch"
+             width: "1300px",
+             maxWidth: "1500px",
+             justifyItems: "flex"
            }}>
              {questions.map((q, i) => (
              <Box key={i} sx={{ width: "100%", minWidth: 0 }}>
@@ -961,7 +961,7 @@ const createSession = async () => {
             </Typography>
             
             <Box sx={{ mt: 3, mb: 3 }}>
-              <QRCode value={`${window.location.origin}/join?code=${sessionCode}`} size={180} />
+              <QRCode value={`${window.location.origin}/join/details?code=${sessionCode}`} size={180} />
             </Box>
             
             <Button

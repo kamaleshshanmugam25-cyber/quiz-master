@@ -1312,7 +1312,7 @@ export default function AudienceDisplay() {
               <div style={{ color:"#6B7280", fontSize: "1.1rem" }}>Session ID: <strong style={{ color: "#8B5CF6" }}>{sessionCode}</strong></div>
             </div>
             <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
-              <QRCode value={`${window.location.origin}/join?code=${sessionCode}`} size={100} />
+              <QRCode value={`${window.location.origin}/join/details?code=${sessionCode}`} size={100} />
               <div  style={{ fontSize:12, color:"#6B7280" }}>Scan to join</div>
             </div>
           </div>
@@ -1521,8 +1521,8 @@ export default function AudienceDisplay() {
               zIndex: 5,
               background: "#000",
               color: "#fff",
-              width: 80,
-              height: 80,
+              width: 60,
+              height: 60,
               borderRadius: "50%",
               display: "flex",
               alignItems: "center",

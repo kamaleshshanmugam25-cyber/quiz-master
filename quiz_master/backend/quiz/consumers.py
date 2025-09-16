@@ -129,6 +129,25 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == 'next_question':
             await self._next_question()
 
+        # Participant sends emoji reaction: {action:'emoji_reaction', emoji: 'thumbs_up', username: 'Bob'}
+        elif action == 'emoji_reaction':
+            emoji = data.get('emoji')
+            username = data.get('username')
+            if emoji and username:
+                # Broadcast emoji reaction to all clients in the session
+                await self.channel_layer.group_send(
+                    self.group_name, 
+                    {
+                        "type": "send_json", 
+                        "payload": {
+                            "type": "emoji_reaction",
+                            "emoji": emoji,
+                            "username": username,
+                            "timestamp": int(time.time() * 1000)
+                        }
+                    }
+                )
+
     async def send_json(self, event):
         # helper: send any JSON payload
         payload = event.get('payload')

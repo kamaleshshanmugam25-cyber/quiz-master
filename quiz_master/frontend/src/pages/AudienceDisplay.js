@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
+import { FlyingEmojiContainer } from "../components/FlyingEmoji";
 
 export default function AudienceDisplay() {
   const { sessionCode } = useParams();
@@ -16,6 +17,8 @@ export default function AudienceDisplay() {
   const [finalResults, setFinalResults] = useState([]);
   const [session, setSession] = useState(null);
   const [quizEnded, setQuizEnded] = useState(false);
+  // Emoji reactions state
+  const [emojiReactions, setEmojiReactions] = useState([]);
   // Final screen reveal sequencing state
   const [finalRevealStep, setFinalRevealStep] = useState(0); // 0:none, 1:third, 2:second, 3:first
   const [smokeFor, setSmokeFor] = useState(null); // 3,2,1 or null
@@ -744,6 +747,16 @@ export default function AudienceDisplay() {
           setQuizEnded(false); // Reset quiz ended state
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
+        } else if (data.type === "emoji_reaction") {
+          // Handle emoji reaction from participants
+          console.log("Received emoji reaction:", data);
+          const newReaction = {
+            id: Date.now() + Math.random(),
+            emoji: data.emoji,
+            username: data.username,
+            timestamp: Date.now()
+          };
+          setEmojiReactions(prev => [...prev, newReaction]);
         }
       };
       ws.onclose = () => {
@@ -1673,6 +1686,15 @@ export default function AudienceDisplay() {
           `}</style>
         </div>
       )}
+
+      {/* Flying Emoji Reactions - Always visible */}
+      <FlyingEmojiContainer 
+        emojis={emojiReactions}
+        onEmojiComplete={(id) => {
+          // Optional: Handle emoji completion if needed
+          console.log("Emoji animation completed:", id);
+        }}
+      />
     </div>
   );
 }

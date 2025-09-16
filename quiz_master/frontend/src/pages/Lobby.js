@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { apiUrl, wsUrl } from "../config";
 import axios from "axios";
+import ReactEmojiButton from "../components/ReactEmojiButton";
 
 export default function Lobby() {
   const { sessionCode } = useParams();
@@ -268,6 +269,29 @@ export default function Lobby() {
 
   const handleLeaveClick = () => {
     setShowLeaveConfirm(true);
+  };
+
+  // Handle emoji reaction selection
+  const handleEmojiReaction = (emojiData) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      console.warn("WebSocket not connected, cannot send emoji reaction");
+      return;
+    }
+
+    try {
+      // Send emoji reaction via WebSocket
+      ws.send(JSON.stringify({
+        action: 'emoji_reaction',
+        emoji: emojiData.value,
+        emoji_display: emojiData.emoji,
+        username: playerName,
+        session_code: normalizedSessionCode
+      }));
+      
+      console.log("Sent emoji reaction:", emojiData);
+    } catch (error) {
+      console.error("Failed to send emoji reaction:", error);
+    }
   };
 
   // Calculate positions for other players: evenly spaced circle with seeded rotation
@@ -1280,6 +1304,14 @@ export default function Lobby() {
           }}>
             The quiz will begin automatically when the host starts the session.
           </p>
+        </div>
+
+        {/* Emoji Reactions Button */}
+        <div style={{ textAlign: "center", marginBottom: "24px" }}>
+          <ReactEmojiButton 
+            onEmojiSelect={handleEmojiReaction}
+            disabled={!ws || ws.readyState !== WebSocket.OPEN}
+          />
         </div>
 
         {/* Leave Button */}

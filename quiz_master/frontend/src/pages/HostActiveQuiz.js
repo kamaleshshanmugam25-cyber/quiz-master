@@ -158,8 +158,8 @@ export default function HostActiveQuiz() {
         elements.push({
           id: `scattered-${i}`,
           type: 'scattered',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
+          top: Math.random() * 90,
+          left: Math.random() * 90,
           letter: Math.random() > 0.5 ? "Q" : "A",
           animationDelay: Math.random() * 2
         });
@@ -170,8 +170,8 @@ export default function HostActiveQuiz() {
         elements.push({
           id: `small-${i}`,
           type: 'small',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
+          top: Math.random() * 90,
+          left: Math.random() * 90,
           letter: Math.random() > 0.5 ? "Q" : "A",
           animationDelay: Math.random() * 3
         });
@@ -182,8 +182,8 @@ export default function HostActiveQuiz() {
         elements.push({
           id: `large-${i}`,
           type: 'large',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
+          top: Math.random() * 90,
+          left: Math.random() * 90,
           letter: Math.random() > 0.5 ? "Q" : "A",
           animationDelay: Math.random() * 4
         });
@@ -194,8 +194,8 @@ export default function HostActiveQuiz() {
         elements.push({
           id: `extra-${i}`,
           type: 'extra',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
+          top: Math.random() * 90,
+          left: Math.random() * 90,
           letter: Math.random() > 0.5 ? "Q" : "A",
           animationDelay: Math.random() * 5
         });

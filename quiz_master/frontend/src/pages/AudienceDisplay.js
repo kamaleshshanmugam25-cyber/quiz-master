@@ -1303,14 +1303,15 @@ export default function AudienceDisplay() {
 
   return (
     <div style={{
-      minHeight:"95vh",
+      minHeight:"97.3vh",
       background:"#8B5CF6",
-      padding:20,
+      padding:10,
       fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
       overflowX: "hidden"
     }}>
       <div style={{
-        maxWidth:1200,
+        maxWidth:1000,
+        height: 100,
         margin:"0 auto",
         background:"#fff",
         borderRadius:24,
@@ -1319,12 +1320,12 @@ export default function AudienceDisplay() {
       }}>
         {/* Header with Session ID and QR Code - Only show in lobby phase */}
         {phase === "lobby" && (
-          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:24 }}>
-            <div>
+          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:84 }}>
+            <div style={{ display:"flex", flexDirection:"column", gap:4}}>
               <h1 style={{ margin:0, color:"#8B5CF6", fontSize: "2.2rem", fontWeight: "700" }}>Audience Display</h1>
               <div style={{ color:"#6B7280", fontSize: "1.1rem" }}>Session ID: <strong style={{ color: "#8B5CF6" }}>{sessionCode}</strong></div>
             </div>
-            <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
+            <div style={{ display:"flex", flexDirection:"column", alignItems:"center",marginTop:-20 }}>
               <QRCode value={`${window.location.origin}/join/details?code=${sessionCode}`} size={100} />
               <div  style={{ fontSize:12, color:"#6B7280" }}>Scan to join</div>
             </div>
@@ -1513,11 +1514,11 @@ export default function AudienceDisplay() {
           <div style={{
             border: "none",
             borderRadius: 20,
-            padding: 32,
+            padding: 28,
             background: "transparent",
             position: "relative",
             width: "100%",
-            height: "400px",
+            height: "450px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

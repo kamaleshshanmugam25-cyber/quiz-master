@@ -15,3 +15,16 @@ export const wsUrl = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return `${WS_BASE}${normalized}`;
 };
+
+// generate-config.js
+const fs = require('fs');
+const path = require('path');
+const cfg = require('./frontend/config.js'); // your existing config.js
+
+const out = {
+  MONGO_URI: cfg.MONGO_URI,
+  MONGO_DBNAME: cfg.MONGO_DBNAME
+};
+
+fs.writeFileSync(path.join(__dirname, 'config.json'), JSON.stringify(out, null, 2));
+console.log('✅ config.json created successfully for Django');

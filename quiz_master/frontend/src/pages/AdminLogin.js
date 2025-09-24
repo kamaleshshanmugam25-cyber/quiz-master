@@ -35,7 +35,7 @@ export default function AdminLogin() {
 
   const handleLogin = async () => {
     if (!username || !password) {
-      setAlertMessage("Please enter both username and password");
+      setAlertMessage("Please enter email/username and password");
       setAlertSeverity("error");
       setShowAlert(true);
       return;
@@ -190,7 +190,7 @@ export default function AdminLogin() {
           // Login Form
           <Box component="form" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
             <TextField
-              label="Username"
+              label="Email or Username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}

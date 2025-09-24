@@ -35,3 +35,27 @@ class QuizConfig(AppConfig):
 
     def ready(self):
         post_migrate.connect(create_default_groups, sender=self)
+
+        # Guard Django's update_last_login signal to avoid pk=None update with djongo
+        try:
+            from django.contrib.auth.signals import user_logged_in
+            from django.contrib.auth.models import update_last_login
+
+            def safe_update_last_login(sender, user, **kwargs):
+                try:
+                    # Only attempt update if pk exists
+                    if getattr(user, 'pk', None):
+                        update_last_login(sender, user, **kwargs)
+                except Exception:
+                    # Best-effort: ignore failures so login can proceed
+                    pass
+
+            # Disconnect default handler then connect the safe one
+            try:
+                user_logged_in.disconnect(update_last_login)
+            except Exception:
+                pass
+            user_logged_in.connect(safe_update_last_login)
+        except Exception:
+            # If anything goes wrong setting up the guard, continue without it
+            pass

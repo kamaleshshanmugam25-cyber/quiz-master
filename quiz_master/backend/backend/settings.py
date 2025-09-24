@@ -157,8 +157,15 @@ if os.getenv('DATABASE_URL'):
 else:
     DATABASES = {
         'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
+            'ENGINE': 'djongo',
+            'NAME': 'DMS_Project',
+            'ENFORCE_SCHEMA': False,
+            'CLIENT': {
+                'host':'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
+                # 'username': 'ansaris',
+            # 'password': 'x6q745sWNB1hAhlZ',
+            # 'authSource': 'admin',
+            }  
         }
     }
 

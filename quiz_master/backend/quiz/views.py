@@ -568,6 +568,7 @@ def next_question(request, code):
         return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
 
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from rest_framework.authtoken.models import Token
 
 User = get_user_model()
@@ -602,14 +603,19 @@ def admin_register(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_login(request):
-    username = request.data.get('username')
+    # Accept either username or email in the "username" field for convenience
+    identifier = request.data.get('username') or request.data.get('email')
     password = request.data.get('password')
 
-    if not username or not password:
-        return Response({'error': 'username and password required'}, status=status.HTTP_400_BAD_REQUEST)
+    if not identifier or not password:
+        return Response({'error': 'username/email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        user = User.objects.get(username=username, is_staff=True)
+        # Match staff users by username OR email, case-insensitive
+        user = User.objects.get(
+            Q(username__iexact=identifier) | Q(email__iexact=identifier),
+            is_staff=True
+        )
     except User.DoesNotExist:
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 

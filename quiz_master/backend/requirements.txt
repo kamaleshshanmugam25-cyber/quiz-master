@@ -11,4 +11,4 @@ daphne
 djongo
 pymongo[srv]
 pytz
-djongo-ng==1.4.1
+djongo-ng

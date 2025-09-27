@@ -11,4 +11,3 @@ daphne
 djongo
 pymongo[srv]
 pytz
-djongo-ng

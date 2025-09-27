@@ -611,18 +611,29 @@ def admin_login(request):
         return Response({'error': 'username/email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        # Match staff users by username OR email, case-insensitive
-        user = User.objects.get(
-    Q(username__regex=f"^{identifier}$") | Q(email__regex=f"^{identifier}$"),
-    is_staff=True
-)
+        # Use icontains (works with Djongo, becomes $regex with "i")
+        candidates = User.objects.filter(
+            Q(username__icontains=identifier) | Q(email__icontains=identifier),
+            is_staff=True
+        )
 
-    except User.DoesNotExist:
+        # Then filter in Python for exact case-insensitive match
+        user = next(
+            (u for u in candidates if u.username.lower() == identifier.lower() or u.email.lower() == identifier.lower()),
+            None
+        )
+
+        if not user:
+            return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    except Exception:
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
+    # Verify password
     if not user.check_password(password):
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
+    # Generate token
     token, _ = Token.objects.get_or_create(user=user)
     return Response({
         'token': token.key,

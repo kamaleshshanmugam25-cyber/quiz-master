@@ -567,13 +567,23 @@ def next_question(request, code):
     except QuizSession.DoesNotExist:
         return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
 
+# from django.contrib.auth import get_user_model
+# from django.db.models import Q
+# from rest_framework.authtoken.models import Token
+
+# User = get_user_model()
+
+# ----------------- Register Staff Admin -----------------
+from django.db import DatabaseError
 from django.contrib.auth import get_user_model
-from django.db.models import Q
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework import status
 from rest_framework.authtoken.models import Token
 
 User = get_user_model()
 
-# ----------------- Register Staff Admin -----------------
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_register(request):
@@ -584,12 +594,13 @@ def admin_register(request):
     if not email or not password:
         return Response({'error': 'email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
+    # Check if user exists safely
     try:
-        existing = User.objects.filter(email=email).first()
-        if existing:
-            return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+        User.objects.get(email=email)
+        return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+    except User.DoesNotExist:
+        pass
     except DatabaseError as e:
-        # Handles SSL/connection/query issues gracefully
         return Response({'error': f'database connection failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     try:
@@ -612,7 +623,6 @@ def admin_register(request):
 
     except Exception as e:
         return Response({'error': f'user creation failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
 
 # ----------------- Login Staff Admin -----------------
 @api_view(['POST'])

@@ -9,3 +9,4 @@ Pillow>=10.0.0
 gunicorn
 daphne
 djongo
+pymongo[srv]

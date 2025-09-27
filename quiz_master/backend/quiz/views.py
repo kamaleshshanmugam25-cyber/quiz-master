@@ -613,9 +613,10 @@ def admin_login(request):
     try:
         # Match staff users by username OR email, case-insensitive
         user = User.objects.get(
-            Q(username__iexact=identifier) | Q(email__iexact=identifier),
-            is_staff=True
-        )
+    Q(username__regex=f"^{identifier}$") | Q(email__regex=f"^{identifier}$"),
+    is_staff=True
+)
+
     except User.DoesNotExist:
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 

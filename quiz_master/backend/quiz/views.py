@@ -579,25 +579,40 @@ User = get_user_model()
 def admin_register(request):
     email = request.data.get('email')
     password = request.data.get('password')
-    username = request.data.get('username') or email.split('@')[0]
+    username = request.data.get('username') or (email.split('@')[0] if email else None)
 
     if not email or not password:
         return Response({'error': 'email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if User.objects.filter(email=email).exists():
-        return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        existing = User.objects.filter(email=email).first()
+        if existing:
+            return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+    except DatabaseError as e:
+        # Handles SSL/connection/query issues gracefully
+        return Response({'error': f'database connection failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # Create staff admin (not superuser)
-    user = User.objects.create_user(username=username, email=email, password=password, is_staff=True)
-    token, _ = Token.objects.get_or_create(user=user)
+    try:
+        # Create staff admin (not superuser)
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            is_staff=True
+        )
+        token, _ = Token.objects.get_or_create(user=user)
 
-    return Response({
-        'token': token.key,
-        'email': user.email,
-        'username': user.username,
-        'is_staff': user.is_staff,
-        'is_superuser': user.is_superuser
-    })
+        return Response({
+            'token': token.key,
+            'email': user.email,
+            'username': user.username,
+            'is_staff': user.is_staff,
+            'is_superuser': user.is_superuser
+        }, status=status.HTTP_201_CREATED)
+
+    except Exception as e:
+        return Response({'error': f'user creation failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 # ----------------- Login Staff Admin -----------------
 @api_view(['POST'])

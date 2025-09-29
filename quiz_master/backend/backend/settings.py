@@ -145,15 +145,18 @@ if os.getenv('DATABASE_URL'):
     # dj-database-url string expected (e.g., postgres://...)
     import dj_database_url  # type: ignore
     DATABASES = {
-        'default': dj_database_url.parse(
-            os.environ['DATABASE_URL'],
-            conn_max_age=int(os.getenv('DB_CONN_MAX_AGE', '300')),
-            ssl_require=os.getenv('DB_SSL_REQUIRE', 'true').lower() == 'true'
-        )
+        'default': {
+            'ENGINE': 'djongo',
+            'NAME': 'DMS_Project',
+            'ENFORCE_SCHEMA': False,
+            'CLIENT': {
+                'host':'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
+                # 'username': 'ansaris',
+            # 'password': 'x6q745sWNB1hAhlZ',
+            # 'authSource': 'admin',
+            }  
+        }
     }
-    # Ensure SSL options for psycopg
-    DATABASES['default'].setdefault('OPTIONS', {})
-    DATABASES['default']['OPTIONS'].setdefault('sslmode', os.getenv('DB_SSLMODE', 'require'))
 else:
     # Use SQLite for development - more reliable and doesn't require additional dependencies
     DATABASES = {

@@ -7,10 +7,14 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice
 from .serializers import QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer, ParticipantSerializer, QuestionSerializer
-import random, string
+import random, string, re
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser
-import re
+from django.contrib.auth import get_user_model
+from rest_framework.authtoken.models import Token
+from django.db.models import Q
+User = get_user_model()
+
 
 # ----------------- Utility: Parse extracted PDF text into questions -----------------
 def _parse_text_to_questions(raw_text: str):
@@ -130,6 +134,9 @@ class QuizSetViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         # Only return quiz sets created by the authenticated user
         return QuizSet.objects.filter(created_by=self.request.user)
+
+
+
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
@@ -567,67 +574,6 @@ def next_question(request, code):
     except QuizSession.DoesNotExist:
         return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
 
-# from django.contrib.auth import get_user_model
-# from django.db.models import Q
-# from rest_framework.authtoken.models import Token
-
-# User = get_user_model()
-
-# ----------------- Register Staff Admin -----------------
-from django.db import DatabaseError
-from django.contrib.auth import get_user_model
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
-from rest_framework.response import Response
-from rest_framework import status
-from rest_framework.authtoken.models import Token
-
-
-# User = get_user_model()
-
-# @api_view(['POST'])
-# @permission_classes([AllowAny])
-# def admin_register(request):
-#     email = request.data.get('email')
-#     password = request.data.get('password')
-#     username = request.data.get('username') or (email.split('@')[0] if email else None)
-
-#     if not email or not password:
-#         return Response({'error': 'email and password required'}, status=status.HTTP_400_BAD_REQUEST)
-
-#     # Check if user exists safely
-#     try:
-#         User.objects.get(email=email)
-#         return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
-#     except User.DoesNotExist:
-#         pass
-#     except DatabaseError as e:
-#         return Response({'error': f'database connection failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-#     try:
-#         # Create staff admin (not superuser)
-#         user = User.objects.create_user(
-#             username=username,
-#             email=email,
-#             password=password,
-#             is_staff=True
-#         )
-#         token, _ = Token.objects.get_or_create(user=user)
-
-#         return Response({
-#             'token': token.key,
-#             'email': user.email,
-#             'username': user.username,
-#             'is_staff': user.is_staff,
-#             'is_superuser': user.is_superuser
-#         }, status=status.HTTP_201_CREATED)
-
-#     except Exception as e:
-#         return Response({'error': f'user creation failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-
-
 import logging
 import traceback
 from django.db import DatabaseError
@@ -637,36 +583,77 @@ logger = logging.getLogger(__name__)
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_register(request):
+    """
+    Create a staff (is_staff=True) user and return an auth token.
+    Handles validation, database errors, and provides meaningful error messages.
+    """
     try:
-        email = request.data.get('email')
-        password = request.data.get('password')
-        username = request.data.get('username') or email.split('@')[0]
-
-        if not email or not password:
-            return Response({'error': 'email and password required'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if User.objects.filter(email=email).exists():
-            return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Create staff admin (not superuser)
-        user = User.objects.create_user(username=username, email=email, password=password, is_staff=True)
-        token, _ = Token.objects.get_or_create(user=user)
-
+        # Extract and validate input data
+        email = request.data.get('email', '').strip()
+        password = request.data.get('password', '')
+        username = request.data.get('username', '').strip()
+        
+        # Validate required fields
+        if not email:
+            return Response({'error': 'Email is required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not password:
+            return Response({'error': 'Password is required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Validate email format
+        if '@' not in email or '.' not in email.split('@')[-1]:
+            return Response({'error': 'Invalid email format'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Generate username if not provided
+        if not username:
+            username = email.split('@')[0]
+        
+        # Validate username length and characters
+        if len(username) < 3:
+            return Response({'error': 'Username must be at least 3 characters long'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if user already exists (case-insensitive)
+        if User.objects.filter(email__iexact=email).exists():
+            return Response({'error': 'User with this email already exists'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if User.objects.filter(username__iexact=username).exists():
+            return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Create the user
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            is_staff=True
+        )
+        
+        # Create or get authentication token
+        token, created = Token.objects.get_or_create(user=user)
+        
         return Response({
             'token': token.key,
             'email': user.email,
             'username': user.username,
             'is_staff': user.is_staff,
             'is_superuser': user.is_superuser
-        })
+        }, status=status.HTTP_201_CREATED)
 
     except DatabaseError as e:
         logger.error(f"Database error during admin_register: {str(e)}\n{traceback.format_exc()}")
-        return Response({'error': 'Database error occurred'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'error': 'Database connection failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     except Exception as e:
+        # Handle database integrity errors (unique constraint violations)
+        if 'UNIQUE constraint failed' in str(e) or 'duplicate key' in str(e).lower():
+            if 'username' in str(e):
+                return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
+            elif 'email' in str(e):
+                return Response({'error': 'User with this email already exists'}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+        
         logger.error(f"Unexpected error in admin_register: {str(e)}\n{traceback.format_exc()}")
-        return Response({'error': 'Internal Server Error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'error': 'Registration failed. Please check your input and try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 

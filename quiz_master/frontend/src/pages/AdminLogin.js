@@ -62,10 +62,13 @@ export default function AdminLogin() {
         setShowAlert(true);
       }
     } catch (error) {
+      console.error("Login error:", error);
       if (error.response?.status === 400) {
         setAlertMessage("Invalid username or password");
       } else if (error.response?.status === 401) {
         setAlertMessage("Invalid username or password");
+      } else if (error.response?.status === 500) {
+        setAlertMessage("Server error during login. Please try again later.");
       } else {
         setAlertMessage(error.response?.data?.error || "Login failed. Please try again.");
       }
@@ -86,6 +89,31 @@ export default function AdminLogin() {
 
     if (regPassword !== confirmPassword) {
       setAlertMessage("Passwords do not match");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
+    }
+
+    // Basic email validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setAlertMessage("Please enter a valid email address");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
+    }
+
+    // Basic password validation
+    if (regPassword.length < 8) {
+      setAlertMessage("Password must be at least 8 characters long");
+      setAlertSeverity("error");
+      setShowAlert(true);
+      return;
+    }
+
+    // Basic username validation
+    if (regUsername.length < 3) {
+      setAlertMessage("Username must be at least 3 characters long");
       setAlertSeverity("error");
       setShowAlert(true);
       return;
@@ -119,7 +147,16 @@ export default function AdminLogin() {
         setShowAlert(true);
       }
     } catch (error) {
-      setAlertMessage(error.response?.data?.error || "Registration failed. Please try again.");
+      console.error("Registration error:", error);
+      if (error.response?.status === 500) {
+        setAlertMessage("Server error during registration. Please try again later.");
+      } else if (error.response?.status === 400) {
+        setAlertMessage(error.response?.data?.error || "Invalid registration data. Please check your inputs.");
+      } else if (error.response?.status === 409) {
+        setAlertMessage("Username or email already exists. Please use different credentials.");
+      } else {
+        setAlertMessage(error.response?.data?.error || "Registration failed. Please try again.");
+      }
       setAlertSeverity("error");
       setShowAlert(true);
     } finally {

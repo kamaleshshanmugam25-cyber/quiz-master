@@ -147,7 +147,7 @@ if os.getenv('DATABASE_URL'):
     DATABASES = {
         'default': {
             'ENGINE': 'djongo',
-            'NAME': 'DMS_Project',
+            'NAME': 'quiz-master',
             'ENFORCE_SCHEMA': False,
             'CLIENT': {
                 'host':'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
@@ -162,7 +162,7 @@ else:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
+            'NAME': 'db.sqlite3',
         }
     }
 

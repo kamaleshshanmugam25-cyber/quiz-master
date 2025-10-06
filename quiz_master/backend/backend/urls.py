@@ -1,3 +1,4 @@
+
 """
 URL configuration for backend project.
 
@@ -15,9 +16,13 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from django.views.generic import RedirectView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path("api/", include("quiz.urls")),
+    # Ensure direct navigation to SPA routes doesn't 404 when served by Django
+    path('participant-bubbles', RedirectView.as_view(url='/', permanent=False)),
+    re_path(r'^participant-bubbles/.*$', RedirectView.as_view(url='/', permanent=False)),
 ]

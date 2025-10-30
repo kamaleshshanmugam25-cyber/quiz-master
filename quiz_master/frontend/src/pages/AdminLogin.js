@@ -12,7 +12,6 @@ import {
   Alert,
   Snackbar
 } from "@mui/material";
-import logo from "../assets/logo.png";
 
 export default function AdminLogin() {
   const [isLoginMode, setIsLoginMode] = useState(true);
@@ -54,6 +53,7 @@ export default function AdminLogin() {
       
       if (response.data.token) {
         localStorage.setItem("authToken", response.data.token);
+        try { localStorage.setItem("adminUsername", String(username || "").trim()); } catch {}
         axios.defaults.headers.common['Authorization'] = `Token ${response.data.token}`;
         navigate("/admin");
       } else {
@@ -62,13 +62,10 @@ export default function AdminLogin() {
         setShowAlert(true);
       }
     } catch (error) {
-      console.error("Login error:", error);
       if (error.response?.status === 400) {
         setAlertMessage("Invalid username or password");
       } else if (error.response?.status === 401) {
         setAlertMessage("Invalid username or password");
-      } else if (error.response?.status === 500) {
-        setAlertMessage("Server error during login. Please try again later.");
       } else {
         setAlertMessage(error.response?.data?.error || "Login failed. Please try again.");
       }
@@ -89,31 +86,6 @@ export default function AdminLogin() {
 
     if (regPassword !== confirmPassword) {
       setAlertMessage("Passwords do not match");
-      setAlertSeverity("error");
-      setShowAlert(true);
-      return;
-    }
-
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setAlertMessage("Please enter a valid email address");
-      setAlertSeverity("error");
-      setShowAlert(true);
-      return;
-    }
-
-    // Basic password validation
-    if (regPassword.length < 8) {
-      setAlertMessage("Password must be at least 8 characters long");
-      setAlertSeverity("error");
-      setShowAlert(true);
-      return;
-    }
-
-    // Basic username validation
-    if (regUsername.length < 3) {
-      setAlertMessage("Username must be at least 3 characters long");
       setAlertSeverity("error");
       setShowAlert(true);
       return;
@@ -147,16 +119,7 @@ export default function AdminLogin() {
         setShowAlert(true);
       }
     } catch (error) {
-      console.error("Registration error:", error);
-      if (error.response?.status === 500) {
-        setAlertMessage("Server error during registration. Please try again later.");
-      } else if (error.response?.status === 400) {
-        setAlertMessage(error.response?.data?.error || "Invalid registration data. Please check your inputs.");
-      } else if (error.response?.status === 409) {
-        setAlertMessage("Username or email already exists. Please use different credentials.");
-      } else {
-        setAlertMessage(error.response?.data?.error || "Registration failed. Please try again.");
-      }
+      setAlertMessage(error.response?.data?.error || "Registration failed. Please try again.");
       setAlertSeverity("error");
       setShowAlert(true);
     } finally {
@@ -189,7 +152,7 @@ export default function AdminLogin() {
         display: "flex",
         justifyContent: "center",
         alignItems: "center",
-        background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+        backgroundColor: "#1D4ED8",
         position: "relative",
       }}
     >
@@ -200,52 +163,60 @@ export default function AdminLogin() {
         sx={{
           padding: 6,
           borderRadius: 4,
-          maxWidth: 400,
+          maxWidth: 560,
           width: "90%",
           textAlign: "center",
           backgroundColor: "#fff",
         }}
       >
-        <div style={{
-          width: "90px",
-          height: "90px",
-          borderRadius: "50%",
-          overflow: "hidden",
-          margin: "0 auto 20px",
-          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-        }}>
-          <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-        </div>
-        <Typography variant="h4" sx={{ mb: 3, fontWeight: "bold", color: "#333" }}>
-          Quiz Master
+        <Typography variant="h4" sx={{ mb: 1.5, fontWeight: 700, color: "#111827" }}>
+          {isLoginMode ? "Login" : "Create account"}
         </Typography>
-        <Typography variant="subtitle1" sx={{ mb: 3, color: "#555" }}>
-          {isLoginMode ? "Admin Login" : "Admin Registration"}
+        <Typography variant="body1" sx={{ mb: 3, color: "#6B7280" }}>
+          {isLoginMode
+            ? "Enter your credentials to access your account"
+            : "Fill in the details to create your admin account"}
         </Typography>
 
         {isLoginMode ? (
           // Login Form
           <Box component="form" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
-            <TextField
-              label="Email or Username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              fullWidth
-              sx={{ mb: 2 }}
-              disabled={loading}
-              required
-            />
-            <TextField
-              label="Password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              fullWidth
-              sx={{ mb: 3 }}
-              disabled={loading}
-              required
-            />
+            <Box sx={{
+              border: "2px solid #FACC15",
+              borderRadius: 2,
+              p: 3,
+              mb: 2.5,
+              bgcolor: "#fff",
+              boxShadow: "0 6px 18px rgba(0,0,0,0.06)"
+            }}>
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Username
+              </Typography>
+              <TextField
+                placeholder="Enter your employee ID"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                fullWidth
+                sx={{ mb: 2 }}
+                disabled={loading}
+                required
+              />
+
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Password
+              </Typography>
+              <TextField
+                placeholder="Enter your password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                fullWidth
+                sx={{ mb: 1 }}
+                disabled={loading}
+                required
+              />
+            </Box>
 
             <Button
               type="submit"
@@ -255,16 +226,17 @@ export default function AdminLogin() {
               disabled={loading}
               sx={{
                 paddingY: 1.5,
-                fontWeight: "bold",
+                fontWeight: 700,
                 fontSize: 16,
                 textTransform: "none",
                 mb: 2,
-                background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+                background: "linear-gradient(90deg, #3B82F6 0%, #1E3A8A 100%)",
+                boxShadow: "0 6px 16px rgba(30,58,138,0.25)",
                 "&:hover": { 
-                  background: "linear-gradient(135deg, #2575fc 0%, #6a11cb 100%)" 
+                  background: "linear-gradient(90deg, #2563EB 0%, #1D4ED8 100%)" 
                 },
                 "&:disabled": {
-                  background: "#ccc"
+                  background: "#93C5FD"
                 }
               }}
             >
@@ -275,12 +247,12 @@ export default function AdminLogin() {
               )}
             </Button>
 
-            <Typography variant="body2" sx={{ color: "#666" }}>
+            <Typography variant="body2" sx={{ color: "#6B7280" }}>
               Don't have an account?{" "}
               <span
                 onClick={switchToRegister}
                 style={{
-                  color: "#6a11cb",
+                  color: "#1D4ED8",
                   cursor: "pointer",
                   fontWeight: 600,
                   textDecoration: "underline"
@@ -289,83 +261,74 @@ export default function AdminLogin() {
                 Register
               </span>
             </Typography>
-
-            <button
-          onClick={() => navigate("/")}
-          style={{
-            width: "100%",
-            padding: "14px 24px",
-            marginTop: 16,
-            borderRadius: 16,
-            border: "2px solid #8b5cf6",
-            background: "#fff",
-            color: "#8b5cf6",
-            fontWeight: 600,
-            cursor: "pointer",
-            fontFamily: "'Inter', 'Poppins', sans-serif",
-            fontSize: 16,
-            transition: "all 0.3s ease",
-            transform: "scale(1)"
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "scale(1.02)";
-            e.currentTarget.style.background = "#8b5cf6";
-            e.currentTarget.style.color = "#fff";
-            e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "scale(1)";
-            e.currentTarget.style.background = "#fff";
-            e.currentTarget.style.color = "#8b5cf6";
-            e.currentTarget.style.boxShadow = "none";
-          }}
-        >
-          Back to Home
-        </button>
           </Box>
         ) : (
           // Register Form
           <Box component="form" onSubmit={(e) => { e.preventDefault(); handleRegister(); }}>
-            <TextField
-    label="Username"
-    type="text"
-    value={regUsername}
-    onChange={(e) => setRegUsername(e.target.value)}
-    fullWidth
-    sx={{ mb: 2 }}
-    disabled={loading}
-    required
-  />
-            <TextField
-              label="Email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              fullWidth
-              sx={{ mb: 2 }}
-              disabled={loading}
-              required
-            />
-            <TextField
-              label="Password"
-              type="password"
-              value={regPassword}
-              onChange={(e) => setRegPassword(e.target.value)}
-              fullWidth
-              sx={{ mb: 2 }}
-              disabled={loading}
-              required
-            />
-            <TextField
-              label="Confirm Password"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              fullWidth
-              sx={{ mb: 3 }}
-              disabled={loading}
-              required
-            />
+            <Box sx={{
+              border: "2px solid #FACC15",
+              borderRadius: 2,
+              p: 3,
+              mb: 2.5,
+              bgcolor: "#fff",
+              boxShadow: "0 6px 18px rgba(0,0,0,0.06)"
+            }}>
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Username
+              </Typography>
+              <TextField
+                placeholder="Choose a username"
+                type="text"
+                value={regUsername}
+                onChange={(e) => setRegUsername(e.target.value)}
+                fullWidth
+                sx={{ mb: 2 }}
+                disabled={loading}
+                required
+              />
+
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Email
+              </Typography>
+              <TextField
+                placeholder="Enter your email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                fullWidth
+                sx={{ mb: 2 }}
+                disabled={loading}
+                required
+              />
+
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Password
+              </Typography>
+              <TextField
+                placeholder="Create a password"
+                type="password"
+                value={regPassword}
+                onChange={(e) => setRegPassword(e.target.value)}
+                fullWidth
+                sx={{ mb: 2 }}
+                disabled={loading}
+                required
+              />
+
+              <Typography sx={{ mb: 1, fontWeight: 600, color: "#111827", textAlign: "left" }}>
+                Confirm Password
+              </Typography>
+              <TextField
+                placeholder="Re-enter your password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                fullWidth
+                sx={{ mb: 1 }}
+                disabled={loading}
+                required
+              />
+            </Box>
 
             <Button
               type="submit"
@@ -375,16 +338,17 @@ export default function AdminLogin() {
               disabled={loading}
               sx={{
                 paddingY: 1.5,
-                fontWeight: "bold",
+                fontWeight: 700,
                 fontSize: 16,
                 textTransform: "none",
                 mb: 2,
-                background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)",
+                background: "linear-gradient(90deg, #3B82F6 0%, #1E3A8A 100%)",
+                boxShadow: "0 6px 16px rgba(30,58,138,0.25)",
                 "&:hover": { 
-                  background: "linear-gradient(135deg, #2575fc 0%, #6a11cb 100%)" 
+                  background: "linear-gradient(90deg, #2563EB 0%, #1D4ED8 100%)" 
                 },
                 "&:disabled": {
-                  background: "#ccc"
+                  background: "#93C5FD"
                 }
               }}
             >
@@ -395,12 +359,12 @@ export default function AdminLogin() {
               )}
             </Button>
 
-            <Typography variant="body2" sx={{ color: "#666" }}>
+            <Typography variant="body2" sx={{ color: "#6B7280" }}>
               Already have an account?{" "}
               <span
                 onClick={switchToLogin}
                 style={{
-                  color: "#6a11cb",
+                  color: "#1D4ED8",
                   cursor: "pointer",
                   fontWeight: 600,
                   textDecoration: "underline"

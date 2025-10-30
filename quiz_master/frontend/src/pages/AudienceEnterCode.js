@@ -3,6 +3,10 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
 import logo from "../assets/logo.png";
+import { 
+  Typography, 
+  fontWeight,
+} from "@mui/material";
 
 export default function AudienceEnterCode() {
   const [code, setCode] = useState("");
@@ -10,17 +14,46 @@ export default function AudienceEnterCode() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
+  // Helper function to check if there's an active session (heartbeat-based) for this session
+  const checkIfActiveSession = (sessionCode) => {
+    try {
+      // Only check for active session heartbeats, not stored session pairs
+      const allKeys = Object.keys(localStorage);
+      const activeSessionKeys = allKeys.filter(key => 
+        key.startsWith(`active_session_${sessionCode}_`) && key.includes('_')
+      );
+      
+      // Check if any of these active sessions have fresh heartbeats
+      for (const key of activeSessionKeys) {
+        try {
+          const sessionData = localStorage.getItem(key);
+          if (sessionData) {
+            const parsed = JSON.parse(sessionData);
+            const lastSeen = Number(parsed?.lastSeen || 0);
+            // Consider active if heartbeat is fresh (<10s)
+            if (lastSeen > 0 && (Date.now() - lastSeen) < 10000) {
+              return true;
+            }
+          }
+        } catch {}
+      }
+      
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   const validateAndProceed = async () => {
     const trimmed = (code || "").trim().toUpperCase();
     if (!trimmed) {
       setError("Please enter a Game Code");
       return;
     }
-    // Client-side guard: if this device already joined this session, redirect
+    // Client-side guard: check if there's an active session for this session
     try {
-      const tokenKey = `joined_token_${trimmed}`;
-      const token = localStorage.getItem(tokenKey);
-      if (token) {
+      const hasActiveSession = checkIfActiveSession(trimmed);
+      if (hasActiveSession) {
         navigate(`/already-joined?code=${encodeURIComponent(trimmed)}`);
         return;
       }
@@ -93,8 +126,10 @@ export default function AudienceEnterCode() {
         }}>
           <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </div>
-        <h1 style={{ marginTop: 0, marginBottom: 8, color: "#1d1d1f" }}>Enter Game Code</h1>
-        <p style={{ marginTop: 0, marginBottom: 24, color: "#666" }}>Join a quiz by entering the Game Code</p>
+        <Typography variant="h4" sx={{ mb: 1, fontWeight: "bold", color: "#333" }}>
+         Quiz Master
+        </Typography>
+        <h5 style={{ mb: 0, marginBottom: 24, fontWeight:600,color: "#333" }}>Participants Join</h5>
         <div style={{ marginBottom: 16 }}>
           <input
             type="text"
@@ -125,9 +160,9 @@ export default function AudienceEnterCode() {
           style={{
             width: "100%",
             padding: "16px 24px",
-            borderRadius: 16,
+            borderRadius: 10,
             border: "none",
-            background: loading ? "#ccc" : "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
+            background: loading ? "#ccc" : "var(--admin-link)",
             color: "#fff",
             fontWeight: 700,
             cursor: loading ? "not-allowed" : "pointer",
@@ -145,10 +180,10 @@ export default function AudienceEnterCode() {
             width: "100%",
             padding: "14px 24px",
             marginTop: 16,
-            borderRadius: 16,
-            border: "2px solid #8b5cf6",
+            borderRadius: 10,
+            borderColor: "var(--admin-button)",
             background: "#fff",
-            color: "#8b5cf6",
+            color: "var(--admin-button)",
             fontWeight: 600,
             cursor: "pointer",
             fontFamily: "'Inter', 'Poppins', sans-serif",
@@ -169,5 +204,3 @@ export default function AudienceEnterCode() {
     </div>
   );
 }
-
-

@@ -1,1009 +1,522 @@
-import React, { useState, useEffect, useMemo} from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
-import { QRCode } from "react-qrcode-logo";
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Container,
-  Grid,
-  IconButton,
-  TextField,
-  Typography,
-  Stack,
-  List,
-  ListItem,
-  ListItemIcon,
-  ListItemText
-} from "@mui/material";
-import AddIcon from "@mui/icons-material/Add";
-import SaveIcon from "@mui/icons-material/Save";
-import SettingsIcon from "@mui/icons-material/Settings";
-import DashboardIcon from "@mui/icons-material/Dashboard";
-import PeopleIcon from "@mui/icons-material/People";
-import AssessmentIcon from "@mui/icons-material/Assessment";
-
-import LogoutIcon from "@mui/icons-material/Logout";
-import logo from "../assets/logo.png";
-import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
+import logo from "../assets/VDlogo.png";
 import AdminSidebar from "../components/AdminSidebar";
 import { useAdminUI } from "../context/AdminUIContext";
+import { useProfile } from "../context/ProfileContext";
 
-function emptyChoice() {
-  return { text: "", is_correct: false, image: null };
-}
+// Added missing MUI imports and icon used in JSX
+import Tooltip from "@mui/material/Tooltip";
+import IconButton from "@mui/material/IconButton";
+import Typography from "@mui/material/Typography";
+import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 
 export default function AdminPanel() {
   const ui = useAdminUI();
-  const [title, setTitle] = useState("");
-  const [questions, setQuestions] = useState([]);
-  const [sessionCode, setSessionCode] = useState(null);
-  const [decorativeElements, setDecorativeElements] = useState([]);
-  const [isQuizSectionCollapsed, setIsQuizSectionCollapsed] = useState(true);
+  const profile = useProfile();
+  const adminName = useMemo(() => {
+    const n = localStorage.getItem("adminName") || localStorage.getItem("username") || "Admin";
+    return typeof n === "string" && n.trim().length > 0 ? n.trim() : "Admin";
+  }, []);
+
+  // Add these to your component state
+  const [users, setUsers] = useState([]); // Your users data
+  const [currentPage, setCurrentPage] = useState(1);
+  const [usersPerPage] = useState(5); // Adjust as needed
+
+  // Calculate current users to display
+  const currentUsers = users.slice(
+    (currentPage - 1) * usersPerPage,
+    currentPage * usersPerPage
+  );
+
+  // Add these to your component state for leaderboard pagination
+  const [leaderboardCurrentPage, setLeaderboardCurrentPage] = useState(1);
+  const [leaderboardPerPage] = useState(5); // Adjust as needed
+
+  // Calculate current leaderboard entries to display
+
   const navigate = useNavigate();
+  const token = useMemo(() => localStorage.getItem("authToken"), []);
 
-  // Read default time limit from admin settings stored globally in localStorage
-  const defaultTimeLimit = useMemo(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem("adminSettings") || "{}");
-      const value = Number(stored?.timeLimit);
-      return Number.isFinite(value) ? value : 0;
-    } catch {
-      return 0;
+  // Dashboard state
+  const [quizzes, setQuizzes] = useState([]);
+  const [selectedQuizId, setSelectedQuizId] = useState(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [participants, setParticipants] = useState([]);
+  const [totalJoined, setTotalJoined] = useState(0);
+  const [presentCount, setPresentCount] = useState(0);
+  const [absentCount, setAbsentCount] = useState(0);
+
+  // Helper: format seconds to MM:SS
+  function formatTime(seconds) {
+    const s = Math.max(0, Number(seconds || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  // Helper: get bar color by percentage
+  function getBarColor(percent) {
+    // percent is 0..100
+    if (percent >= 80) return "#16a34a"; // green-600
+    if (percent >= 60) return "#2563eb"; // blue-600
+    if (percent >= 40) return "#f97316"; // orange-500
+    if (percent >= 20) return "#ef4444"; // red-500
+    return "#6b7280"; // gray-500
+  }
+
+  // Computed values
+  const totalParticipants = totalJoined;
+  const submittedParticipants = participants.filter(p => p.submitted);
+  const highestScore = submittedParticipants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
+  const averageScore = submittedParticipants.length === 0 ? 0 : Math.round((submittedParticipants.reduce((s, p) => s + Number(p.score || 0), 0) / submittedParticipants.length) * 10) / 10;
+
+  const distribution = useMemo(() => {
+    if (submittedParticipants.length === 0) {
+      const ranges = [{ min: 0, max: 999, count: 0 }];
+      const labels = ranges.map(r => `${r.min}-${r.max}`);
+      return { bins: [0], ranges, labels };
     }
-  }, []);
-
-  // PDF upload & preview state
-  const [uploadingPdf, setUploadingPdf] = useState(false);
-  const [pdfError, setPdfError] = useState("");
-  const [parsedPreview, setParsedPreview] = useState([]);
-
-  const handlePdfSelected = async (file) => {
-    if (!file) return;
-    setPdfError("");
-    setUploadingPdf(true);
-    try {
-      const token = localStorage.getItem("authToken");
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch(apiUrl("api/quiz/upload-pdf/"), {
-        method: "POST",
-        headers: {
-          Authorization: `Token ${token}`
-        },
-        body: form
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `Upload failed (${res.status})`);
-      }
-      const data = await res.json();
-      const imported = Array.isArray(data.questions) ? data.questions : [];
-      // Enforce default time if present
-      const normalized = defaultTimeLimit > 0
-        ? imported.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
-        : imported.map(q => ({ ...q, timer_seconds: q.timer_seconds || 20 }));
-      setParsedPreview(normalized);
-      // Also load into editable questions grid so admin can refine directly
-      setQuestions(normalized);
-      // Auto-fill quiz title if provided by backend
-      if (typeof data.title === "string" && data.title.trim().length > 0) {
-        setTitle(data.title.trim());
-      }
-      if (isQuizSectionCollapsed) setIsQuizSectionCollapsed(false);
-    } catch (e) {
-      setPdfError(e.message || "Failed to upload PDF");
-    } finally {
-      setUploadingPdf(false);
-    }
-  };
-
-
-  const removeQuestion = (questionIndex) => {
-    const updated = questions.filter((_, idx) => idx !== questionIndex);
-    setQuestions(updated);
-  };
-
-  const menuItems = [
-    { name: "Dashboard", icon: <DashboardIcon />, onClick: () => console.log("Dashboard clicked") },
-    { name: "Library", icon: <LibraryBooksIcon />, onClick: () => navigate("/admin/quiz-management") },
-    { name: "Users", icon: <PeopleIcon />, onClick: () => console.log("Users clicked") },
-    { name: "Reports", icon: <AssessmentIcon />, onClick: () => console.log("Reports clicked") },
-    { name: "Settings", icon: <SettingsIcon />, onClick: () => console.log("Settings clicked") }
-  ];
-
-  const addQuestion = () =>
-    setQuestions([
-      ...questions,
-      { text: "", timer_seconds: defaultTimeLimit > 0 ? defaultTimeLimit : 20, image: null, choices: [emptyChoice(), emptyChoice()] },
-    ]);
-
-  const updateQuestion = (i, newQ) => {
-    const copy = [...questions];
-    copy[i] = newQ;
-    setQuestions(copy);
-  };
-
-const saveQuiz = async () => {
-  try {
-    const token = localStorage.getItem("authToken");
-    // Enforce default time limit if set for all questions
-    const preparedQuestions = defaultTimeLimit > 0
-      ? questions.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
-      : questions;
-    const payload = { title, questions: preparedQuestions };
-
-    await axios.post(apiUrl("api/quizsets/"), payload, {
-      headers: { Authorization: `Token ${token}` },
+    const maxScore = Math.max(...submittedParticipants.map(p => Number(p.score || 0)), 0);
+    const rangeSize = 1000;
+    const numRanges = Math.max(1, Math.ceil((maxScore + 1) / rangeSize));
+    const bins = new Array(numRanges).fill(0);
+    submittedParticipants.forEach(p => {
+      const score = Math.max(0, Number(p.score || 0));
+      const rangeIndex = Math.min(numRanges - 1, Math.floor(score / rangeSize));
+      bins[rangeIndex] += 1;
     });
-
-    alert("Quiz set created!");
-    
-    // Collapse the quiz creation section and clear the form
-    setIsQuizSectionCollapsed(true);
-    setTitle("");
-    setQuestions([]);
-  } catch (e) {
-    alert("Save failed.");
-  }
-};
-
-const createSession = async () => {
-  try {
-    const token = localStorage.getItem("authToken");
-
-    const r = await axios.post(
-      apiUrl("api/create_session/"),
-      { quiz_id: 1 },
-      { headers: { Authorization: `Token ${token}` } }
-    );
-
-    setSessionCode(r.data.code);
-  } catch (e) {
-    alert("Create session failed.");
-  }
-};
-
-
- useEffect(() => {
-  const fetchQuizSets = async () => {
-    const token = localStorage.getItem("authToken");
-    if (!token) {
-      alert("You are not logged in. Please login first.");
-      navigate("/admin-login");
-      return;
-    }
-
-    try {
-      const response = await axios.get(apiUrl("api/quizsets/"), {
-        headers: { Authorization: `Token ${token}` },
-      });
-      console.log("Fetched quiz sets:", response.data);
-    } catch (err) {
-      console.error(err.response?.data || err.message);
-      if (err.response?.status === 401 || err.response?.status === 403) {
-        localStorage.removeItem("authToken");
-        alert("Session expired. Please log in again.");
-        navigate("/admin-login");
-      }
-    }
-  };
-
-  fetchQuizSets();
-}, [navigate]);
-
-  // Generate decorative elements only once when component mounts
-  useEffect(() => {
-    const generateElements = () => {
-      const elements = [];
-      
-      // Scattered Qs and As (35 elements)
-      for (let i = 0; i < 35; i++) {
-        elements.push({
-          id: `scattered-${i}`,
-          type: 'scattered',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 2
-        });
-      }
-      
-      // Smaller Qs and As (25 elements)
-      for (let i = 0; i < 25; i++) {
-        elements.push({
-          id: `small-${i}`,
-          type: 'small',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 3
-        });
-      }
-      
-      // Large accent Qs and As (15 elements)
-      for (let i = 0; i < 15; i++) {
-        elements.push({
-          id: `large-${i}`,
-          type: 'large',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 4
-        });
-      }
-      
-      // Extra large focal Qs and As (8 elements)
-      for (let i = 0; i < 8; i++) {
-        elements.push({
-          id: `extra-${i}`,
-          type: 'extra',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 5
-        });
-      }
-      
-      setDecorativeElements(elements);
+    const ranges = bins.map((count, i) => ({ min: i * rangeSize, max: (i + 1) * rangeSize - 1, count }));
+    const labels = ranges.map(r => `${r.min}-${r.max}`);
+    return {
+      bins,
+      ranges,
+      labels
     };
-    
-    generateElements();
-  }, []);
+  }, [submittedParticipants]);
 
+  const leaderboard = useMemo(() => {
+    const submitted = participants.filter(p => p.submitted);
+    const sortedSubmitted = [...submitted].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+    const nonSubmitted = participants.filter(p => !p.submitted);
+    const result = [];
+    sortedSubmitted.forEach((p, i) => {
+      result.push({
+        username: p.username || p.name || `User ${i + 1}`,
+        score: Number(p.score || 0),
+        time: formatTime(p.time_seconds || p.time || 0),
+        rank: i + 1,
+        submitted: true
+      });
+    });
+    nonSubmitted.forEach((p) => {
+      result.push({
+        username: p.username || p.name || "Unknown User",
+        score: 0,
+        time: "--",
+        rank: "N/A",
+        submitted: false
+      });
+    });
+    return result;
+  }, [participants]);
 
+  // Calculate current leaderboard entries to display (moved below leaderboard declaration)
+  const currentLeaderboard = leaderboard.slice(
+    (leaderboardCurrentPage - 1) * leaderboardPerPage,
+    leaderboardCurrentPage * leaderboardPerPage
+  );
+
+  useEffect(() => {
+    const fetchQuizSets = async () => {
+      if (!token) {
+        navigate("/admin-login");
+        return;
+      }
+
+      try {
+        const response = await axios.get(apiUrl("api/quizsets/"), {
+          headers: { Authorization: `Token ${token}` },
+        });
+        const list = Array.isArray(response.data) ? response.data : [];
+        setQuizzes(list);
+        if (list.length > 0) setSelectedQuizId(list[0].id);
+      } catch (err) {
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          localStorage.removeItem("authToken");
+          navigate("/admin-login");
+        }
+      }
+    };
+
+    fetchQuizSets();
+  }, [navigate, token]);
+
+  useEffect(() => {
+    if (!selectedQuizId || !token) return;
+    const loadReport = async () => {
+      setLoadingReport(true);
+      setReportError("");
+      try {
+        const url = apiUrl(`api/reports/${selectedQuizId}/`);
+        const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
+        const data = res.data || {};
+        setTotalJoined(Number(data.total_joined || 0));
+        setPresentCount(Number(data.present_count || 0));
+        setAbsentCount(Number(data.absent_count || 0));
+        setParticipants(Array.isArray(data.participants) ? data.participants : []);
+      } catch (e) {
+        setReportError(e.response?.data?.detail || e.message || "Failed to load report");
+      } finally {
+        setLoadingReport(false);
+      }
+    };
+    loadReport();
+  }, [selectedQuizId, token]);
 
   return (
-         <Box sx={{ 
-       minHeight: "100vh",
-        background: "var(--admin-bg)",
-       position: "relative",
-       overflow: "hidden"
-     }}>
-             {/* Fixed Sidebar */}
+    <div className="bg-[var(--admin-bg)] min-h-screen">
+      {/* Sidebar */}
+      <div className="fixed left-0 top-0 h-screen z-50">
         <AdminSidebar />
+      </div>
 
-      {/* Logout Button - Fixed Top Right */}
-      <Box
-        sx={{
-          position: "fixed",
-          top: 20,
-          right: 20,
-          zIndex: 1001
-        }}
-      >
-        <Button
-          variant="outlined"
-          startIcon={<LogoutIcon />}
-          onClick={() => {
-            localStorage.removeItem("authToken");
-            navigate("/admin-login");
-          }}
-          sx={{
-            borderColor: "#dc3545",
-            color: "#dc3545",
-            borderRadius: "25px",
-            px: 3,
-            py: 1.5,
-            fontWeight: 600,
-            background: "rgba(255, 255, 255, 0.95)",
-            backdropFilter: "blur(10px)",
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
-            "&:hover": {
-              borderColor: "#c82333",
-              backgroundColor: "#f8d7da",
-              transform: "translateY(-2px)",
-              boxShadow: "0 6px 16px rgba(0, 0, 0, 0.15)"
-            },
-            transition: "all 0.3s ease"
-          }}
-        >
-          Logout
-        </Button>
-      </Box>
+      {/* Main Content */}
+      <div className="ml-0 md:ml-72 p-4 md:p-6 pb-20">
+        {/* Header */}
+        <div className="text-center mb-6">
+          <div className="flex items-center justify-center gap-4">
+            <img src={logo} alt="Logo" className="w-20 h-20 " />
+            <h1 className="text-4xl font-black text-[#302d2b]">Quiz Master</h1>
+          </div>
+        </div>
 
-             {/* Decorative Background Elements */}  
-                               {/* Decorative Qs and As - Using stored positions */}
-         {decorativeElements.map((element) => {
-           const getStyles = () => {
-             switch (element.type) {
-               case 'scattered':
-                 return {
-                   fontSize: "10px",
-                   color: "rgba(255,255,255,0.8)",
-                   animation: "float 4s ease-in-out infinite"
-                 };
-               case 'small':
-                 return {
-                   fontSize: "8px",
-                   color: "rgba(255,255,255,0.6)",
-                   animation: "float 3s ease-in-out infinite"
-                 };
-               case 'large':
-                 return {
-                   fontSize: "14px",
-                   color: "rgba(255,255,255,0.7)",
-                   animation: "float 5s ease-in-out infinite"
-                 };
-               case 'extra':
-                 return {
-                   fontSize: "18px",
-                   color: "rgba(255,255,255,0.9)",
-                   animation: "float 6s ease-in-out infinite"
-                 };
-               default:
-                 return {};
-             }
-           };
-           
-           return (
-             <Box
-               key={element.id}
-               sx={{
-                 position: "absolute",
-                 top: `${element.top}vh`,
-                 left: `${element.left}vw`,
-                 fontSize: getStyles().fontSize,
-                 fontWeight: "bold",
-                 color: getStyles().color,
-                 display: "flex",
-                 alignItems: "center",
-                 justifyContent: "center",
-                 animation: getStyles().animation,
-                 animationDelay: `${element.animationDelay}s`,
-                 zIndex: 0,
-                 pointerEvents: "none"
-               }}
-             >
-               {element.letter}
-             </Box>
-           );
-         })}
+        {/* Dashboard Grid */}
+        <div>
+          {/* Main Content - 3 columns */}
+          <div className="space-y-6">
+            {/* Analytics Row */}
+              <div className="grid grid-cols-2 gap-6">
+                <div className="bg-white row-span-2 rounded-lg shadow-md p-10">
+              {/* Quiz Selector */}
+                {quizzes.length > 0 && (
+                  <div className="mb-6">
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Select Quiz</label>
+                    <select
+                      value={selectedQuizId || ""}
+                      onChange={(e) => setSelectedQuizId(e.target.value)}
+                      className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {quizzes.map(q => (
+                        <option key={q.id} value={q.id}>{q.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                  <div className="mt-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                      <div className="border border-gray-200 rounded-lg p-2">
+                        <p className="text-xs text-gray-500 mb-1">Quizzes</p>
+                        <p className="text-2xl font-bold">{quizzes.length}</p>
+                      </div>
+                      <div className="border border-gray-200 rounded-lg p-2">
+                        <p className="text-xs text-gray-500 mb-1">Total Participants</p>
+                        <p className="text-2xl font-bold">{totalParticipants}</p>
+                      </div>
+                      <div className="border border-gray-200 rounded-lg p-2">
+                        <p className="text-xs text-gray-500 mb-1">Average Score</p>
+                        <p className="text-2xl font-bold">{averageScore}</p>
+                      </div>
+                      <div className="border border-gray-200 rounded-lg p-2">
+                        <p className="text-xs text-gray-500 mb-1">Highest Score</p>
+                        <p className="text-2xl font-bold">{highestScore}</p>
+                      </div>
+                      <div className="border border-gray-200 rounded-lg p-2">
+                        <p className="text-xs text-gray-500 mb-1">Attended/Total</p>
+                        <p className="text-2xl font-bold">{presentCount}/{totalParticipants}</p>
+                      </div>
+                    </div>
+                    </div>
 
-             <Container 
-         maxWidth="lg" 
-         sx={{ 
-           py: 4, 
-           position: "relative", 
-           zIndex: 1,
-           marginLeft: "auto",
-           marginRight: "auto",
-           paddingLeft: 6,
-           transition: "none"
-         }}
-       >
-        {/* Header Section */}
-        <Box sx={{ textAlign: "center", mb: 4 }}>
-          <div style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            marginBottom: "16px"
-          }}>
-            <div style={{
-              width: "80px",
-              height: "80px",
-              borderRadius: "50%",
-              overflow: "hidden",
-              marginRight: "16px",
-              boxShadow: "0 4px 10px rgba(0,0,0,0.1)"
-            }}>
-              <img src={logo} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </div>
-            <div style={{ textAlign: "left" }}>
-              <h1 style={{ 
-                margin: 0, 
-                fontSize: "2rem", 
-                fontWeight: "900", 
-                fontFamily: "'Montserrat', sans-serif", 
-                color: "#fdad88ff", 
-                borderColor: "#f5eae5ff",
-              }}>
-                Quiz Master
-              </h1>
+                    {/* Quiz Selector & Summary */}
+                    <div className="w-fit ">
+
+                      <div className="flex items-center justify-between mb-3 ">
+                        <Typography variant="h6">Score Distribution</Typography>
+                        <Tooltip title={
+                          <div>
+                            <Typography variant="body2">
+                              <strong>How it works:</strong>
+                            </Typography>
+                            <Typography variant="body2">
+                              • Scores are grouped into ranges automatically
+                            </Typography>
+                            <Typography variant="body2">
+                              • Bar height shows number of participants in each range
+                            </Typography>
+                            <Typography variant="body2">
+                              • Colors indicate performance levels
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 1 }}>
+                              Green: Top 20% | Blue: 20-40% | Orange: 40-60% | Red: 60-80% | Gray: Bottom 20%
+                            </Typography>
+                          </div>
+                        }>
+                          <IconButton size="small">
+                            <HelpOutlineIcon />
+                          </IconButton>
+                        </Tooltip>
+                      </div>
+
+                      {submittedParticipants.length === 0 ? (
+                        <div className="h-48 flex items-center justify-center text-gray-500">
+                          <Typography variant="body1">No score data available</Typography>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="h-48 flex items-end gap-5 pb-1">
+                            {distribution.bins.map((count, i) => {
+                              const maxCount = Math.max(...distribution.bins, 1);
+                              const height = Math.max(5, (count / maxCount) * 100);
+                              const percentage = (count / submittedParticipants.length) * 100;
+                              const barColor = getBarColor(percentage);
+
+                              return (
+                                <div
+                                  key={i}
+                                  className="flex-1 flex flex-col items-center justify-end h-48 transition-all duration-300"
+                                >
+                                  {/* Bar */}
+                                  <Tooltip title={`${distribution.ranges[i].min}-${distribution.ranges[i].max}: ${count} participants (${percentage.toFixed(1)}%)`}>
+                                    <div
+                                      className="w-full rounded-t hover:opacity-80 cursor-help transition-opacity"
+                                      style={{
+                                        backgroundColor: barColor,
+                                        height: `${height}%`,
+                                        minHeight: '20px'
+                                      }}
+                                    />
+                                  </Tooltip>
+
+                                  {/* Count label */}
+                                  <Typography
+                                    variant="caption"
+                                    className="mt-1 font-semibold"
+                                    sx={{ fontSize: '0.7rem' }}
+                                  >
+                                    {count}
+                                  </Typography>
+
+                                  {/* Score range label */}
+                                  <Typography
+                                    variant="caption"
+                                    className="text-center mt-1"
+                                    sx={{
+                                      fontSize: '0.65rem',
+                                      writingMode: distribution.bins.length > 8 ? 'vertical-rl' : 'horizontal',
+                                      textOrientation: 'mixed',
+                                      transform: distribution.bins.length > 8 ? 'rotate(180deg)' : 'none'
+                                    }}
+                                  >
+                                    {distribution.labels[i]}
+                                  </Typography>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Chart Legend */}
+                          <div className="mt-4 pt-3 border-t border-gray-200">
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                              Distribution Summary:
+                            </Typography>
+                            <div className="flex flex-wrap gap-4 text-xs">
+                              <div className="flex items-center gap-1">
+                                <div className="w-3 h-3 rounded-sm bg-green-500"></div>
+                                <span>Top Performers: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 80).reduce((sum, range) => sum + range.count, 0)}</span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <div className="w-3 h-3 rounded-sm bg-blue-500"></div>
+                                <span>Good: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 60 && (distribution.bins[i] / submittedParticipants.length) * 100 < 80).reduce((sum, range) => sum + range.count, 0)}</span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <div className="w-3 h-3 rounded-sm bg-orange-500"></div>
+                                <span>Average: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 40 && (distribution.bins[i] / submittedParticipants.length) * 100 < 60).reduce((sum, range) => sum + range.count, 0)}</span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <div className="w-3 h-3 rounded-sm bg-red-500"></div>
+                                <span>Needs Improvement: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 20 && (distribution.bins[i] / submittedParticipants.length) * 100 < 40).reduce((sum, range) => sum + range.count, 0)}</span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <div className="w-3 h-3 rounded-sm bg-gray-500"></div>
+                                <span>Low: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 < 20).reduce((sum, range) => sum + range.count, 0)}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Statistics */}
+                          <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
+                            <div>
+                              <Typography variant="caption" color="text.secondary">
+                                Total Participants with Scores:
+                              </Typography>
+                              <Typography variant="body2" fontWeight="bold">
+                                {submittedParticipants.length}
+                              </Typography>
+                            </div>
+                            <div>
+                              <Typography variant="caption" color="text.secondary">
+                                Score Range:
+                              </Typography>
+                              <Typography variant="body2" fontWeight="bold">
+                                0 - {highestScore}
+                              </Typography>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                </div>
+                    
+                {/* Sidebar - 1 column */}
+                <div className="space-y-6">
+                  {/* Recent Quizzes */}
+                  <div className="bg-white rounded-lg shadow-md">
+                    <div className="p-6">
+                      <h3 className="text-lg font-semibold mb-4">Recent Quiz Sets</h3>
+                      <div className="space-y-2">
+                        {quizzes.slice(0, 4).map((q) => (
+                          <div key={q.id} className="flex items-center justify-between p-2 border rounded-lg hover:bg-gray-50">
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <svg className="w-5 h-5 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              <p className="text-sm truncate max-w-[180px]">{q.title}</p>
+                            </div>
+                            <button
+                              onClick={() => setSelectedQuizId(q.id)}
+                              className="p-1 hover:bg-gray-100 rounded-full flex-shrink-0"
+                            >
+                              <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+
+                {/* Leaderboard & Users Row */}
+                <div>
+                  {/* Leaderboard with Pagination */}
+                  <div className="bg-white rounded-lg shadow-md">
+                    <div className="p-6">
+                      <div className="flex justify-between items-center mb-4">
+                        <h3 className="text-lg font-semibold">Leaderboard</h3>
+                        <div className="text-sm text-gray-500">
+                          Showing {((leaderboardCurrentPage - 1) * leaderboardPerPage) + 1} to {Math.min(leaderboardCurrentPage * leaderboardPerPage, leaderboard.length)} of {leaderboard.length} participants
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse bg-white">
+                          <thead>
+                            <tr className="bg-gray-50">
+                              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Rank</th>
+                              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Username</th>
+                              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Score</th>
+                              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Time</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {currentLeaderboard.length === 0 ? (
+                              <tr>
+                                <td colSpan={4} className="px-4 py-8 text-center text-gray-500">No participants yet</td>
+                              </tr>
+                            ) : (
+                              currentLeaderboard.map((row, index) => (
+                                <tr key={index} className={`border-t ${row.submitted ? '' : 'bg-amber-50'}`}>
+                                  <td className="px-4 py-3 text-sm font-medium">#{row.rank}</td>
+                                  <td className="px-4 py-3 text-sm">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-6 h-6 bg-gray-200 rounded-full flex items-center justify-center text-xs font-medium">
+                                        {row.username?.charAt(0)?.toUpperCase() || 'U'}
+                                      </div>
+                                      {row.username}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-sm text-right">{row.score}</td>
+                                  <td className="px-4 py-3 text-sm text-right">{row.time}</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Leaderboard Pagination */}
+                      {leaderboard.length > leaderboardPerPage && (
+                        <div className="flex items-center justify-between border-t pt-4 mt-4">
+                          <div className="text-sm text-gray-500">
+                            Page {leaderboardCurrentPage} of {Math.ceil(leaderboard.length / leaderboardPerPage)}
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() => setLeaderboardCurrentPage(prev => Math.max(prev - 1, 1))}
+                              disabled={leaderboardCurrentPage === 1}
+                              className="px-3 py-1 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              Previous
+                            </button>
+                            {Array.from({ length: Math.ceil(leaderboard.length / leaderboardPerPage) }, (_, i) => i + 1)
+                              .filter(page =>
+                                page === 1 ||
+                                page === Math.ceil(leaderboard.length / leaderboardPerPage) ||
+                                Math.abs(page - leaderboardCurrentPage) <= 1
+                              )
+                              .map((page, index, array) => (
+                                <div key={page} className="flex items-center">
+                                  {index > 0 && array[index - 1] !== page - 1 && (
+                                    <span className="px-2 text-gray-500">...</span>
+                                  )}
+                                  <button
+                                    onClick={() => setLeaderboardCurrentPage(page)}
+                                    className={`px-3 py-1 border rounded-lg text-sm ${
+                                      leaderboardCurrentPage === page
+                                        ? 'bg-blue-500 text-white border-blue-500'
+                                        : 'border-gray-300 hover:bg-gray-50'
+                                    }`}
+                                  >
+                                    {page}
+                                  </button>
+                                </div>
+                              ))
+                            }
+                            <button
+                              onClick={() => setLeaderboardCurrentPage(prev => Math.min(prev + 1, Math.ceil(leaderboard.length / leaderboardPerPage)))}
+                              disabled={leaderboardCurrentPage === Math.ceil(leaderboard.length / leaderboardPerPage)}
+                              className="px-3 py-1 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              Next
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
             </div>
           </div>
-        </Box>
-
-        {/* Main Quiz Creation Card */}
-        <Box sx={{ 
-          display: "flex", 
-          justifyContent: "center", 
-          width: "100%",
-          mb: 4
-        }}>
-          {!isQuizSectionCollapsed ? (
-            <Card sx={{ 
-              maxWidth: 800, 
-              width: "100%",
-              borderRadius: 3,
-              boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-              background: "rgba(255,255,255,0.98)",
-              backdropFilter: "blur(10px)",
-              border: "1px solid rgba(255,255,255,0.2)"
-            }}>
-              <CardContent sx={{ p: 4 }}>
-                <Typography variant="h5" sx={{ 
-                  mb: 3, 
-                  color: "#1e3a8a", 
-                  fontWeight: 600,
-                  textAlign: "center"
-                }}>
-                  Create New Quiz
-                </Typography>
-                
-                <TextField
-                  fullWidth
-                  label="Quiz Title"
-                  placeholder="Enter Quiz Title..."
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      saveQuiz();
-                    }
-                  }}
-                  sx={{ 
-                    mb: 3,
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 2,
-                      "&:hover .MuiOutlinedInput-notchedOutline": {
-                        borderColor: "#6a11cb"
-                      }
-                    }
-                  }}
-                  required
-                />
-                
-                <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
-                  {/* PDF Upload */}
-                  <Button
-                    component="label"
-                    variant="outlined"
-                    disabled={uploadingPdf}
-                    sx={{
-                      borderRadius: "25px",
-                      px: 3,
-                      py: 1.5,
-                      fontWeight: 600
-                    }}
-                  >
-                    {uploadingPdf ? "Uploading..." : "Upload PDF"}
-                    <input
-                      type="file"
-                      accept="application/pdf"
-                      hidden
-                      onChange={(e) => handlePdfSelected(e.target.files && e.target.files[0])}
-                    />
-                  </Button>
-                  <Button 
-                    variant="contained" 
-                    startIcon={<AddIcon />} 
-                    onClick={addQuestion}
-                    sx={{
-                      background: "#3b82f6",
-                      borderRadius: "25px",
-                      px: 3,
-                      py: 1.5,
-                      fontWeight: 600,
-                      boxShadow: "0 4px 12px rgba(59, 130, 246, 0.3)",
-                      "&:hover": {
-                        background: "#2563eb",
-                        transform: "translateY(-2px)",
-                        boxShadow: "0 6px 16px rgba(59, 130, 246, 0.4)"
-                      },
-                      transition: "all 0.3s ease"
-                    }}
-                  >
-                    Add Question
-                  </Button>
-                  <Button 
-                    variant="contained" 
-                    startIcon={<SaveIcon />} 
-                    onClick={saveQuiz}
-                    sx={{
-                      background: "#10b981",
-                      borderRadius: "25px",
-                      px: 3,
-                      py: 1.5,
-                      fontWeight: 600,
-                      boxShadow: "0 4px 12px rgba(16, 185, 129, 0.3)",
-                      "&:hover": {
-                        background: "#059669",
-                        transform: "translateY(-2px)",
-                        boxShadow: "0 6px 16px rgba(16, 185, 129, 0.4)"
-                      },
-                      transition: "all 0.3s ease"
-                    }}
-                  >
-                    Save Quiz
-                  </Button>
-                </Stack>
-                {pdfError && (
-                  <Typography variant="body2" sx={{ color: "#b91c1c", mt: 1, textAlign: "center" }}>
-                    {pdfError}
-                  </Typography>
-                )}
-                {/* Parsed Preview Table (editable) */}
-                {parsedPreview.length > 0 && (
-                  <Box sx={{ mt: 3 }}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1, color: "#111827" }}>
-                      Parsed Questions Preview (Editable)
-                    </Typography>
-                    <Box sx={{
-                      border: "1px solid #e5e7eb",
-                      borderRadius: 2,
-                      overflowX: "auto"
-                    }}>
-                      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                        <thead>
-                          <tr style={{ background: "#f9fafb" }}>
-                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Question</th>
-                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Choices</th>
-                            <th style={{ textAlign: "left", padding: 12, borderBottom: "1px solid #e5e7eb" }}>Timer (s)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {questions.map((q, qi) => (
-                            <tr key={qi}>
-                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6", minWidth: 260 }}>
-                                <TextField
-                                  fullWidth
-                                  value={q.text}
-                                  onChange={(e) => updateQuestion(qi, { ...q, text: e.target.value })}
-                                  size="small"
-                                />
-                              </td>
-                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>
-                                <Stack spacing={1}>
-                                  {q.choices.map((c, ci) => (
-                                    <Stack key={ci} direction="row" spacing={1} alignItems="center">
-                                      <Checkbox
-                                        checked={c.is_correct}
-                                        onChange={(e) => {
-                                          const nc = q.choices.map((x, idx) => idx === ci ? { ...x, is_correct: e.target.checked } : x);
-                                          updateQuestion(qi, { ...q, choices: nc });
-                                        }}
-                                        sx={{ p: 0.5 }}
-                                      />
-                                      <TextField
-                                        value={c.text}
-                                        onChange={(e) => {
-                                          const nc = q.choices.map((x, idx) => idx === ci ? { ...x, text: e.target.value } : x);
-                                          updateQuestion(qi, { ...q, choices: nc });
-                                        }}
-                                        size="small"
-                                        sx={{ flexGrow: 1 }}
-                                      />
-                                    </Stack>
-                                  ))}
-                                </Stack>
-                              </td>
-                              <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6", minWidth: 140 }}>
-                                {defaultTimeLimit > 0 ? (
-                                  <TextField
-                                    value={defaultTimeLimit}
-                                    size="small"
-                                    InputProps={{ readOnly: true }}
-                                    disabled
-                                  />
-                                ) : (
-                                  <TextField
-                                    type="number"
-                                    value={q.timer_seconds}
-                                    size="small"
-                                    onChange={(e) => updateQuestion(qi, { ...q, timer_seconds: Number(e.target.value) })}
-                                    sx={{ width: 120 }}
-                                  />
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </Box>
-                  </Box>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <Card sx={{ 
-              maxWidth: 800, 
-              width: "100%",
-              borderRadius: 3,
-              boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-              background: "rgba(255,255,255,0.98)",
-              backdropFilter: "blur(10px)",
-              border: "1px solid rgba(255,255,255,0.2)"
-            }}>
-              <CardContent sx={{ p: 4, textAlign: "center" }}>
-                <Typography variant="h5" sx={{ 
-                  mb: 3, 
-                  color: "#1e3a8a", 
-                  fontWeight: 600
-                }}>
-                  Quiz Saved Successfully!
-                </Typography>
-                <Typography variant="body1" sx={{ 
-                  mb: 3, 
-                  color: "#6b7280"
-                }}>
-                  Your quiz has been created and saved. Click below to create another quiz.
-                </Typography>
-                <Button 
-                  variant="contained" 
-                  startIcon={<AddIcon />} 
-                  onClick={() => setIsQuizSectionCollapsed(false)}
-                  sx={{
-                    background: "#6a11cb",
-                    borderRadius: "25px",
-                    px: 4,
-                    py: 1.5,
-                    fontWeight: 600,
-                    boxShadow: "0 4px 12px rgba(106, 17, 203, 0.3)",
-                    "&:hover": {
-                      background: "#5a0bb8",
-                      transform: "translateY(-2px)",
-                      boxShadow: "0 6px 16px rgba(106, 17, 203, 0.4)"
-                    },
-                    transition: "all 0.3s ease"
-                  }}
-                >
-                  Create New Quiz
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-        </Box>
-
-                 {/* Questions Grid */}
-         {!isQuizSectionCollapsed && (
-           <Box sx={{ 
-             display: "grid", 
-             gridTemplateColumns: { 
-               xs: "1fr", 
-               sm: "repeat(2, 1fr)", 
-               md: "repeat(3, 1fr)" 
-             }, 
-             gap: 3,
-             width: "1300px",
-             maxWidth: "1500px",
-             justifyItems: "flex"
-           }}>
-             {questions.map((q, i) => (
-             <Box key={i} sx={{ width: "100%", minWidth: 0 }}>
-              <Card sx={{ 
-                borderRadius: 3,
-                boxShadow: "0 8px 25px rgba(0,0,0,0.2)",
-                background: "rgba(255,255,255,0.95)",
-                backdropFilter: "blur(10px)",
-                border: "1px solid rgba(255,255,255,0.3)",
-                transition: "all 0.3s ease",
-                width: "100%",
-                "&:hover": {
-                  transform: "translateY(-5px)",
-                  boxShadow: "0 12px 35px rgba(0,0,0,0.25)"
-                }
-              }}>
-                <CardContent sx={{ p: 3 }}>
-                  <Typography variant="h6" sx={{ 
-                    mb: 2, 
-                    color: "#1e3a8a", 
-                    fontWeight: 600 
-                  }}>
-                    Question {i + 1}
-                  </Typography>
-                  
-                  <TextField
-                    fullWidth
-                    label="Question Text"
-                    value={q.text}
-                    onChange={(e) => updateQuestion(i, { ...q, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        saveQuiz();
-                      }
-                    }}
-                    sx={{ mb: 2 }}
-                    required
-                  />
-
-                  {/* Optional Image Upload for Question */}
-                  <Box sx={{ mb: 2 }}>
-                    <Typography variant="body2" sx={{ color: "#6b7280", mb: 1, fontWeight: 600 }}>
-                      Question Image (optional)
-                    </Typography>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files && e.target.files[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          // Store as data URL in question.image (optional field)
-                          updateQuestion(i, { ...q, image: reader.result });
-                        };
-                        reader.readAsDataURL(file);
-                      }}
-                      style={{ display: "block" }}
-                    />
-
-                    {q.image && (
-                      <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 2 }}>
-                        <img
-                          src={q.image}
-                          alt="Question preview"
-                          style={{
-                            maxWidth: 160,
-                            maxHeight: 100,
-                            borderRadius: 8,
-                            border: "1px solid #e5e7eb",
-                            objectFit: "cover"
-                          }}
-                        />
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="error"
-                          onClick={() => updateQuestion(i, { ...q, image: null })}
-                        >
-                          Remove
-                        </Button>
-                      </Box>
-                    )}
-                  </Box>
-                  
-                  {defaultTimeLimit > 0 ? (
-                    <TextField
-                      type="number"
-                      label="Timer (seconds)"
-                      value={defaultTimeLimit}
-                      InputProps={{ readOnly: true }}
-                      disabled
-                      sx={{ mb: 2, width: "150px" }}
-                      helperText="Using admin default time limit"
-                    />
-                  ) : (
-                    <TextField
-                      type="number"
-                      label="Timer (seconds)"
-                      value={q.timer_seconds}
-                      inputProps={{ min: 5, max: 300 }}
-                      onChange={(e) =>
-                        updateQuestion(i, { ...q, timer_seconds: Number(e.target.value) })
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          saveQuiz();
-                        }
-                      }}
-                      sx={{ mb: 2, width: "150px" }}
-                    />
-                  )}
-                  
-                  <Typography variant="subtitle1" sx={{ 
-                    mb: 2, 
-                    color: "#374151", 
-                    fontWeight: 600 
-                  }}>
-                    Choices:
-                  </Typography>
-                  
-                  <Stack spacing={2} sx={{ mb: 2 }}>
-                    {q.choices.map((c, ci) => (
-                      <Box key={ci} sx={{ mb: 1.5 }}>
-                        <Stack direction="row" spacing={2} alignItems="center">
-                          <TextField
-                            label={`Choice ${ci + 1}`}
-                            value={c.text}
-                            onChange={(e) => {
-                              const nc = q.choices.map((x, idx) =>
-                                idx === ci ? { ...x, text: e.target.value } : x
-                              );
-                              updateQuestion(i, { ...q, choices: nc });
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                saveQuiz();
-                              }
-                            }}
-                            sx={{ flexGrow: 1 }}
-                          />
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                            <Checkbox
-                              checked={c.is_correct}
-                              onChange={(e) => {
-                                const nc = q.choices.map((x, idx) =>
-                                  idx === ci ? { ...x, is_correct: e.target.checked } : x
-                                );
-                                updateQuestion(i, { ...q, choices: nc });
-                              }}
-                              sx={{ color: "#10b981" }}
-                            />
-                            <Typography variant="body2" sx={{ color: "#6b7280" }}>
-                              Correct
-                            </Typography>
-                          </Box>
-                        </Stack>
-
-                        {/* Optional Image Upload for Choice */}
-                        <Box sx={{ mt: 1 }}>
-                          <Typography variant="body2" sx={{ color: "#6b7280", mb: 0.5, fontWeight: 600 }}>
-                            Choice Image (optional)
-                          </Typography>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const file = e.target.files && e.target.files[0];
-                              if (!file) return;
-                              const reader = new FileReader();
-                              reader.onload = () => {
-                                const nc = q.choices.map((x, idx) =>
-                                  idx === ci ? { ...x, image: reader.result } : x
-                                );
-                                updateQuestion(i, { ...q, choices: nc });
-                              };
-                              reader.readAsDataURL(file);
-                            }}
-                            style={{ display: "block" }}
-                          />
-
-                          {c.image && (
-                            <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 2 }}>
-                              <img
-                                src={c.image}
-                                alt={`Choice ${ci + 1} preview`}
-                                style={{
-                                  maxWidth: 120,
-                                  maxHeight: 80,
-                                  borderRadius: 8,
-                                  border: "1px solid #e5e7eb",
-                                  objectFit: "cover"
-                                }}
-                              />
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="error"
-                                onClick={() => {
-                                  const nc = q.choices.map((x, idx) =>
-                                    idx === ci ? { ...x, image: null } : x
-                                  );
-                                  updateQuestion(i, { ...q, choices: nc });
-                                }}
-                              >
-                                Remove
-                              </Button>
-                            </Box>
-                          )}
-                        </Box>
-                      </Box>
-                    ))}
-
-                    {/* Footer actions: Add Choice (left) and Cancel (right) */}
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                      <Button
-                        size="small"
-                        variant="text"
-                        onClick={() => {
-                          const nc = [...q.choices, emptyChoice()];
-                          updateQuestion(i, { ...q, choices: nc });
-                        }}
-                        sx={{ 
-                          color: "#6a11cb",
-                          fontWeight: 600,
-                          "&:hover": {
-                            background: "rgba(106, 17, 203, 0.1)"
-                          }
-                        }}
-                      >
-                        + Add Choice
-                      </Button>
-
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => removeQuestion(i)}
-                        sx={{
-                          borderColor: "#ef4444",
-                          color: "#ef4444",
-                          px: 2,
-                          py: 0.75,
-                          borderRadius: "8px",
-                          fontWeight: 600,
-                          transition: "all 0.2s ease",
-                          "&:hover": {
-                            backgroundColor: "#ef4444",
-                            borderColor: "#ef4444",
-                            color: "#fff"
-                          }
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </Box>
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Box>
-          ))}
-           </Box>
-         )}
-
-        {/* Session Section */}
-        {sessionCode && (
-                     <Box sx={{ 
-             mt: 6, 
-             textAlign: "center",
-             background: "rgba(255,255,255,0.95)",
-             borderRadius: 3,
-             p: 4,
-             backdropFilter: "blur(10px)",
-             boxShadow: "0 8px 25px rgba(0,0,0,0.2)",
-             border: "1px solid rgba(255,255,255,0.3)"
-           }}>
-            <Typography variant="h5" sx={{ 
-              mb: 2, 
-              color: "#1e3a8a", 
-              fontWeight: 600 
-            }}>
-              Session Code: <strong>{sessionCode}</strong>
-            </Typography>
-            
-            <Box sx={{ mt: 3, mb: 3 }}>
-              <QRCode value={`${window.location.origin}/join/details?code=${sessionCode}`} size={180} />
-            </Box>
-            
-            <Button
-              variant="outlined"
-              onClick={() => navigate(`/result/${sessionCode}`)}
-              sx={{
-                borderColor: "#6a11cb",
-                color: "#6a11cb",
-                borderRadius: "25px",
-                px: 3,
-                py: 1.5,
-                fontWeight: 600,
-                "&:hover": {
-                  borderColor: "#5a0bb8",
-                  backgroundColor: "rgba(106, 17, 203, 0.1)",
-                  transform: "translateY(-2px)"
-                },
-                transition: "all 0.3s ease"
-              }}
-            >
-              Open Results (Host)
-            </Button>
-          </Box>
-        )}
-      </Container>
-
-      {/* Mascot Speech Bubble - Bottom Right */}
-      <Box sx={{
-        position: "fixed",
-        bottom: 20,
-        right: 20,
-        zIndex: 10
-      }}>
-        
-      </Box>
-
-      <style jsx>{`
-        @keyframes float {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-10px); }
-        }
-      `}</style>
-    </Box>
+        </div>
+      </div>
+    </div>
   );
 }

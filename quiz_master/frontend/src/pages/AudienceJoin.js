@@ -1,20 +1,61 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { apiUrl } from "../config";
 import axios from "axios";
 import logo from "../assets/logo.png";
+import { useProfile } from "../context/ProfileContext";
+import { AVATARS } from "../assets/Avatar";
 
 export default function AudienceJoin() {
+  const profile = useProfile();
   const [username, setUsername] = useState("");
   const [sessionId, setSessionId] = useState("");
-  const [selectedAvatar, setSelectedAvatar] = useState(0); // Default to first avatar
+  const [selectedAvatar, setSelectedAvatar] = useState(profile?.selectedAvatar ?? 0); // Default to first avatar
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [profileImage, setProfileImage] = useState(profile?.profileImage ?? null); // data URL for chosen profile image
+  const [showSetProfile, setShowSetProfile] = useState(false);
+  // Modal avatar selection state
+  const [modalSelectedAvatar, setModalSelectedAvatar] = useState(profile?.selectedAvatar ?? 0);
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const avatarScrollRef = useRef(null);
+  // Mutually exclusive profile selection
+  const [profileType, setProfileType] = useState(null); // 'image' | 'avatar' | null
   const [loading, setLoading] = useState(false);
   const [usernameError, setUsernameError] = useState("");
   const [isCheckingUsername, setIsCheckingUsername] = useState(false);
   const [usernameValid, setUsernameValid] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  // Helper function to check if there's an active session (heartbeat-based) for this session
+  const checkIfActiveSession = (sessionCode) => {
+    try {
+      // Only check for active session heartbeats, not stored session pairs
+      const allKeys = Object.keys(localStorage);
+      const activeSessionKeys = allKeys.filter(key => 
+        key.startsWith(`active_session_${sessionCode}_`) && key.includes('_')
+      );
+      
+      // Check if any of these active sessions have fresh heartbeats
+      for (const key of activeSessionKeys) {
+        try {
+          const sessionData = localStorage.getItem(key);
+          if (sessionData) {
+            const parsed = JSON.parse(sessionData);
+            const lastSeen = Number(parsed?.lastSeen || 0);
+            // Consider active if heartbeat is fresh (<10s)
+            if (lastSeen > 0 && (Date.now() - lastSeen) < 10000) {
+              return true;
+            }
+          }
+        } catch {}
+      }
+      
+      return false;
+    } catch {
+      return false;
+    }
+  };
 
   // Extract session code from URL parameters
   useEffect(() => {
@@ -30,12 +71,11 @@ export default function AudienceJoin() {
     if (!codeFromUrl) {
       navigate('/join');
     }
-    // If already joined on this device, redirect immediately
+    // Check if there's an active session for this session
     if (codeFromUrl) {
-      const tokenKey = `joined_token_${codeFromUrl.toUpperCase()}`;
       try {
-        const token = localStorage.getItem(tokenKey);
-        if (token) {
+        const hasActiveSession = checkIfActiveSession(codeFromUrl.toUpperCase());
+        if (hasActiveSession) {
           navigate(`/already-joined?code=${encodeURIComponent(codeFromUrl.toUpperCase())}`);
         }
       } catch {}
@@ -103,6 +143,23 @@ export default function AudienceJoin() {
       return;
     }
     
+    // Single-tab guard: if another tab for this user+session has a fresh heartbeat, block
+    try {
+      const sessionKey = `active_session_${sessionId.trim()}_${username.trim()}`;
+      const raw = localStorage.getItem(sessionKey);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          const lastSeen = Number(parsed?.lastSeen || 0);
+          if (lastSeen > 0 && (Date.now() - lastSeen) < 5000) {
+            alert("You already have this session open in another tab. Please use your original tab.");
+            navigate(`/already-joined?code=${encodeURIComponent(sessionId.trim())}`);
+            return;
+          }
+        } catch {}
+      }
+    } catch {}
+    
     setLoading(true);
     try {
       // First check if quiz has already started
@@ -128,13 +185,29 @@ export default function AudienceJoin() {
       
       if (response.data) {
         sessionStorage.setItem("playerName", username.trim());
-sessionStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
-sessionStorage.setItem("sessionId", sessionId.trim());
-sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
-sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+        sessionStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
+        sessionStorage.setItem("sessionId", sessionId.trim());
+        sessionStorage.setItem("selectedAvatar", selectedAvatar.toString());
+        sessionStorage.setItem(`selectedAvatar_${sessionId.trim()}`, selectedAvatar.toString());
+
+ // Persist chosen profile image if any (and sync to global context)
+ if (profileImage) {
+   try {
+     sessionStorage.setItem("profileImage", profileImage);
+     sessionStorage.setItem(`profileImage_${sessionId.trim()}`, profileImage);
+     sessionStorage.setItem(`profileImage_${sessionId.trim()}_${username.trim()}` , profileImage);
+     localStorage.setItem(`profileImage_${sessionId.trim()}_${username.trim()}` , profileImage);
+   } catch {}
+   profile?.setProfileImage?.(profileImage, { sessionCode: sessionId.trim() });
+ } else {
+   // If no image, ensure avatar selection is reflected globally
+   profile?.setSelectedAvatar?.(selectedAvatar, { sessionCode: sessionId.trim() });
+ }
 
 // ✅ persist playerName in localStorage too
 localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
+// also persist avatar by user for consistency
+localStorage.setItem(`selectedAvatar_${sessionId.trim()}_${username.trim()}`, String(selectedAvatar));
 
         // Create a per-session device token to prevent re-entry from URL
         try {
@@ -145,11 +218,32 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
           }
         } catch {}
 
-        // Notify other tabs that this user is joining (single-tab restriction)
-        const sessionKey = `active_session_${sessionId.trim()}_${username.trim()}`;
-        const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        localStorage.setItem(sessionKey, tabId);
+        // Store username+session pair for rejoin validation
+        try {
+          const sessionPairKey = `joined_session_${sessionId.trim()}_${username.trim()}`;
+          const sessionPairData = JSON.stringify({
+            sessionCode: sessionId.trim(),
+            username: username.trim(),
+            joinedAt: Date.now(),
+            avatarId: selectedAvatar,
+            profileImage: profileImage
+          });
+          localStorage.setItem(sessionPairKey, sessionPairData);
+        } catch {}
+
+        // Mark this tab as active for this session+username (Lobby will maintain heartbeat)
+        try {
+          const sessionKey = `active_session_${sessionId.trim()}_${username.trim()}`;
+          const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+          const payload = JSON.stringify({ tabId, lastSeen: Date.now() });
+          localStorage.setItem(sessionKey, payload);
+        } catch {}
         
+        // Notify audience displays and result pages to refresh
+        try {
+          window.dispatchEvent(new CustomEvent('profile:updated', { detail: { username: username.trim(), sessionCode: sessionId.trim() } }));
+        } catch {}
+
         navigate(`/lobby/${encodeURIComponent(sessionId)}`);
       }
     } catch (error) {
@@ -167,512 +261,21 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
     }
   };
 
-  // Avatar options - 10 different human-style 3D avatars (enhanced for professional look)
-  const avatarOptions = [
-    { 
-      id: 0, 
-      name: "Classic", 
-      color: "#FF6B6B", 
-      style: "classic",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          {/* Face with 3D shading */}
-          <defs>
-            <radialGradient id="faceGradient0" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient0" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#A0522D"/>
-              <stop offset="100%" stopColor="#8B4513"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient0)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with volume */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 50 70 55 L30 55 Q25 50 25 40" fill="url(#hairGradient0)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 50 70 55 L30 55 Q25 50 25 40" fill="none" stroke="#654321" strokeWidth="0.5"/>
-          {/* Eyes with depth */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#654321" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#654321" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with 3D effect */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#4A90E2"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#357ABD" strokeWidth="1"/>
-          {/* Shirt collar */}
-          <path d="M40 70 Q50 68 60 70" stroke="#357ABD" strokeWidth="2" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 1, 
-      name: "Modern", 
-      color: "#4ECDC4", 
-      style: "modern",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient1" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient1" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#34495E"/>
-              <stop offset="100%" stopColor="#2C3E50"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient1)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with modern cut */}
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 65 60 L35 60 Q25 55 25 40" fill="url(#hairGradient1)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 65 60 L35 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Modern glasses */}
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="50" y1="40" x2="50" y2="40" stroke="#34495E" strokeWidth="2"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with modern shirt */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#E74C3C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#C0392B" strokeWidth="1"/>
-          {/* Shirt pattern */}
-          <path d="M40 75 Q50 73 60 75" stroke="#C0392B" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#C0392B" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 2, 
-      name: "Elegant", 
-      color: "#45B7D1", 
-      style: "elegant",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient2" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient2" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#9B59B6"/>
-              <stop offset="100%" stopColor="#8E44AD"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient2)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with elegant style */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient2)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#7D3C98" strokeWidth="0.5"/>
-          {/* Hair accessory */}
-          <circle cx="50" cy="25" r="3" fill="#F1C40F"/>
-          <circle cx="50" cy="25" r="3" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          {/* Eyes with elegance */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Eyelashes */}
-          <path d="M38 35 L40 37 L42 35" stroke="#000" strokeWidth="1"/>
-          <path d="M56 35 L58 37 L60 35" stroke="#000" strokeWidth="1"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#8E44AD" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#8E44AD" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with elegant dress */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#3498DB"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#2980B9" strokeWidth="1"/>
-          {/* Dress details */}
-          <path d="M40 75 Q50 73 60 75" stroke="#2980B9" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#2980B9" strokeWidth="1" fill="none"/>
-          <path d="M40 85 Q50 83 60 85" stroke="#2980B9" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 3, 
-      name: "Bold", 
-      color: "#96CEB4", 
-      style: "bold",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient3" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient3" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#E67E22"/>
-              <stop offset="100%" stopColor="#D35400"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient3)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with bold style */}
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient3)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#BA4A00" strokeWidth="0.5"/>
-          {/* Beard */}
-          <path d="M35 55 Q50 65 65 55" fill="url(#hairGradient3)"/>
-          <path d="M35 55 Q50 65 65 55" fill="none" stroke="#BA4A00" strokeWidth="0.5"/>
-          {/* Eyes with intensity */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#E67E22" strokeWidth="2"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#E67E22" strokeWidth="2"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with bold shirt */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#27AE60"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#1E8449" strokeWidth="1"/>
-          {/* Shirt pattern */}
-          <path d="M40 75 Q50 73 60 75" stroke="#1E8449" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#1E8449" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 4, 
-      name: "Vibrant", 
-      color: "#FFEAA7", 
-      style: "vibrant",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient4" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient4" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#F39C12"/>
-              <stop offset="100%" stopColor="#E67E22"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient4)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with vibrant highlights */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient4)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          {/* Hair highlights */}
-          <path d="M30 25 Q50 30 70 25" stroke="#F1C40F" strokeWidth="3"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Glasses */}
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#E67E22" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#E67E22" strokeWidth="2"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with vibrant shirt */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#E74C3C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#C0392B" strokeWidth="1"/>
-          {/* Shirt pattern */}
-          <path d="M40 75 Q50 73 60 75" stroke="#C0392B" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#C0392B" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 5, 
-      name: "Sophisticated", 
-      color: "#DDA0DD", 
-      style: "sophisticated",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient5" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient5" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#34495E"/>
-              <stop offset="100%" stopColor="#2C3E50"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient5)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with sophisticated style */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient5)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          {/* Hat */}
-          <ellipse cx="50" cy="25" rx="20" ry="8" fill="#2C3E50"/>
-          <ellipse cx="50" cy="25" rx="20" ry="8" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Monocle */}
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="66" y1="40" x2="70" y2="40" stroke="#34495E" strokeWidth="2"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Mustache */}
-          <path d="M40 50 Q50 52 60 50" fill="#2C3E50"/>
-          {/* Body with sophisticated suit */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#8E44AD"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#7D3C98" strokeWidth="1"/>
-          {/* Suit details */}
-          <path d="M40 75 Q50 73 60 75" stroke="#7D3C98" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#7D3C98" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 6, 
-      name: "Dynamic", 
-      color: "#98D8C8", 
-      style: "dynamic",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient6" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient6" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#16A085"/>
-              <stop offset="100%" stopColor="#138D75"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient6)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with dynamic spikes */}
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient6)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#0E6655" strokeWidth="0.5"/>
-          {/* Hair spikes */}
-          <path d="M30 20 L35 15 L40 20" fill="url(#hairGradient6)"/>
-          <path d="M45 18 L50 13 L55 18" fill="url(#hairGradient6)"/>
-          <path d="M60 20 L65 15 L70 20" fill="url(#hairGradient6)"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Sunglasses */}
-          <rect x="38" y="35" width="8" height="4" rx="2" fill="#000"/>
-          <rect x="54" y="35" width="8" height="4" rx="2" fill="#000"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#16A085" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#16A085" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with dynamic shirt */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#1ABC9C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#16A085" strokeWidth="1"/>
-          {/* Shirt pattern */}
-          <path d="M40 75 Q50 73 60 75" stroke="#16A085" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#16A085" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 7, 
-      name: "Creative", 
-      color: "#F7DC6F", 
-      style: "creative",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient7" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient7" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#F39C12"/>
-              <stop offset="100%" stopColor="#E67E22"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient7)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with creative elements */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient7)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          {/* Paintbrush in hair */}
-          <line x1="45" y1="20" x2="55" y2="15" stroke="#8B4513" strokeWidth="2"/>
-          <path d="M55 15 L60 10 L58 8 L53 13" fill="#8B4513"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Paint palette */}
-          <circle cx="50" cy="55" r="8" fill="#E74C3C"/>
-          <circle cx="45" cy="50" r="3" fill="#F1C40F"/>
-          <circle cx="55" cy="50" r="3" fill="#3498DB"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with creative shirt */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#F39C12"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#D68910" strokeWidth="1"/>
-          {/* Shirt pattern */}
-          <path d="M40 75 Q50 73 60 75" stroke="#D68910" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#D68910" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 8, 
-      name: "Adventurous", 
-      color: "#BB8FCE", 
-      style: "adventurous",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient8" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient8" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#8B4513"/>
-              <stop offset="100%" stopColor="#654321"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient8)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with adventurous style */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient8)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#654321" strokeWidth="0.5"/>
-          {/* Bandana */}
-          <path d="M25 30 Q50 25 75 30 L70 35 Q50 30 30 35 Z" fill="#E74C3C"/>
-          <path d="M25 30 Q50 25 75 30 L70 35 Q50 30 30 35 Z" fill="none" stroke="#C0392B" strokeWidth="0.5"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#8B4513" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#8B4513" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Scarf */}
-          <path d="M35 60 Q50 65 65 60 L60 70 Q50 65 40 70 Z" fill="#3498DB"/>
-          <path d="M35 60 Q50 65 65 60 L60 70 Q50 65 40 70 Z" fill="none" stroke="#2980B9" strokeWidth="0.5"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with adventurous gear */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#8B4513"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#654321" strokeWidth="1"/>
-          {/* Gear details */}
-          <path d="M40 75 Q50 73 60 75" stroke="#654321" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#654321" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    { 
-      id: 9, 
-      name: "Professional", 
-      color: "#85C1E9", 
-      style: "professional",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient9" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient9" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#2C3E50"/>
-              <stop offset="100%" stopColor="#1B2631"/>
-            </radialGradient>
-          </defs>
-          {/* Face */}
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient9)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          {/* Hair with professional style */}
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient9)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          {/* Eyes */}
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          {/* Glasses */}
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="50" y1="40" x2="50" y2="40" stroke="#34495E" strokeWidth="2"/>
-          {/* Eyebrows */}
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          {/* Nose */}
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          {/* Smile */}
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          {/* Body with professional suit */}
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#34495E"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#2C3E50" strokeWidth="1"/>
-          {/* Suit details */}
-          <rect x="40" y="70" width="20" height="15" fill="#ECF0F1"/>
-          <rect x="40" y="70" width="20" height="15" fill="none" stroke="#BDC3C7" strokeWidth="0.5"/>
-          {/* Tie */}
-          <path d="M50 70 L45 85 L50 90 L55 85 Z" fill="#E74C3C"/>
-          <path d="M50 70 L45 85 L50 90 L55 85 Z" fill="none" stroke="#C0392B" strokeWidth="0.5"/>
-        </svg>
-      )
-    }
-  ];
+  
 
   return (
     <div style={{
       minHeight: "100vh",
+      maxHeight: "100vh",
+      overflowY: "auto",
+      WebkitOverflowScrolling: "touch",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      background: "linear-gradient(135deg, #6a11cb 0%, #2575fc 50%, #ff6b9d 100%)",
+      background: "var(--admin-side-bg)",
       backgroundSize: "400% 400%",
       animation: "gradientShift 8s ease infinite",
-      fontFamily: "'Inter', 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif"
+      padding: "4vw"
     }}>
       <div style={{
         background: "#fff",
@@ -712,13 +315,11 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
           color: "#1d1d1f",
           fontSize: "1.8rem",
           fontWeight: "700",
-          fontFamily: "'Inter', 'Poppins', sans-serif"
-        }}>Join Quiz Session</h1>
+        }}>Join Quiz Event</h1>
         <p style={{ 
           marginBottom: 32, 
           color: "#666",
           fontSize: "0.9rem",
-          fontFamily: "'Inter', 'Poppins', sans-serif"
         }}>Enter your details to join the quiz</p>
         
         <div style={{ marginBottom: 20 }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } }}>
@@ -733,16 +334,15 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
               borderRadius: 12,
               border: usernameError ? "2px solid #ef4444" : usernameValid ? "2px solid #10b981" : "2px solid #e1e5e9",
               fontSize: 16,
-              boxSizing: "border-box",
-              fontFamily: "'Inter', 'Poppins', sans-serif",
-              transition: "all 0.3s ease",
-              outline: "none",
+             boxSizing: "border-box",
+             transition: "all 0.3s ease",
+             outline: "none",
               backgroundColor: usernameError ? "#fef2f2" : usernameValid ? "#f0fdf4" : "#fafbfc"
             }}
             onKeyPress={(e) => e.key === 'Enter' && join()}
             onFocus={(e) => {
               if (!usernameError && !usernameValid) {
-                e.target.style.borderColor = "#8b5cf6";
+                e.target.style.borderColor = "var(--admin-button)";
                 e.target.style.backgroundColor = "#fff";
                 e.target.style.boxShadow = "0 0 0 3px rgba(139, 92, 246, 0.1)";
               }
@@ -769,7 +369,7 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
                   <div style={{ 
                     width: 16, 
                     height: 16, 
-                    border: "2px solid #8b5cf6", 
+                    border: "var(--admin-link) 2px solid ", 
                     borderTop: "2px solid transparent", 
                     borderRadius: "50%", 
                     animation: "spin 1s linear infinite" 
@@ -791,162 +391,239 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
           )}
         </div>
 
-
-        {/* Avatar Selection Section */}
-        <div style={{ marginBottom: 28 }}>
-          <h3 style={{
-            margin: "0 0 16px 0",
-            color: "#1d1d1f",
-            fontSize: "1.1rem",
-            fontWeight: "600",
-            textAlign: "left",
-            fontFamily: "'Inter', 'Poppins', sans-serif"
-          }}>
-            Select Avatar
-          </h3>
-
-          {/* Integrated Select Avatar button with avatar and type */}
-          <button
-            type="button"
-            onClick={() => setShowAvatarPicker((v) => !v)}
-            style={{
-              width: "100%",
-              padding: "16px 20px",
-              borderRadius: 16,
-              border: "2px solid #8B5CF6",
-              background: showAvatarPicker ? "#8B5CF6" : "#fff",
-              color: showAvatarPicker ? "#fff" : "#8B5CF6",
-              fontWeight: 700,
-              cursor: "pointer",
-              transition: "all 0.3s ease",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              fontFamily: "'Inter', 'Poppins', sans-serif",
-              fontSize: 16,
-              boxShadow: "0 4px 12px rgba(139, 92, 246, 0.15)",
-              transform: "scale(1)"
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = "scale(1.02)";
-              e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = "scale(1)";
-              e.currentTarget.style.boxShadow = "0 4px 12px rgba(139, 92, 246, 0.15)";
-            }}
-          >
-            {/* Left side - Button text */}
-            <span style={{ fontSize: "16px" }}>
-              {showAvatarPicker ? "Close Avatars" : "Select Avatar"}
-            </span>
-            
-            {/* Right side - Avatar with type label below */}
-            <div style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "4px"
-            }}>
-              <div style={{
-                width: 40,
-                height: 40,
-                borderRadius: "50%",
-                background: "#fff",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                border: "1px solid #E5E7EB",
-                boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
-                overflow: "hidden"
-              }}>
-                <div style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {avatarOptions[selectedAvatar].svg}
-                </div>
-              </div>
-              <span style={{
-                color: showAvatarPicker ? "#fff" : "#666",
-                fontSize: "0.75rem",
-                fontWeight: "500",
-                lineHeight: "1"
-              }}>
-                {avatarOptions[selectedAvatar].name}
+        {/* Set Profile toggle */}
+        <button
+          type="button"
+          onClick={() => { if (!profileType) setShowSetProfile(true); }}
+          style={{
+            width: "100%",
+            padding: "16px 20px",
+            borderRadius: 16,
+            border: "2px solid #8B5CF6",
+            background: showSetProfile ? "#8B5CF6" : "#fff",
+            color: showSetProfile ? "#fff" : "#8B5CF6",
+            fontWeight: 700,
+            cursor: profileType ? "default" : "pointer",
+            transition: "all 0.3s ease",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            fontSize: 16,
+            boxShadow: "0 4px 12px rgba(139, 92, 246, 0.15)",
+            transform: "scale(1)",
+            marginBottom: 16
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "scale(1.02)";
+            e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "scale(1)";
+            e.currentTarget.style.boxShadow = "0 4px 12px rgba(139, 92, 246, 0.15)";
+          }}
+        >
+          {profileType === 'avatar' ? (
+            <>
+              <span>Selected Avatar</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: "50%",
+                  overflow: "hidden",
+                  border: "1px solid #E5E7EB",
+                  background: "#fff",
+                  boxShadow: "0 2px 4px rgba(0,0,0,0.08)"
+                }}>
+                  <img src={`${process.env.PUBLIC_URL}${AVATARS[(selectedAvatar || 0) % AVATARS.length]}`} alt={`Avatar ${(selectedAvatar || 0) + 1}`} style={{ width: 40, height: 40, objectFit: "cover" }} />
+                </span>
               </span>
-            </div>
-          </button>
+            </>
+          ) : profileType === 'image' ? (
+            <>
+              <span>Selected Avatar</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: "50%",
+                  overflow: "hidden",
+                  border: "1px solid #E5E7EB",
+                  background: "#fff",
+                  boxShadow: "0 2px 4px rgba(0,0,0,0.08)"
+                }}>
+                  <img src={profileImage || ''} alt="Selected" style={{ width: 40, height: 40, objectFit: "cover" }} />
+                </span>
+              </span>
+            </>
+          ) : (
+            <span>Set Profile</span>
+          )}
+        </button>
 
-          {showAvatarPicker && (
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "1fr",
-              gap: "12px",
-              marginTop: 20,
-              maxHeight: 280,
-              overflowY: "auto",
-              border: "2px solid #e1e5e9",
-              borderRadius: 16,
-              padding: 16,
-              background: "#fff",
-              boxShadow: "0 8px 25px rgba(0,0,0,0.1)"
-            }}>
-              {avatarOptions.map((avatar) => {
-                const isSelected = selectedAvatar === avatar.id;
-                return (
-                  <div
-                    key={avatar.id}
-                    onClick={() => { setSelectedAvatar(avatar.id); setShowAvatarPicker(false); }}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 16,
-                      padding: "12px 16px",
-                      borderRadius: 12,
-                      cursor: "pointer",
-                      border: isSelected ? "2px solid #8B5CF6" : "2px solid #e1e5e9",
-                      background: isSelected ? "#F5F3FF" : "#fff",
-                      transition: "all 0.3s ease",
-                      transform: "scale(1)"
-                    }}
-                    onMouseEnter={(e) => { 
-                      e.currentTarget.style.background = isSelected ? "#EEEAFD" : "#F9FAFB"; 
-                      e.currentTarget.style.transform = "scale(1.02)";
-                      e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.1)";
-                    }}
-                    onMouseLeave={(e) => { 
-                      e.currentTarget.style.background = isSelected ? "#F5F3FF" : "#fff"; 
-                      e.currentTarget.style.transform = "scale(1)";
-                      e.currentTarget.style.boxShadow = "none";
-                    }}
-                  >
-                    <div style={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: "50%",
-                      background: "#fff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      border: "2px solid #e1e5e9",
-                      boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-                      overflow: "hidden"
-                    }}>
-                      <div style={{ width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        {avatar.svg}
+        {/* Options Popup (modal) */}
+        {showSetProfile && !showAvatarPicker && (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
+            <div style={{ background: "#fff", borderRadius: 16, width: "90%", maxWidth: 560, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", padding: 16 }}>
+              <div style={{ textAlign: "center", color: "#1d1d1f", marginBottom: 8, fontWeight: 700 }}>Set Profile</div>
+              {/* Choose Image */}
+              <div style={{ marginBottom: 12, textAlign: "left" }}>
+                <label
+                  htmlFor="aj-profile-image-input"
+                  style={{
+                    width: "100%",
+                    padding: "16px 20px",
+                    borderRadius: 16,
+                    border: "var(--admin-button) 2px solid",
+                    background: "#fff",
+                    color: "var(--admin-button)",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.3s ease",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 16,
+                    boxShadow: "0 4px 12px rgba(139, 92, 246, 0.15)",
+                    transform: "scale(1)"
+                  }}
+                >
+                  <span>Choose Image</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {profileImage && (
+                      <span style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: "50%",
+                        overflow: "hidden",
+                        border: "1px solid #E5E7EB",
+                        background: "#fff",
+                        boxShadow: "0 2px 4px rgba(0,0,0,0.08)"
+                      }}>
+                        <img src={profileImage} alt="Selected" style={{ width: 40, height: 40, objectFit: "cover" }} />
+                      </span>
+                    )}
+                  </span>
+                </label>
+                <input
+                  id="aj-profile-image-input"
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files && e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const dataUrl = String(reader.result || "");
+                      setProfileImage(dataUrl);
+                      setProfileType('image');
+                      profile?.setProfileImage?.(dataUrl, { sessionCode: sessionId.trim() });
+                      profile?.refreshProfile?.();
+                      setShowSetProfile(false);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </div>
+              {/* OR */}
+              <div style={{ textAlign: "center", color: "#6b7280", fontWeight: 600, margin: "8px 0 12px 0" }}>OR</div>
+              {/* Select Avatar trigger */}
+              {profileType !== 'image' && (
+              <button
+                type="button"
+                onClick={() => { setModalSelectedAvatar(selectedAvatar || 0); setCurrentSlide(0); setShowAvatarPicker(true); }}
+                style={{
+                  width: "100%",
+                  padding: "16px 20px",
+                  borderRadius: 16,
+                  border: "var(--admin-button) 2px solid ",
+                  background: showSetProfile ? "var(--admin-button)" : "#fff",
+                  color: showSetProfile ? "#fff" : "var(--admin-button)",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  transition: "all 0.3s ease",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: 16,
+                  boxShadow: "0 4px 12px rgba(139, 92, 246, 0.15)",
+                  transform: "scale(1)"
+                }}
+              >
+                <span style={{ fontSize: "16px" }}>Select Avatar</span>
+              </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showAvatarPicker && (() => {
+            
+            // Previous/Next now scroll the list by one viewport height
+            const goPrev = () => {
+              const el = avatarScrollRef.current;
+              if (!el) return;
+              el.scrollTo({ top: Math.max(0, el.scrollTop - el.clientHeight), behavior: 'smooth' });
+            };
+            const goNext = () => {
+              const el = avatarScrollRef.current;
+              if (!el) return;
+              el.scrollTo({ top: el.scrollTop + el.clientHeight, behavior: 'smooth' });
+            };
+
+            // Touch swipe (mobile) support -> vertical scroll
+            let touchStartY = 0;
+            let touchEndY = 0;
+            const onTouchStart = (e) => { touchStartY = e.changedTouches[0].clientY; };
+            const onTouchEnd = (e) => {
+              touchEndY = e.changedTouches[0].clientY;
+              const dy = touchEndY - touchStartY;
+              if (Math.abs(dy) > 40) {
+                if (dy < 0) goNext(); else goPrev();
+              }
+            };
+
+            return (
+              <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
+                <div style={{ background: "#fff", borderRadius: 16, width: "90%", maxWidth: 560, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", padding: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                    <div style={{ fontWeight: 700, color: "#1d1d1f" }}>Select an Avatar</div>
+                    <button type="button" onClick={() => setShowAvatarPicker(false)} style={{ border: "1px solid #e5e7eb", background: "#fff", color: "#6b7280", fontWeight: 600, cursor: "pointer", borderRadius: 9999, padding: "4px 10px", fontSize: 12 }}>Close Profile Options</button>
+                  </div>
+                  <div style={{ textAlign: "center", color: "#6b7280", marginBottom: 8 }}>Choose one avatar and press Save. You can slide left/right.</div>
+
+                  <div style={{ position: "relative", overflow: "hidden", padding: 8 }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+                    {/* Scrollable list keeping same avatar sizing */}
+                    <div ref={avatarScrollRef} style={{ maxHeight: 240, overflowY: 'auto', paddingRight: 4 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
+                        {AVATARS.map((avatar, index) => {
+                          const isSelected = modalSelectedAvatar === index;
+                          return (
+                            <div key={index} onClick={() => setModalSelectedAvatar(index)} style={{ cursor: "pointer", border: isSelected ? "2px solid #f59e0b" : "2px solid #e1e5e9", borderRadius: 12, padding: 8, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", background: isSelected ? "#fef3c7" : "#fff", transition: "all 0.2s ease" }}>
+                              <div style={{ width: 56, height: 56, borderRadius: "50%", overflow: "hidden", border: "2px solid #e5e7eb", display: "flex", alignItems: "center", justifyContent: "center", background: "#fff" }}>
+                                <img src={`${process.env.PUBLIC_URL}${avatar}`} alt={`Avatar ${index + 1}`} style={{ width: 40, height: 40, objectFit: "contain" }} />
+                              </div>
+                              <div style={{ marginTop: 6, fontSize: 12, color: "#374151", fontWeight: 600 }}>{`Avatar ${index + 1}`}</div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                    <div style={{ 
-                      fontWeight: 600, 
-                      color: "#374151",
-                      fontFamily: "'Inter', 'Poppins', sans-serif",
-                      fontSize: "0.95rem"
-                    }}>{avatar.name}</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }}>
+                      <button type="button" onClick={goPrev} style={{ padding: "6px 10px", borderRadius: 10, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", fontWeight: 600, cursor: "pointer", fontSize: 12 }}>Previous</button>
+                      <button type="button" onClick={goNext} style={{ padding: "6px 10px", borderRadius: 10, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", fontWeight: 600, cursor: "pointer", fontSize: 12 }}>Next</button>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 16 }}>
+                    <button type="button" onClick={() => { setSelectedAvatar(modalSelectedAvatar); setProfileImage(null); setProfileType('avatar'); profile?.setSelectedAvatar?.(modalSelectedAvatar, { sessionCode: sessionId.trim() }); setShowAvatarPicker(false); setShowSetProfile(false); }} style={{ padding: "10px 16px", borderRadius: 12, border: "none", background: "#8B5CF6", color: "#fff", fontWeight: 700, cursor: "pointer", boxShadow: "0 6px 20px rgba(139, 92, 246, 0.25)" }}>Save</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+          
+               
         <button
           onClick={join}
           disabled={loading || !usernameValid || isCheckingUsername}
@@ -955,12 +632,11 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
             padding: "18px 24px",
             borderRadius: 16,
             border: "none",
-            background: loading || !usernameValid || isCheckingUsername ? "#ccc" : "linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%)",
+            background: loading || !usernameValid || isCheckingUsername ? "#ccc" : "var(--admin-link)",
             color: "#fff",
             fontWeight: 700,
             cursor: loading || !usernameValid || isCheckingUsername ? "not-allowed" : "pointer",
             fontSize: 16,
-            fontFamily: "'Inter', 'Poppins', sans-serif",
             boxShadow: loading || !usernameValid || isCheckingUsername ? "none" : "0 8px 25px rgba(139, 92, 246, 0.3)",
             transition: "all 0.3s ease",
             transform: "scale(1)"
@@ -977,8 +653,9 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
               e.currentTarget.style.boxShadow = "0 8px 25px rgba(139, 92, 246, 0.3)";
             }
           }}
+          onTouchStart={(e) => { if (!loading && usernameValid && !isCheckingUsername) { e.preventDefault(); join(); } }}
         >
-          {loading ? "Joining..." : isCheckingUsername ? "Checking..." : !usernameValid ? "Choose a unique username" : "Join Session"}
+          {loading ? "Joining..." : isCheckingUsername ? "Checking..." : !usernameValid ? "Choose a unique username" : "Join Event"}
         </button>
         
         <button
@@ -988,33 +665,32 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
             padding: "14px 24px",
             marginTop: 16,
             borderRadius: 16,
-            border: "2px solid #8b5cf6",
+            border: "var(--admin-button) 2px solid ",
             background: "#fff",
-            color: "#8b5cf6",
+            color: "var(--admin-button)",
             fontWeight: 600,
             cursor: "pointer",
-            fontFamily: "'Inter', 'Poppins', sans-serif",
             fontSize: 16,
             transition: "all 0.3s ease",
             transform: "scale(1)"
           }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "scale(1.02)";
-            e.currentTarget.style.background = "#8b5cf6";
-            e.currentTarget.style.color = "#fff";
-            e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "scale(1)";
-            e.currentTarget.style.background = "#fff";
-            e.currentTarget.style.color = "#8b5cf6";
-            e.currentTarget.style.boxShadow = "none";
-          }}
+          // onMouseEnter={(e) => {
+          //   e.currentTarget.style.transform = "scale(1.02)";
+          //   e.currentTarget.style.background = "var(--admin-link)";
+          //   e.currentTarget.style.color = "#fff";
+          //   e.currentTarget.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.25)";
+          // }}
+          // onMouseLeave={(e) => {
+          //   e.currentTarget.style.transform = "scale(1)";
+          //   e.currentTarget.style.background = "#fff";
+          //   e.currentTarget.style.color = "#8b5cf6";
+          //   e.currentTarget.style.boxShadow = "none";
+          // }}
+          onTouchStart={(e) => { e.preventDefault(); navigate("/"); }}
         >
           Back to Home
         </button>
       </div>
-      
       {/* CSS Animation for gradient and spinner */}
       <style>{`
         @keyframes gradientShift {
@@ -1028,5 +704,5 @@ localStorage.setItem(`playerName_${sessionId.trim()}`, username.trim());
         }
       `}</style>
     </div>
-  );
+  );  
 }

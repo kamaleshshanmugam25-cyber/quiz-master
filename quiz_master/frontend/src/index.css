@@ -1,3 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+/* Custom animations */
+@keyframes ripple {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.06); }
+  10% { opacity: 1; }
+  80% { opacity: 0.35; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.05); }
+}
+
+@keyframes shine {
+  0% { left: -100%; }
+  100% { left: 100%; }
+}
+
+@keyframes confettiFall {
+  0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(120vh) rotate(720deg); opacity: 1; }
+}
+
+@keyframes sparkle {
+  0%, 100% { opacity: 0; transform: scale(0.6); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes burstL {
+  0% { transform: translate(0,0) scale(0.8); opacity: 1; }
+  100% { transform: translate(180px,-180px) scale(1.5); opacity: 0; }
+}
+
+@keyframes burstR {
+  0% { transform: translate(0,0) scale(0.8); opacity: 1; }
+  100% { transform: translate(-180px,-180px) scale(1.5); opacity: 0; }
+}
+
+@keyframes smokeGlow {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+  50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+}
+
+.animate-ripple {
+  animation: ripple 3.2s ease-out infinite;
+}
+
+.animate-shine {
+  animation: shine 2s infinite;
+}
+
+.animate-confettiFall {
+  animation: confettiFall 3s linear infinite;
+}
+
+.animate-sparkle {
+  animation: sparkle 1.6s ease-in-out infinite;
+}
+
+.animate-burstL {
+  animation: burstL 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-burstR {
+  animation: burstR 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-smokeGlow {
+  animation: smokeGlow 1.8s ease-out;
+}
+
+.animation-delay-500 {
+  animation-delay: 0.5s;
+}
+
+.animation-delay-1000 {
+  animation-delay: 1s;
+}
+
+.shadow-ripple {
+  box-shadow: 0 0 0 8px rgba(255,255,255,0.08);
+}
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
@@ -5,9 +88,276 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-y: auto !important;
 }
 
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
+}
+
+/* Reusable admin UI variables and utility classes */
+:root {
+  /* Primary colors */
+  --admin-button: #8b5cf6;
+  --admin-border: #e2e8f0;
+  --admin-link: #7c3aed;
+  --primary-start: #3B82F6; /* blue-500 */
+  --primary-end: #1E3A8A;   /* blue-900 */
+  --primary-hover-start: #2563EB; /* blue-600 */
+  --primary-hover-end: #1D4ED8;   /* blue-700 */
+  --accent-yellow: #FACC15; /* yellow-400 */
+  
+  /* Light mode variables */
+  --admin-bg: #f8fafc;
+  --sidebar-bg: #ffffff;
+  --sidebar-text: #374151;
+  --sidebar-hover: #f3f4f6;
+  --sidebar-active: #fbbf24;
+  --card-bg: #ffffff;
+  --card-border: #e5e7eb;
+  --text-primary: #111827;
+  --text-secondary: #6b7280;
+  --text-muted: #9ca3af;
+  --admin-heading: #1e3a8a;
+  --input-bg: #ffffff;
+  --input-border: #e5e7eb;
+  --input-focus: #3b82f6;
+  --table-header: #f9fafb;
+  --table-border: #e5e7eb;
+  --shadow-light: rgba(0, 0, 0, 0.1);
+  --shadow-medium: rgba(0, 0, 0, 0.15);
+  --shadow-heavy: rgba(0, 0, 0, 0.25);
+}
+
+/* Dark mode variables - commented out for now */
+/*
+[data-theme="dark"] {
+  --admin-bg: #0f172a;
+  --sidebar-bg: #1e293b;
+  --sidebar-text: #e2e8f0;
+  --sidebar-hover: #334155;
+  --sidebar-active: #fbbf24;
+  --card-bg: #334155;
+  --card-border: #475569;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --admin-heading: #60a5fa;
+  --input-bg: #475569;
+  --input-border: #64748b;
+  --input-focus: #60a5fa;
+  --table-header: #475569;
+  --table-border: #64748b;
+  --shadow-light: rgba(0, 0, 0, 0.3);
+  --shadow-medium: rgba(0, 0, 0, 0.4);
+  --shadow-heavy: rgba(0, 0, 0, 0.6);
+}
+*/
+
+.btn-primary-gradient {
+  background: linear-gradient(90deg, var(--primary-start) 0%, var(--primary-end) 100%);
+  color: #fff;
+  font-weight: 700;
+  border: none;
+  box-shadow: 0 6px 16px rgba(30, 58, 138, 0.25);
+}
+
+.btn-primary-gradient:hover {
+  background: linear-gradient(90deg, var(--primary-hover-start) 0%, var(--primary-hover-end) 100%);
+}
+
+.form-group-box {
+  border: 2px solid var(--accent-yellow);
+  border-radius: 8px;
+  padding: 16px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+
+.centered-card {
+  max-width: 560px;
+  width: 90%;
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.15);
+}
+
+/* Global layout: allow natural scrolling and responsive width */
+html, body {
+  min-height: 100%;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+#root {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Ensure proper scrolling behavior */
+* {
+  box-sizing: border-box;
+}
+
+/* Media defaults: images and SVGs scale down gracefully */
+img, svg, canvas, video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Responsive table helpers */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+table {
+  width: 100%;
+}
+
+/* Spacing utilities that scale with viewport */
+.container-pad {
+  padding: clamp(12px, 2.5vw, 24px);
+}
+
+/* Grid helpers */
+.grid-auto {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(8px, 2vw, 16px);
+}
+
+@media (max-width: 1024px) {
+  .grid-auto {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .grid-auto {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Laptop-specific compaction: 1024px–1440px */
+@media (min-width: 1024px) and (max-width: 1440px) {
+  /* Slightly smaller base to compact overall UI without harming readability */
+  html { font-size: 15px; }
+  body { line-height: 1.5; }
+
+  /* Containers and grids */
+  .container-pad { padding: clamp(10px, 1.8vw, 18px); }
+  .grid-auto { gap: clamp(6px, 1.5vw, 12px); }
+
+  /* Tables */
+  table { font-size: 0.96rem; }
+  table th, table td { padding: 8px 10px; }
+  .table-wrap { margin-left: 0; margin-right: 0; }
+
+  /* Media sizing */
+  img, svg, canvas, video { max-width: 100%; height: auto; }
+
+  /* Buttons */
+  .MuiButton-root { padding: 8px 14px; font-size: 0.95rem; }
+
+  /* Text inputs */
+  .MuiInputBase-input { font-size: 0.95rem; padding-top: 10px; padding-bottom: 10px; }
+  .MuiFormLabel-root { font-size: 0.9rem; }
+
+  /* Cards and content blocks */
+  .MuiCardContent-root { padding: 16px !important; }
+  .MuiPaper-root { border-radius: 12px; }
+
+  /* Typography tweaks (won't override inline sizes, but helps defaults) */
+  h1 { font-size: clamp(1.4rem, 2.6vw, 1.9rem); }
+  h2 { font-size: clamp(1.2rem, 2.2vw, 1.6rem); }
+  h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
+  p, li { font-size: 0.98rem; }
+
+  /* MUI Container max width on laptop: keep things tighter */
+  .MuiContainer-maxWidthXl { max-width: 1180px; }
+  .MuiContainer-maxWidthLg { max-width: 1040px; }
+}
+
+/* Yellow accent: selection and focus states */
+::selection {
+  background: rgb(250, 204, 21); /* yellow-400 */
+  color: #111827; /* gray-900 */
+}
+
+.MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: var(--accent-yellow) !important;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35);
+}
+
+.MuiButton-root:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35) !important;
+}
+
+a {
+  color: #1D4ED8;
+}
+
+/* Dark mode styling - commented out for now */
+/*
+[data-theme="dark"] {
+  scrollbar-color: var(--text-muted) transparent;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 4px;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+[data-theme="dark"] input:focus,
+[data-theme="dark"] select:focus,
+[data-theme="dark"] textarea:focus {
+  outline: none;
+  border-color: var(--input-focus);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
+}
+
+[data-theme="dark"] button:not(.bg-gradient-to-r):hover {
+  background-color: var(--sidebar-hover);
+  color: var(--text-primary);
+}
+*/
+
+/* Smooth transitions for theme switching */
+* {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Prevent transition glitches on theme switch */
+html[data-theme] * {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Ensure body transitions smoothly */
+body {
+  transition: background-color 200ms cubic-bezier(0.4, 0, 0.2, 1), color 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }

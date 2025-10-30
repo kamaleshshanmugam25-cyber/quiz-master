@@ -60,7 +60,7 @@ export default function LandingPage() {
             marginBottom: 14,
             borderRadius: 10,
             border: "none",
-            background: "linear-gradient(135deg,#6a11cb,#2575fc)",
+            background: "var(--admin-link)",
             color: "#fff",
             fontWeight: 700,
             fontSize: "1rem",
@@ -80,9 +80,9 @@ export default function LandingPage() {
             width: "100%",
             padding: 14,
             borderRadius: 10,
-            border: "2px solid #6a11cb",
+            border: "var(--admin-button) 2px solid ",
             background: "#fff",
-            color: "#6a11cb",
+            color: "var(--admin-button)",
             fontWeight: 700,
             fontSize: "1rem",
             cursor: "pointer",
@@ -95,7 +95,7 @@ export default function LandingPage() {
             e.target.style.background = "#fff";
           }}
         >
-          Play a Game
+          Join Quiz
         </button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
@@ -11,36 +11,36 @@ export default function AdminReports() {
   const [error, setError] = useState("");
 
   // Data from backend
-  const [participants, setParticipants] = useState([]); // [{ username, score, time_seconds, submitted }]
+  const [participants, setParticipants] = useState([]);
   const [totalJoined, setTotalJoined] = useState(0);
   const [presentCount, setPresentCount] = useState(0);
   const [absentCount, setAbsentCount] = useState(0);
 
   // Derived stats
-  const totalParticipants = totalJoined; // All users who joined the session
+  const totalParticipants = totalJoined;
   const submittedParticipants = participants.filter(p => p.submitted);
   const highestScore = submittedParticipants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
   const averageScore = submittedParticipants.length === 0 ? 0 : Math.round((submittedParticipants.reduce((s, p) => s + Number(p.score || 0), 0) / submittedParticipants.length) * 10) / 10;
   const present = presentCount;
   const absent = absentCount;
 
-  // Score distribution (0-1000, 1001-2000, etc.) - only for submitted participants
+  // Score distribution
   const distribution = useMemo(() => {
     if (submittedParticipants.length === 0) {
       return { bins: [0], ranges: [{ min: 0, max: 999, count: 0 }] };
     }
-    
+
     const maxScore = Math.max(...submittedParticipants.map(p => Number(p.score || 0)), 0);
-    const rangeSize = 1000; // Each range covers 1000 points
-    const numRanges = Math.max(1, Math.ceil((maxScore + 1) / rangeSize)); // At least 1 range
+    const rangeSize = 1000;
+    const numRanges = Math.max(1, Math.ceil((maxScore + 1) / rangeSize));
     const bins = new Array(numRanges).fill(0);
-    
+
     submittedParticipants.forEach(p => {
       const score = Math.max(0, Number(p.score || 0));
       const rangeIndex = Math.min(numRanges - 1, Math.floor(score / rangeSize));
       bins[rangeIndex] += 1;
     });
-    
+
     return {
       bins,
       ranges: bins.map((_, i) => ({
@@ -51,19 +51,13 @@ export default function AdminReports() {
     };
   }, [submittedParticipants]);
 
-  // Leaderboard rows - show all participants who joined
+  // Leaderboard rows
   const leaderboard = useMemo(() => {
-    // First, show all submitted participants sorted by score
     const submitted = participants.filter(p => p.submitted);
     const sortedSubmitted = [...submitted].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
-    
-    // Then add non-submitted participants
     const nonSubmitted = participants.filter(p => !p.submitted);
-    
-    // Combine: submitted (with ranks) + non-submitted (with N/A)
     const result = [];
-    
-    // Add submitted participants with ranks
+
     sortedSubmitted.forEach((p, i) => {
       result.push({
         username: p.username || p.name || `User ${i + 1}`,
@@ -73,8 +67,7 @@ export default function AdminReports() {
         submitted: true
       });
     });
-    
-    // Add non-submitted participants with N/A
+
     nonSubmitted.forEach((p) => {
       result.push({
         username: p.username || p.name || "Unknown User",
@@ -84,7 +77,7 @@ export default function AdminReports() {
         submitted: false
       });
     });
-    
+
     return result;
   }, [participants]);
 
@@ -99,7 +92,9 @@ export default function AdminReports() {
   useEffect(() => {
     const loadQuizzes = async () => {
       try {
-        const res = await axios.get(apiUrl("api/quizsets/"), { headers: { Authorization: `Token ${token}` } });
+        const res = await axios.get(apiUrl("api/quizsets/"), {
+          headers: { Authorization: `Token ${token}` }
+        });
         const list = Array.isArray(res.data) ? res.data : [];
         setQuizzes(list);
         if (list.length > 0) {
@@ -112,7 +107,6 @@ export default function AdminReports() {
         if (e.response?.status === 401 || e.response?.status === 403) {
           console.error("Authentication error - user may need to login again");
         }
-        // fallback to empty
         setQuizzes([]);
         setSelectedQuizId(null);
       }
@@ -134,9 +128,9 @@ export default function AdminReports() {
       setError("");
       try {
         const url = apiUrl(`api/reports/${selectedQuizId}/`);
-        const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
-        // Expected shape:
-        // { total_joined, present_count, absent_count, participants: [{ username, score, time_seconds, submitted }] }
+        const res = await axios.get(url, {
+          headers: { Authorization: `Token ${token}` }
+        });
         const data = res.data || {};
         setTotalJoined(Number(data.total_joined || 0));
         setPresentCount(Number(data.present_count || 0));
@@ -160,229 +154,246 @@ export default function AdminReports() {
   }, [selectedQuizId, token]);
 
   const download = () => {
-    // eslint-disable-next-line no-console
     console.log("Download report for quiz:", selectedQuizId);
     alert("Report download started (placeholder)");
   };
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "var(--admin-bg)",
-      padding: 20,
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      <AdminSidebar />
+    <div className="flex min-h-screen w-full bg-[var(--admin-bg)]">
+      {/* Fixed Sidebar */}
+      <div className="w-full sm:w-[260px] flex-shrink-0 bg-[var(--sidebar-bg)] min-h-screen relative sm:fixed top-0 left-0 z-[1000] overflow-y-auto">
+        <AdminSidebar />
+      </div>
 
-      <div style={{ maxWidth: 1200, margin: "0 auto", marginTop: 12 }}>
-        {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h2 style={{ margin: 0, color: "var(--admin-on-bg)" }}>Reports</h2>
-          {/* <button
-            onClick={download}
-            style={{
-              background: "#10b981",
-              color: "#fff",
-              padding: "10px 16px",
-              borderRadius: 10,
-              border: "none",
-              fontWeight: 700,
-              cursor: "pointer",
-              boxShadow: "0 6px 16px rgba(16, 185, 129, 0.3)"
-            }}
-          >
-            Download Report
-          </button> */}
-        </div>
+      {/* Main Content Area */}
+      <div className="ml-0 sm:ml-[260px] w-full sm:w-[calc(100%-260px)] min-h-screen max-h-screen overflow-y-auto flex flex-col">
 
-        {/* Card container */}
-        <div style={{ background: "#fff", borderRadius: 12, padding: 24, boxShadow: "0 10px 30px rgba(0,0,0,0.15)" }}>
-          {/* Quiz selector */}
-          {quizzes.length > 0 ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-              <span style={{ fontWeight: 600, color: "#374151" }}>Select Quiz:</span>
-              <select
-                value={selectedQuizId || ""}
-              onChange={(e) => {
-                const newQuizId = Number(e.target.value);
-                setSelectedQuizId(newQuizId);
-              }}
-                style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #e5e7eb" }}
-              >
-                {quizzes.map((q) => (
-                  <option key={q.id} value={q.id}>{q.title}</option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div style={{ 
-              padding: 20, 
-              textAlign: "center", 
-              color: "#6b7280", 
-              border: "1px solid #e5e7eb", 
-              borderRadius: 8, 
-              marginBottom: 20 
-            }}>
-              <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>No Quiz Sets Found</div>
-              <div style={{ fontSize: 14 }}>
-                You haven't created any quiz sets yet. Create a quiz set first to view reports.
-              </div>
-            </div>
-          )}
-
-          {/* Only show report content if there are quiz sets */}
-          {quizzes.length > 0 && (
-            <>
-              {/* Summary cards */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ color: "#6b7280", fontSize: 14 }}>Total Participants</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#1f2937" }}>{totalParticipants}</div>
-            </div>
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ color: "#6b7280", fontSize: 14 }}>Average Score</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#1f2937" }}>{averageScore}</div>
-            </div>
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ color: "#6b7280", fontSize: 14 }}>Highest Score</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#1f2937" }}>{highestScore}</div>
-            </div>
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ color: "#6b7280", fontSize: 14 }}>Present vs Absent</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#1f2937" }}>
-                {present}/{present + absent}
-              </div>
-            </div>
+        <div className="max-w-7xl mx-auto py-8 sm:py-12 md:py-16 px-8 sm:px-12 md:px-16 relative z-10">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 md:mb-12 gap-8">
+            <h2 className="m-0 text-[var(--admin-heading)] text-[clamp(1.5rem,5vw,2rem)]">
+              Reports
+            </h2>
           </div>
 
-          {/* Empty state or charts */}
-          {(!loading && !error && totalParticipants === 0) ? (
-            <div style={{
-              border: "1px solid #e5e7eb",
-              borderRadius: 12,
-              padding: 24,
-              textAlign: "center",
-              color: "#6b7280",
-              marginBottom: 24
-            }}>
-              No participants found for this quiz yet.
-            </div>
-          ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
-            {/* Score Distribution Chart */}
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8, color: "#111827" }}>Score Distribution</div>
-              {submittedParticipants.length === 0 ? (
-                <div style={{ 
-                  height: 200, 
-                  display: "flex", 
-                  alignItems: "center", 
-                  justifyContent: "center", 
-                  color: "#6b7280",
-                  fontSize: 14,
-                  flexDirection: "column",
-                  gap: 8
-                }}>
-                  <div>No submitted participants to display</div>
-                  <div style={{ fontSize: 12, color: "#9ca3af" }}>
-                    Chart will appear when participants submit their answers
+          {/* Card container */}
+          <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-lg md:rounded-xl p-8 sm:p-12 md:p-16 shadow-[0_10px_30px_var(--shadow-medium)] transition-colors duration-300">
+            {/* Quiz selector */}
+            {quizzes.length > 0 ? (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 mb-8 md:mb-12">
+                <span className="font-semibold text-[var(--text-primary)] text-[clamp(0.875rem,2vw,1rem)]">
+                  Select Quiz:
+                </span>
+                <select
+                  value={selectedQuizId || ""}
+                  onChange={(e) => {
+                    const newQuizId = Number(e.target.value);
+                    setSelectedQuizId(newQuizId);
+                  }}
+                  className="py-2 px-[10px] rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--text-primary)] w-full max-w-[300px] text-[clamp(0.875rem,2vw,1rem)] focus:border-[var(--input-focus)] focus:ring-2 focus:ring-[var(--input-focus)]/20 transition-colors duration-200"
+                >
+                  {quizzes.map((q) => (
+                    <option key={q.id} value={q.id}>{q.title}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="p-8 md:p-12 text-center text-[var(--text-secondary)] border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg mb-8 md:mb-12 transition-colors duration-300">
+                <div className="text-[clamp(1rem,3vw,1.125rem)] font-semibold mb-2 text-[var(--text-primary)]">
+                  No Quiz Sets Found
+                </div>
+                <div className="text-[clamp(0.875rem,2vw,0.875rem)]">
+                  You haven't created any quiz sets yet. Create a quiz set first to view reports.
+                </div>
+              </div>
+            )}
+
+            {/* Only show report content if there are quiz sets */}
+            {quizzes.length > 0 && (
+              <>
+                {/* Summary cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 md:gap-10 mb-12 md:mb-16">
+                  <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                    <div className="text-[var(--text-muted)] text-[clamp(0.75rem,2vw,0.875rem)]">
+                      Total Participants
+                    </div>
+                    <div className="text-[clamp(1.5rem,5vw,1.75rem)] font-bold text-[var(--text-primary)]">
+                      {totalParticipants}
+                    </div>
+                  </div>
+                  <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                    <div className="text-[var(--text-muted)] text-[clamp(0.75rem,2vw,0.875rem)]">
+                      Average Score
+                    </div>
+                    <div className="text-[clamp(1.5rem,5vw,1.75rem)] font-bold text-[var(--text-primary)]">
+                      {averageScore}
+                    </div>
+                  </div>
+                  <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                    <div className="text-[var(--text-muted)] text-[clamp(0.75rem,2vw,0.875rem)]">
+                      Highest Score
+                    </div>
+                    <div className="text-[clamp(1.5rem,5vw,1.75rem)] font-bold text-[var(--text-primary)]">
+                      {highestScore}
+                    </div>
+                  </div>
+                  <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                    <div className="text-[var(--text-muted)] text-[clamp(0.75rem,2vw,0.875rem)]">
+                      Present vs Absent
+                    </div>
+                    <div className="text-[clamp(1.5rem,5vw,1.75rem)] font-bold text-[var(--text-primary)]">
+                      {present}/{present + absent}
+                    </div>
                   </div>
                 </div>
-              ) : (
-                <div>
-                  <div style={{ height: 200, width: "100%", display: "flex", alignItems: "flex-end", gap: 4, overflow: "hidden", marginBottom: 12 }}>
-                    {distribution.bins.map((count, i) => {
-                      const maxCount = Math.max(...distribution.bins, 1);
-                      const height = Math.max(4, (count / maxCount) * 180);
-                      return (
+
+                {/* Empty state or charts */}
+                {(!loading && !error && totalParticipants === 0) ? (
+                  <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-12 text-center text-[var(--text-secondary)] mb-12 md:mb-16 transition-colors duration-300">
+                    No participants found for this quiz yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 md:gap-10 mb-12 md:mb-16">
+                    {/* Score Distribution Chart */}
+                    <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                      <div className="font-semibold mb-2 text-[var(--text-primary)] text-[clamp(1rem,3vw,1.125rem)]">
+                        Score Distribution
+                      </div>
+                      {submittedParticipants.length === 0 ? (
+                        <div className="h-[150px] md:h-[200px] flex items-center justify-center text-[var(--text-secondary)] text-[clamp(0.875rem,2vw,0.875rem)] flex-col gap-4">
+                          <div>No submitted participants to display</div>
+                          <div className="text-[clamp(0.75rem,2vw,0.75rem)] text-[var(--text-muted)]">
+                            Chart will appear when participants submit their answers
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="h-[150px] md:h-[200px] w-full flex items-end gap-2 overflow-hidden mb-6">
+                            {distribution.bins.map((count, i) => {
+                              const maxCount = Math.max(...distribution.bins, 1);
+                              const height = Math.max(4, (count / maxCount) * 180);
+                              return (
+                                <div
+                                  key={i}
+                                  title={`${distribution.ranges[i].min}-${distribution.ranges[i].max}: ${count} participants`}
+                                  className="flex-1 min-w-0 rounded transition-all duration-300 ease-in-out"
+                                  style={{
+                                    height: height,
+                                    background: count > 0 ? "#6366f1" : "#e5e7eb"
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                          {/* Range labels */}
+                          <div className="flex justify-between text-[clamp(0.625rem,2vw,0.75rem)] text-[var(--text-secondary)] mt-4 flex-wrap gap-2">
+                            {distribution.ranges.map((range, i) => (
+                              <div key={i} className="text-center flex-1 min-w-[60px]">
+                                <div className="font-semibold text-[var(--text-primary)]">{range.count}</div>
+                                <div className="text-[clamp(0.625rem,1.5vw,0.625rem)] mt-[2px]">
+                                  {range.min}-{range.max}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Pie chart */}
+                    <div className="border border-[var(--card-border)] bg-[var(--card-bg)] rounded-lg md:rounded-xl p-8 md:p-10 shadow-[0_4px_12px_var(--shadow-light)] transition-colors duration-300">
+                      <div className="font-semibold mb-2 text-[var(--text-primary)] text-[clamp(1rem,3vw,1.125rem)]">
+                        Participation Breakdown
+                      </div>
+                      <div className="h-[200px] md:h-[240px] w-full flex items-center justify-center overflow-hidden relative flex-col sm:flex-row gap-8">
+                        {/* Simple CSS "pie" ring approximation */}
                         <div
-                          key={i}
-                          title={`${distribution.ranges[i].min}-${distribution.ranges[i].max}: ${count} participants`}
+                          className="w-[30%] max-w-[160px] sm:max-w-[180px] md:max-w-[220px] aspect-square rounded-full flex-shrink-0"
                           style={{
-                            flex: 1,
-                            minWidth: 0,
-                            height: height,
-                            background: count > 0 ? "#6366f1" : "#e5e7eb",
-                            borderRadius: 4,
-                            transition: "all 0.3s ease"
+                            background: `conic-gradient(#10b981 0 ${totalParticipants === 0 ? 0 : Math.round((present / totalParticipants) * 360)}deg, #ef4444 0 360deg)`
                           }}
                         />
-                      );
-                    })}
-                  </div>
-                  {/* Range labels */}
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#6b7280", marginTop: 8 }}>
-                    {distribution.ranges.map((range, i) => (
-                      <div key={i} style={{ textAlign: "center", flex: 1 }}>
-                        <div style={{ fontWeight: 600, color: "#374151" }}>{range.count}</div>
-                        <div style={{ fontSize: 10, marginTop: 2 }}>
-                          {range.min}-{range.max}
+                        {/* Labels */}
+                        <div className="flex flex-col gap-4 text-[clamp(0.875rem,2vw,0.875rem)] font-semibold relative sm:absolute sm:right-5 sm:top-1/2 sm:-translate-y-1/2">
+                          <div className="text-[#10b981]">Present: {present}</div>
+                          <div className="text-[#ef4444]">Absent: {absent}</div>
+                          <div className="text-[var(--text-muted)] text-[clamp(0.75rem,2vw,0.75rem)]">
+                            {totalParticipants > 0
+                              ? `${Math.round((present / totalParticipants) * 100)}% / ${Math.round((absent / totalParticipants) * 100)}%`
+                              : "0% / 0%"}
+                          </div>
                         </div>
                       </div>
-                    ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Leaderboard table */}
+                <div className="border border-[#e5e7eb] rounded-lg md:rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse min-w-[500px]">
+                      <thead>
+                        <tr className="bg-[var(--table-header)] text-left">
+                          <th className="p-3 border-b border-[var(--table-border)] font-bold text-[var(--text-primary)] text-[clamp(0.875rem,2vw,0.875rem)]">
+                            Username
+                          </th>
+                          <th className="p-3 border-b border-[var(--table-border)] font-bold text-[var(--text-primary)] text-[clamp(0.875rem,2vw,0.875rem)]">
+                            Score
+                          </th>
+                          <th className="p-3 border-b border-[var(--table-border)] font-bold text-[var(--text-primary)] text-[clamp(0.875rem,2vw,0.875rem)]">
+                            Time Taken
+                          </th>
+                          <th className="p-3 border-b border-[var(--table-border)] font-bold text-[var(--text-primary)] text-[clamp(0.875rem,2vw,0.875rem)]">
+                            Rank
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {leaderboard.length === 0 ? (
+                          <tr>
+                            <td colSpan="4" className="p-6 text-center text-[var(--text-secondary)] text-[clamp(0.875rem,2vw,0.875rem)]">
+                              No participants yet
+                            </td>
+                          </tr>
+                        ) : (
+                          leaderboard.map((row, index) => (
+                            <tr
+                              key={`${row.rank}-${index}`}
+                              className={row.submitted ? "bg-[var(--card-bg)]" : "bg-[#fef3c7]"}
+                            >
+                              <td className="p-3 border-b border-[var(--table-border)] text-[clamp(0.875rem,2vw,0.875rem)] text-[var(--text-primary)] break-words">
+                                {row.username}
+                              </td>
+                              <td className="p-3 border-b border-[var(--table-border)] text-[clamp(0.875rem,2vw,0.875rem)] text-[var(--text-primary)]">
+                                {row.score}
+                              </td>
+                              <td className="p-3 border-b border-[var(--table-border)] text-[clamp(0.875rem,2vw,0.875rem)] text-[var(--text-primary)]">
+                                {row.time}
+                              </td>
+                              <td className={`p-3 border-b border-[var(--table-border)] text-[clamp(0.875rem,2vw,0.875rem)] ${row.rank !== "N/A" ? "font-semibold text-[var(--text-primary)]" : "font-normal text-[var(--text-secondary)]"}`}>
+                                {row.rank}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              )}
-            </div>
-            {/* Pie chart placeholder */}
-            <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8, color: "#111827" }}>Participation Breakdown</div>
-              <div style={{ height: 240, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
-                {/* Simple CSS "pie" ring approximation */}
-                <div style={{
-                  width: "100%",
-                  maxWidth: 220,
-                  aspectRatio: "1 / 1",
-                  borderRadius: "50%",
-                  background: `conic-gradient(#10b981 0 ${totalParticipants === 0 ? 0 : Math.round((present / totalParticipants) * 360)}deg, #ef4444 0 360deg)`
-                }} />
-                {/* Add labels */}
-                <div style={{ position: "absolute", display: "flex", flexDirection: "column", gap: 8, fontSize: 14, fontWeight: 600, right: 20, top: "50%", transform: "translateY(-50%)" }}>
-                  <div style={{ color: "#10b981" }}>Present: {present}</div>
-                  <div style={{ color: "#ef4444" }}>Absent: {absent}</div>
-                  <div style={{ color: "#6b7280", fontSize: 12 }}>
-                    {totalParticipants > 0 ? `${Math.round((present / totalParticipants) * 100)}% / ${Math.round((absent / totalParticipants) * 100)}%` : "0% / 0%"}
+
+                {loading && (
+                  <div className="mt-6 text-[var(--text-secondary)] text-[clamp(0.875rem,2vw,0.875rem)] text-center">
+                    Loading report...
                   </div>
-                </div>
-              </div>
-            </div>
+                )}
+                {error && (
+                  <div className="mt-6 text-[#ef4444] text-[clamp(0.875rem,2vw,0.875rem)] text-center p-8 bg-[#fef2f2] rounded-lg border border-[#fecaca] transition-colors duration-300">
+                    {error}
+                  </div>
+                )}
+              </>
+            )}
           </div>
-          )}
-
-          {/* Leaderboard table */}
-          <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr style={{ background: "#f9fafb", textAlign: "left" }}>
-                  <th style={{ padding: 12, borderBottom: "1px solid #e5e7eb", fontWeight: 700, color: "#374151" }}>Username</th>
-                  <th style={{ padding: 12, borderBottom: "1px solid #e5e7eb", fontWeight: 700, color: "#374151" }}>Score</th>
-                  <th style={{ padding: 12, borderBottom: "1px solid #e5e7eb", fontWeight: 700, color: "#374151" }}>Time Taken</th>
-                  <th style={{ padding: 12, borderBottom: "1px solid #e5e7eb", fontWeight: 700, color: "#374151" }}>Rank</th>
-                </tr>
-              </thead>
-              <tbody>
-                {leaderboard.map((row) => (
-                  <tr key={row.rank}>
-                    <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>{row.username}</td>
-                    <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>{row.score}</td>
-                    <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>{row.time}</td>
-                    <td style={{ padding: 12, borderBottom: "1px solid #f3f4f6" }}>{row.rank}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {loading && (
-            <div style={{ marginTop: 12, color: "#6b7280" }}>Loading report...</div>
-          )}
-          {error && (
-            <div style={{ marginTop: 12, color: "#ef4444" }}>{error}</div>
-          )}
-          
-            </>
-          )}
         </div>
       </div>
     </div>

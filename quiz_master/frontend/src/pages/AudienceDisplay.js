@@ -4,11 +4,12 @@ import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 import { FlyingEmojiContainer } from "../components/FlyingEmoji";
+import { AVATARS } from "../assets/Avatar";
 
 export default function AudienceDisplay() {
   const { sessionCode } = useParams();
   const [participants, setParticipants] = useState([]);
-  const [phase, setPhase] = useState("lobby"); // lobby, question, answers, correct, leaderboard, final, quiz_finished
+  const [phase, setPhase] = useState("lobby");
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [counts, setCounts] = useState({});
   const [timeLeft, setTimeLeft] = useState(0);
@@ -17,32 +18,128 @@ export default function AudienceDisplay() {
   const [finalResults, setFinalResults] = useState([]);
   const [session, setSession] = useState(null);
   const [quizEnded, setQuizEnded] = useState(false);
-  // Emoji reactions state
   const [emojiReactions, setEmojiReactions] = useState([]);
-  // Final screen reveal sequencing state
-  const [finalRevealStep, setFinalRevealStep] = useState(0); // 0:none, 1:third, 2:second, 3:first
-  const [smokeFor, setSmokeFor] = useState(null); // 3,2,1 or null
-  // Preload final background to avoid flash before image is ready
+  const [finalRevealStep, setFinalRevealStep] = useState(0);
+  const [smokeFor, setSmokeFor] = useState(null);
   const finalBgUrl = `${process.env.PUBLIC_URL}/final_bg.jpg`;
   const [finalBgReady, setFinalBgReady] = useState(false);
+  const [circularAnimations, setCircularAnimations] = useState({});
+  const [profileRerenderTick, setProfileRerenderTick] = useState(0);
+  const animationRefs = useRef({});
+  const orbitStateRef = useRef({});
   const deadlineRef = useRef(null);
   const wsRef = useRef(null);
+  const participantsIntervalRef = useRef(null);
+  const timeIntervalRef = useRef(null);
+  const sessionStatusIntervalRef = useRef(null);
+  const profileUpdatedRef = useRef(0);
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
   const isFinalRef = useRef(false);
   const finalSequenceStartedRef = useRef(false);
-  // Position assignment state per session to avoid overlaps and center
   const positionStateRef = useRef({});
+  const pollingStoppedRef = useRef(false);
+
+  // Chat stream + word cloud state (host sends text; audience visualizes)
+  const [chatMessages, setChatMessages] = useState([]);
+  const [wordCounts, setWordCounts] = useState({});
+
+  // Confetti animation ref
+  const confettiTriggeredRef = useRef(false);
+
+  const addToWordCloud = (text) => {
+    if (!text || typeof text !== 'string') return;
+    const tokens = text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s#@\-]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .filter(w => !['the','and','for','you','with','this','that','are','was','were','your','our','to','of','in','on','at','is','it','be','as','by','or','an','a'].includes(w));
+    if (tokens.length === 0) return;
+    setWordCounts(prev => {
+      const next = { ...prev };
+      tokens.forEach(t => { next[t] = (next[t] || 0) + 1; });
+      return next;
+    });
+  };
+
+  // Local tab-to-tab fallback: listen for host messages via BroadcastChannel
+  useEffect(() => {
+    let bc = null;
+    try {
+      bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || '')}`);
+      bc.onmessage = (ev) => {
+        try {
+          const data = ev && ev.data ? ev.data : null;
+          if (!data) return;
+          // If host broadcasts a start/end action, stop polling right away
+          if (data.action === 'start_quiz' || data.type === 'start_quiz') {
+            console.log("Quiz started via BroadcastChannel - stopping all periodic API calls");
+            stopAllPolling();
+            
+            // Final authoritative fetch: session + participants + leaderboard
+            (async () => {
+              try {
+                const [sessionResp, partsResp] = await Promise.all([
+                  axios.get(apiUrl(`api/session/${sessionCode}/`)),
+                  axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
+                ]);
+                try { setSession(sessionResp.data); } catch {}
+                try { setParticipants(partsResp.data || []); } catch {}
+                try {
+                  const sorted = (partsResp.data || []).slice().sort((a,b) => b.score - a.score);
+                  setLeaderboard(sorted);
+                } catch {}
+              } catch {}
+            })();
+            return;
+          }
+
+          if (data.action === 'end_quiz' || data.type === 'end_quiz') {
+            try { if (participantsIntervalRef.current) { clearInterval(participantsIntervalRef.current); participantsIntervalRef.current = null; } } catch {}
+            try { if (timeIntervalRef.current) { clearInterval(timeIntervalRef.current); timeIntervalRef.current = null; } } catch {}
+            (async () => {
+              try {
+                const [sessionResp, partsResp] = await Promise.all([
+                  axios.get(apiUrl(`api/session/${sessionCode}/`)),
+                  axios.get(apiUrl(`api/session/${sessionCode}/participants/`))
+                ]);
+                try { setSession(sessionResp.data); } catch {}
+                try { setParticipants(partsResp.data || []); } catch {}
+                try {
+                  const sorted = (partsResp.data || []).slice().sort((a,b) => b.score - a.score);
+                  setLeaderboard(sorted);
+                } catch {}
+              } catch {}
+            })();
+            return;
+          }
+
+          const text = (data.text || data.message || '').trim();
+          if (!text) return;
+          setChatMessages(prev => [...prev.slice(-19), {
+            id: Date.now(),
+            username: data.username || 'Host',
+            message: text,
+            timestamp: new Date().toLocaleTimeString()
+          }]);
+          addToWordCloud(text);
+        } catch {}
+      };
+    } catch {}
+    return () => { try { bc && bc.close(); } catch {} };
+  }, [sessionCode]);
 
   const computeTimeLeft = () => {
     if (!deadlineRef.current) return 0;
-    const diff = Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000));
+    const now = Date.now();
+    const deadline = deadlineRef.current;
+    const diff = Math.max(0, Math.floor((deadline - now) / 1000));
     return diff;
   };
 
-  // Calculate positions using spaced preset positions (corners, edges, rings), avoiding center
+  // Calculate positions function (keep your existing implementation)
   const calculatePosition = (index, total, _ignored = 0) => {
-    // Helper: simple hash for deterministic but pseudo-random selection
     const hash = (str) => {
       let h = 2166136261;
       for (let i = 0; i < str.length; i++) {
@@ -52,49 +149,40 @@ export default function AudienceDisplay() {
       return Math.abs(h >>> 0);
     };
 
-    // Build or reuse a positions pool for this session
     const getSessionPositions = () => {
       const key = String(sessionCode || "default");
       if (!positionStateRef.current[key]) {
-        // Precompute spaced positions (px offsets from center). No (0,0) center.
         const positions = [];
         const add = (x, y) => positions.push({ x, y });
-        // Corners
         add(-520, -280); add(520, -280); add(-520, 280); add(520, 280);
-        // Edge midpoints
         add(0, -340); add(0, 340); add(-620, 0); add(620, 0);
-        // Ring 1 (~200px)
         const r1 = 200;
         for (let deg = 0; deg < 360; deg += 30) {
           const rad = (deg * Math.PI) / 180;
           add(Math.round(Math.cos(rad) * r1), Math.round(Math.sin(rad) * r1));
         }
-        // Ring 2 (~300px)
         const r2 = 300;
         for (let deg = 15; deg < 360; deg += 30) {
           const rad = (deg * Math.PI) / 180;
           add(Math.round(Math.cos(rad) * r2), Math.round(Math.sin(rad) * r2));
         }
-        // Ring 3 (~420px)
         const r3 = 420;
         for (let deg = 0; deg < 360; deg += 45) {
           const rad = (deg * Math.PI) / 180;
           add(Math.round(Math.cos(rad) * r3), Math.round(Math.sin(rad) * r3));
         }
-        // Remove any near-center positions as extra safety
         const minRadius = 100;
         const safePositions = positions.filter(p => (p.x * p.x + p.y * p.y) >= (minRadius * minRadius));
         positionStateRef.current[key] = {
           positions: safePositions,
-          assignedByUser: {}, // username -> index in positions
-          taken: new Set(),   // indices taken
+          assignedByUser: {},
+          taken: new Set(),
           lastCleanupId: 0
         };
       }
       return positionStateRef.current[key];
     };
 
-    // Ensure cleanup of stale assignments (users who left)
     const cleanupAssignments = (state) => {
       try {
         const active = new Set((participants || []).map(p => String(p.username)));
@@ -109,10 +197,8 @@ export default function AudienceDisplay() {
     };
 
     const sessionState = getSessionPositions();
-    // Periodic cleanup (once per render call sequence)
     if (index === 0) cleanupAssignments(sessionState);
 
-    // Resolve username for this index to assign stable position
     const username = (participants && participants[index] && participants[index].username) ? String(participants[index].username) : `guest_${index}`;
 
     if (typeof sessionState.assignedByUser[username] === 'number') {
@@ -120,7 +206,6 @@ export default function AudienceDisplay() {
       return pos || { x: 0, y: -300 };
     }
 
-    // Start from a hashed index then probe to next free slot
     const positions = sessionState.positions;
     if (!positions || positions.length === 0) return { x: 0, y: -300 };
     const start = hash(`${String(sessionCode || '')}::${username}`) % positions.length;
@@ -133,7 +218,6 @@ export default function AudienceDisplay() {
       }
     }
     if (chosen === -1) {
-      // Fallback: if all taken, just place on an outer ring position deterministically
       chosen = start;
     }
     sessionState.assignedByUser[username] = chosen;
@@ -142,424 +226,401 @@ export default function AudienceDisplay() {
     return pos || { x: 0, y: -300 };
   };
 
-  // Generate random background colors for avatars
-  const avatarColors = [
-    '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
-    '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
-    '#F8C471', '#82E0AA', '#F1948A', '#85C1E9', '#D7BDE2'
-  ];
-
-  const getAvatarColor = (index) => {
-    return avatarColors[index % avatarColors.length];
+  // Orbit utilities (keep your existing implementation)
+  const getSessionOrbitState = () => {
+    const key = String(sessionCode || "default");
+    if (!orbitStateRef.current[key]) {
+      orbitStateRef.current[key] = {
+        assignedByUser: {},
+        takenRadii: new Set()
+      };
+    }
+    return orbitStateRef.current[key];
   };
 
-  // Avatar options - same as in Lobby.js
-  const avatarOptions = [
-    {
-      id: 0,
-      name: "Classic",
-      color: "#FF6B6B",
-      style: "classic",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient0" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient0" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#A0522D"/>
-              <stop offset="100%" stopColor="#8B4513"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient0)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 50 70 55 L30 55 Q25 50 25 40" fill="url(#hairGradient0)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 50 70 55 L30 55 Q25 50 25 40" fill="none" stroke="#654321" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#654321" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#654321" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#4A90E2"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#357ABD" strokeWidth="1"/>
-          <path d="M40 70 Q50 68 60 70" stroke="#357ABD" strokeWidth="2" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 1,
-      name: "Modern",
-      color: "#4ECDC4",
-      style: "modern",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient1" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient1" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#34495E"/>
-              <stop offset="100%" stopColor="#2C3E50"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient1)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 65 60 L35 60 Q25 55 25 40" fill="url(#hairGradient1)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 65 60 L35 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="50" y1="40" x2="50" y2="40" stroke="#34495E" strokeWidth="2"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#E74C3C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#C0392B" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#C0392B" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#C0392B" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 2,
-      name: "Elegant",
-      color: "#45B7D1",
-      style: "elegant",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient2" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient2" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#9B59B6"/>
-              <stop offset="100%" stopColor="#8E44AD"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient2)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient2)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#7D3C98" strokeWidth="0.5"/>
-          <circle cx="50" cy="25" r="3" fill="#F1C40F"/>
-          <circle cx="50" cy="25" r="3" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <path d="M38 35 L40 37 L42 35" stroke="#000" strokeWidth="1"/>
-          <path d="M56 35 L58 37 L60 35" stroke="#000" strokeWidth="1"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#8E44AD" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#8E44AD" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#3498DB"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#2980B9" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#2980B9" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#2980B9" strokeWidth="1" fill="none"/>
-          <path d="M40 85 Q50 83 60 85" stroke="#2980B9" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 3,
-      name: "Bold",
-      color: "#96CEB4",
-      style: "bold",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient3" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient3" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#E67E22"/>
-              <stop offset="100%" stopColor="#D35400"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient3)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient3)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#BA4A00" strokeWidth="0.5"/>
-          <path d="M35 55 Q50 65 65 55" fill="url(#hairGradient3)"/>
-          <path d="M35 55 Q50 65 65 55" fill="none" stroke="#BA4A00" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#E67E22" strokeWidth="2"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#E67E22" strokeWidth="2"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#27AE60"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#1E8449" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#1E8449" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#1E8449" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 4,
-      name: "Vibrant",
-      color: "#FFEAA7",
-      style: "vibrant",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient4" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient4" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#F39C12"/>
-              <stop offset="100%" stopColor="#E67E22"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient4)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient4)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          <path d="M30 25 Q50 30 70 25" stroke="#F1C40F" strokeWidth="3"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#E67E22" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#E67E22" strokeWidth="2"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#E74C3C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#C0392B" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#C0392B" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#C0392B" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 5,
-      name: "Sophisticated",
-      color: "#DDA0DD",
-      style: "sophisticated",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient5" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient5" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#34495E"/>
-              <stop offset="100%" stopColor="#2C3E50"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient5)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient5)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          <ellipse cx="50" cy="25" rx="20" ry="8" fill="#2C3E50"/>
-          <ellipse cx="50" cy="25" rx="20" ry="8" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="66" y1="40" x2="70" y2="40" stroke="#34495E" strokeWidth="2"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 52 60 50" fill="#2C3E50"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#8E44AD"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#7D3C98" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#7D3C98" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#7D3C98" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 6,
-      name: "Dynamic",
-      color: "#98D8C8",
-      style: "dynamic",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient6" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient6" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#16A085"/>
-              <stop offset="100%" stopColor="#138D75"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient6)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient6)"/>
-          <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#0E6655" strokeWidth="0.5"/>
-          <path d="M30 20 L35 15 L40 20" fill="url(#hairGradient6)"/>
-          <path d="M45 18 L50 13 L55 18" fill="url(#hairGradient6)"/>
-          <path d="M60 20 L65 15 L70 20" fill="url(#hairGradient6)"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <rect x="38" y="35" width="8" height="4" rx="2" fill="#000"/>
-          <rect x="54" y="35" width="8" height="4" rx="2" fill="#000"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#16A085" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#16A085" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#1ABC9C"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#16A085" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#16A085" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#16A085" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 7,
-      name: "Creative",
-      color: "#F7DC6F",
-      style: "creative",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient7" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient7" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#F39C12"/>
-              <stop offset="100%" stopColor="#E67E22"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient7)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient7)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#D68910" strokeWidth="0.5"/>
-          <line x1="45" y1="20" x2="55" y2="15" stroke="#8B4513" strokeWidth="2"/>
-          <path d="M55 15 L60 10 L58 8 L53 13" fill="#8B4513"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#F39C12" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <circle cx="50" cy="55" r="8" fill="#E74C3C"/>
-          <circle cx="45" cy="50" r="3" fill="#F1C40F"/>
-          <circle cx="55" cy="50" r="3" fill="#3498DB"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#F39C12"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#D68910" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#D68910" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#D68910" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 8,
-      name: "Adventurous",
-      color: "#BB8FCE",
-      style: "adventurous",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient8" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient8" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#8B4513"/>
-              <stop offset="100%" stopColor="#654321"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient8)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="url(#hairGradient8)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L35 60 Q25 55 25 40" fill="none" stroke="#654321" strokeWidth="0.5"/>
-          <path d="M25 30 Q50 25 75 30 L70 35 Q50 30 30 35 Z" fill="#E74C3C"/>
-          <path d="M25 30 Q50 25 75 30 L70 35 Q50 30 30 35 Z" fill="none" stroke="#C0392B" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#8B4513" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#8B4513" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M35 60 Q50 65 65 60 L60 70 Q50 65 40 70 Z" fill="#3498DB"/>
-          <path d="M35 60 Q50 65 65 60 L60 70 Q50 65 40 70 Z" fill="none" stroke="#2980B9" strokeWidth="0.5"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#8B4513"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#654321" strokeWidth="1"/>
-          <path d="M40 75 Q50 73 60 75" stroke="#654321" strokeWidth="1" fill="none"/>
-          <path d="M40 80 Q50 78 60 80" stroke="#654321" strokeWidth="1" fill="none"/>
-        </svg>
-      )
-    },
-    {
-      id: 9,
-      name: "Professional",
-      color: "#85C1E9",
-      style: "professional",
-      svg: (
-        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="faceGradient9" cx="40%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFE5CC"/>
-              <stop offset="100%" stopColor="#FFDBB4"/>
-            </radialGradient>
-            <radialGradient id="hairGradient9" cx="50%" cy="20%" r="80%">
-              <stop offset="0%" stopColor="#2C3E50"/>
-              <stop offset="100%" stopColor="#1B2631"/>
-            </radialGradient>
-          </defs>
-          <circle cx="50" cy="45" r="25" fill="url(#faceGradient9)"/>
-          <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="url(#hairGradient9)"/>
-          <path d="M25 40 Q25 20 50 20 Q75 20 75 40 Q75 55 70 60 L30 60 Q25 55 25 40" fill="none" stroke="#1B2631" strokeWidth="0.5"/>
-          <circle cx="42" cy="40" r="3" fill="#000"/>
-          <circle cx="58" cy="40" r="3" fill="#000"/>
-          <circle cx="42" cy="39" r="1" fill="#fff"/>
-          <circle cx="58" cy="39" r="1" fill="#fff"/>
-          <circle cx="42" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <circle cx="58" cy="40" r="8" fill="none" stroke="#34495E" strokeWidth="2"/>
-          <line x1="50" y1="40" x2="50" y2="40" stroke="#34495E" strokeWidth="2"/>
-          <path d="M38 35 Q42 33 46 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M54 35 Q58 33 62 35" stroke="#2C3E50" strokeWidth="1.5" fill="none"/>
-          <path d="M50 42 Q48 45 50 48" stroke="#E6C29A" strokeWidth="1" fill="none"/>
-          <path d="M40 50 Q50 55 60 50" stroke="#000" strokeWidth="1.5" fill="none"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="#34495E"/>
-          <rect x="35" y="70" width="30" height="25" rx="15" fill="none" stroke="#2C3E50" strokeWidth="1"/>
-          <rect x="40" y="70" width="20" height="15" fill="#ECF0F1"/>
-          <rect x="40" y="70" width="20" height="15" fill="none" stroke="#BDC3C7" strokeWidth="0.5"/>
-          <path d="M50 70 L45 85 L50 90 L55 85 Z" fill="#E74C3C"/>
-          <path d="M50 70 L45 85 L50 90 L55 85 Z" fill="none" stroke="#C0392B" strokeWidth="0.5"/>
-        </svg>
-      )
-    }
-  ];
+  const releaseOrbitForUser = (username) => {
+    try {
+      const state = getSessionOrbitState();
+      const cfg = state.assignedByUser[username];
+      if (cfg && typeof cfg.radius === 'number') state.takenRadii.delete(cfg.radius);
+      delete state.assignedByUser[username];
+    } catch {}
+  };
 
-  // Handle new player animations
+  const assignOrbitForUser = (username, index) => {
+    const state = getSessionOrbitState();
+    if (state.assignedByUser[username]) return state.assignedByUser[username];
+
+    const seedStr = `${String(sessionCode || '')}::${String(username)}`;
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+    }
+    const hash = Math.abs(h >>> 0);
+
+    const radii = [150, 170, 190, 210, 230, 250, 270, 290, 310, 330, 350, 370, 390];
+    let rIdx = hash % radii.length;
+    let chosenRadius = null;
+    for (let i = 0; i < radii.length; i++) {
+      const tryR = radii[(rIdx + i) % radii.length];
+      if (!state.takenRadii.has(tryR)) { chosenRadius = tryR; break; }
+    }
+    if (chosenRadius == null) chosenRadius = radii[rIdx];
+    state.takenRadii.add(chosenRadius);
+
+    const phase = ((hash % 360) * Math.PI) / 180;
+    const speed = 12000 + (hash % 5000);
+
+    const cfg = { radius: chosenRadius, phase, speed };
+    state.assignedByUser[username] = cfg;
+    return cfg;
+  };
+
+  // Circular motion animation functions (keep your existing implementation)
+  const startCircularAnimation = (username, index) => {
+    const orbit = assignOrbitForUser(username, index);
+    const radius = orbit.radius;
+    const duration = orbit.speed;
+    const startAngle = orbit.phase;
+   
+    const animate = (startTime) => {
+      const elapsed = Date.now() - startTime;
+      const progress = (elapsed % duration) / duration;
+      const angle = startAngle + (progress * 2 * Math.PI);
+     
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+     
+      setCircularAnimations(prev => {
+        const currentPos = prev[username];
+        if (!currentPos || Math.abs(currentPos.x - x) > 0.5 || Math.abs(currentPos.y - y) > 0.5) {
+          return {
+            ...prev,
+            [username]: { x, y, angle }
+          };
+        }
+        return prev;
+      });
+     
+      if (animationRefs.current[username]) {
+        animationRefs.current[username] = requestAnimationFrame(() => animate(startTime));
+      }
+    };
+   
+    setTimeout(() => {
+      if (animationRefs.current[username]) {
+        const startTime = Date.now();
+        animationRefs.current[username] = requestAnimationFrame(() => animate(startTime));
+      }
+    }, 1000);
+  };
+
+  const stopCircularAnimation = (username) => {
+    if (animationRefs.current[username]) {
+      cancelAnimationFrame(animationRefs.current[username]);
+      delete animationRefs.current[username];
+    }
+    setCircularAnimations(prev => {
+      const newAnimations = { ...prev };
+      delete newAnimations[username];
+      return newAnimations;
+    });
+    releaseOrbitForUser(username);
+  };
+
+  // Confetti Animation Classes
+  class ConfettiParticle {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.size = Math.random() * 8 + 4;
+      this.speedY = Math.random() * -15 - 10;
+      this.speedX = Math.random() * 10 - 5;
+      this.gravity = 0.5;
+      this.friction = 0.99;
+      this.opacity = 1;
+      this.rotation = Math.random() * 360;
+      this.rotationSpeed = Math.random() * 10 - 5;
+      this.color = this.getRandomColor();
+      this.shape = Math.random() > 0.5 ? 'square' : 'circle';
+      this.wobble = Math.random() * 2;
+      this.wobbleSpeed = Math.random() * 0.1 + 0.05;
+    }
+
+    getRandomColor() {
+      const colors = [
+        '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', 
+        '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E2',
+        '#F8B739', '#52C41A', '#FF85C0', '#36CFC9'
+      ];
+      return colors[Math.floor(Math.random() * colors.length)];
+    }
+
+    update() {
+      this.speedY += this.gravity;
+      this.speedX *= this.friction;
+      this.speedY *= 0.99;
+      
+      this.x += this.speedX;
+      this.y += this.speedY;
+      
+      this.wobble += this.wobbleSpeed;
+      this.x += Math.sin(this.wobble) * 0.5;
+      
+      this.rotation += this.rotationSpeed;
+      
+      if (this.y > window.innerHeight + 50) {
+        this.opacity -= 0.02;
+      }
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.globalAlpha = this.opacity;
+      ctx.translate(this.x, this.y);
+      ctx.rotate((this.rotation * Math.PI) / 180);
+
+      if (this.shape === 'circle') {
+        ctx.beginPath();
+        ctx.arc(0, 0, this.size / 2, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      } else {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+      }
+
+      ctx.restore();
+    }
+
+    isDead() {
+      return this.opacity <= 0 || this.y > window.innerHeight + 100;
+    }
+  }
+
+  class RibbonParticle {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.width = Math.random() * 15 + 8;
+      this.height = Math.random() * 40 + 30;
+      this.speedY = Math.random() * -12 - 8;
+      this.speedX = Math.random() * 8 - 4;
+      this.gravity = 0.4;
+      this.rotation = Math.random() * 360;
+      this.rotationSpeed = Math.random() * 15 - 7.5;
+      this.opacity = 1;
+      this.color = this.getRandomColor();
+      this.wobble = Math.random() * Math.PI * 2;
+      this.wobbleSpeed = Math.random() * 0.08 + 0.03;
+    }
+
+    getRandomColor() {
+      const colors = [
+        '#FF1744', '#00E676', '#2979FF', '#FFD600',
+        '#E040FB', '#00BCD4', '#FF6E40', '#76FF03'
+      ];
+      return colors[Math.floor(Math.random() * colors.length)];
+    }
+
+    update() {
+      this.speedY += this.gravity;
+      this.speedX *= 0.98;
+      this.speedY *= 0.99;
+      
+      this.x += this.speedX;
+      this.y += this.speedY;
+      
+      this.wobble += this.wobbleSpeed;
+      this.x += Math.sin(this.wobble) * 0.8;
+      
+      this.rotation += this.rotationSpeed;
+      this.rotationSpeed *= 0.99;
+      
+      if (this.y > window.innerHeight + 50) {
+        this.opacity -= 0.02;
+      }
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.globalAlpha = this.opacity;
+      ctx.translate(this.x, this.y);
+      ctx.rotate((this.rotation * Math.PI) / 180);
+
+      const gradient = ctx.createLinearGradient(
+        -this.width / 2, -this.height / 2,
+        this.width / 2, this.height / 2
+      );
+      gradient.addColorStop(0, this.color);
+      gradient.addColorStop(1, this.adjustBrightness(this.color, -30));
+
+      ctx.fillStyle = gradient;
+      ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+
+      ctx.restore();
+    }
+
+    adjustBrightness(color, amount) {
+      const hex = color.replace('#', '');
+      const r = Math.max(0, Math.min(255, parseInt(hex.substr(0, 2), 16) + amount));
+      const g = Math.max(0, Math.min(255, parseInt(hex.substr(2, 2), 16) + amount));
+      const b = Math.max(0, Math.min(255, parseInt(hex.substr(4, 2), 16) + amount));
+      return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+    }
+
+    isDead() {
+      return this.opacity <= 0 || this.y > window.innerHeight + 100;
+    }
+  }
+
+  class WinnerConfetti {
+    constructor() {
+      this.canvas = null;
+      this.ctx = null;
+      this.particles = [];
+      this.animationFrame = null;
+      this.isActive = false;
+    }
+
+    init() {
+      if (this.canvas) return;
+
+      this.canvas = document.createElement('canvas');
+      this.canvas.style.position = 'fixed';
+      this.canvas.style.top = '0';
+      this.canvas.style.left = '0';
+      this.canvas.style.width = '100%';
+      this.canvas.style.height = '100%';
+      this.canvas.style.pointerEvents = 'none';
+      this.canvas.style.zIndex = '9999';
+      document.body.appendChild(this.canvas);
+
+      this.ctx = this.canvas.getContext('2d');
+      this.resize();
+
+      window.addEventListener('resize', () => this.resize());
+    }
+
+    resize() {
+      this.canvas.width = window.innerWidth;
+      this.canvas.height = window.innerHeight;
+    }
+
+    createBurst(x, y, count, useRibbons = false) {
+      for (let i = 0; i < count; i++) {
+        if (useRibbons && Math.random() > 0.6) {
+          this.particles.push(new RibbonParticle(x, y));
+        } else {
+          this.particles.push(new ConfettiParticle(x, y));
+        }
+      }
+    }
+
+    createWinnerEffect() {
+      this.particles = [];
+      
+      // Multiple bursts from bottom
+      const positions = [
+        { x: window.innerWidth * 0.2, delay: 0 },
+        { x: window.innerWidth * 0.5, delay: 100 },
+        { x: window.innerWidth * 0.8, delay: 50 },
+        { x: window.innerWidth * 0.35, delay: 150 },
+        { x: window.innerWidth * 0.65, delay: 120 }
+      ];
+
+      positions.forEach(pos => {
+        setTimeout(() => {
+          this.createBurst(pos.x, window.innerHeight, 40, true);
+        }, pos.delay);
+      });
+
+      // Continuous smaller bursts for 3 seconds
+      const interval = setInterval(() => {
+        if (!this.isActive) {
+          clearInterval(interval);
+          return;
+        }
+        const x = Math.random() * window.innerWidth;
+        this.createBurst(x, window.innerHeight, 15, Math.random() > 0.5);
+      }, 200);
+
+      setTimeout(() => clearInterval(interval), 3000);
+    }
+
+    animate() {
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const particle = this.particles[i];
+        particle.update();
+        particle.draw(this.ctx);
+
+        if (particle.isDead()) {
+          this.particles.splice(i, 1);
+        }
+      }
+
+      if (this.particles.length > 0 || this.isActive) {
+        this.animationFrame = requestAnimationFrame(() => this.animate());
+      } else {
+        this.cleanup();
+      }
+    }
+
+    start() {
+      this.init();
+      this.isActive = true;
+      this.createWinnerEffect();
+      this.animate();
+
+      setTimeout(() => {
+        this.isActive = false;
+      }, 3500);
+    }
+
+    cleanup() {
+      if (this.animationFrame) {
+        cancelAnimationFrame(this.animationFrame);
+        this.animationFrame = null;
+      }
+      
+      setTimeout(() => {
+        if (this.particles.length === 0 && this.canvas && this.canvas.parentNode) {
+          this.canvas.parentNode.removeChild(this.canvas);
+          this.canvas = null;
+          this.ctx = null;
+        }
+      }, 500);
+    }
+  }
+
+  // Confetti trigger function
+  const triggerWinnerConfetti = () => {
+    if (confettiTriggeredRef.current) return;
+    
+    confettiTriggeredRef.current = true;
+    const confettiInstance = new WinnerConfetti();
+    confettiInstance.start();
+    
+    // Reset after animation completes
+    setTimeout(() => {
+      confettiTriggeredRef.current = false;
+    }, 4000);
+  };
+
+  // Effects (keep your existing implementation)
   useEffect(() => {
     const currentUsernames = participants.map(p => p.username);
     const previousUsernames = previousParticipantsRef.current.map(p => p.username);
    
-    // Find new players
     const newPlayerUsernames = currentUsernames.filter(username =>
       !previousUsernames.includes(username)
+    );
+   
+    const leftPlayerUsernames = previousUsernames.filter(username =>
+      !currentUsernames.includes(username)
     );
    
     if (newPlayerUsernames.length > 0) {
@@ -571,25 +632,34 @@ export default function AudienceDisplay() {
      
       setNewPlayers(prev => [...prev, ...newPlayerObjects]);
      
-      // Remove from newPlayers after 5 seconds
       setTimeout(() => {
         setNewPlayers(prev => prev.filter(player =>
           !newPlayerUsernames.includes(player.username)
         ));
       }, 5000);
     }
+
+    newPlayerUsernames.forEach((username, index) => {
+      const participantIndex = participants.findIndex(p => p.username === username);
+      if (participantIndex !== -1) {
+        animationRefs.current[username] = true;
+        startCircularAnimation(username, participantIndex);
+      }
+    });
+
+    leftPlayerUsernames.forEach(username => {
+      stopCircularAnimation(username);
+    });
    
     previousParticipantsRef.current = participants;
   }, [participants]);
 
   useEffect(() => {
-    // Persist final results: once phase becomes "final", keep it and ignore further updates
     if (phase === "final") {
       isFinalRef.current = true;
     }
   }, [phase]);
 
-  // Preload the final background image as early as possible
   useEffect(() => {
     try {
       const img = new Image();
@@ -598,44 +668,140 @@ export default function AudienceDisplay() {
         setFinalBgReady(true);
       } else {
         img.onload = () => setFinalBgReady(true);
-        img.onerror = () => setFinalBgReady(true); // fail-safe: still avoid gradient flash
+        img.onerror = () => setFinalBgReady(true);
       }
     } catch {}
   }, [finalBgUrl]);
 
-  // Trigger staged reveal and smoke glow when entering final phase
-  // IMPORTANT: depend only on `phase` so timers are not cleaned up when the step changes
   useEffect(() => {
     if (phase !== "final") return;
-    // Prevent double-initialization (e.g., React StrictMode) of the staged reveal
     if (finalSequenceStartedRef.current) return;
     finalSequenceStartedRef.current = true;
-    // Reset reveal state to ensure correct sequential order every time we enter final
     setFinalRevealStep(0);
     setSmokeFor(null);
-    const STEP_MS = 3000;   // exact 3 seconds between reveals
-    const SMOKE_MS = 1800;  // smoke visibility per step
+    const STEP_MS = 3000;
+    const SMOKE_MS = 1800;
 
-    // Show 3rd place immediately
     const t1 = setTimeout(() => { setFinalRevealStep(1); setSmokeFor(3); }, 0);
     const t1c = setTimeout(() => setSmokeFor(null), SMOKE_MS);
-    // After 3 seconds, show 2nd place
     const t2 = setTimeout(() => { setFinalRevealStep(2); setSmokeFor(2); }, STEP_MS);
     const t2c = setTimeout(() => setSmokeFor(null), STEP_MS + SMOKE_MS);
-    // After another 3 seconds, show 1st place (winner)
     const t3 = setTimeout(() => { setFinalRevealStep(3); setSmokeFor(1); }, STEP_MS * 2);
     const t3c = setTimeout(() => setSmokeFor(null), STEP_MS * 2 + SMOKE_MS);
 
     return () => { clearTimeout(t1); clearTimeout(t1c); clearTimeout(t2); clearTimeout(t2c); clearTimeout(t3); clearTimeout(t3c); };
   }, [phase]);
 
+  // Trigger confetti when 1st place is revealed
   useEffect(() => {
-    const fetchParticipants = async () => {
-      try {
-        const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
-        setParticipants(r.data || []);
-      } catch {}
+    if (phase === "final" && finalRevealStep >= 3 && finalResults.length > 0) {
+      // Small delay to sync with the animation
+      setTimeout(() => {
+        triggerWinnerConfetti();
+      }, 500);
+    }
+  }, [phase, finalRevealStep, finalResults]);
+  
+  useEffect(() => {
+    const handleProfileUpdated = () => {
+      profileUpdatedRef.current = Date.now();
+      try { fetchParticipants(); } catch {}
+      setProfileRerenderTick((v) => v + 1);
     };
+    window.addEventListener("profile:updated", handleProfileUpdated);
+    return () => window.removeEventListener("profile:updated", handleProfileUpdated);
+  }, []);
+
+  // Helpers to resolve current username and profile image/avatar consistently
+  const getCurrentUsername = () => {
+    try {
+      const key = `playerName_${String(sessionCode || "").trim()}`;
+      const fromScopedLocal = localStorage.getItem(key);
+      const fromScopedSession = sessionStorage.getItem(key);
+      const fromGenericLocal = localStorage.getItem("playerName");
+      const fromGenericSession = sessionStorage.getItem("playerName");
+      return (fromScopedLocal || fromScopedSession || fromGenericLocal || fromGenericSession || "").trim();
+    } catch {
+      return "";
+    }
+  };
+
+  const getUserProfileData = (username, avatarId = 0) => {
+    const current = getCurrentUsername();
+    const v = (typeof window !== "undefined" && localStorage.getItem("profile_version")) || "0";
+    const session = String(sessionCode || "").trim();
+
+    // Only attempt to read local custom image for the current device's user
+    if (String(username) === String(current)) {
+      const storageKeys = [
+        `profileImage_${session}_${current}`,
+        `profileImage_${session}`,
+        "profileImage"
+      ];
+      try {
+        // Debug logging as requested
+        // eslint-disable-next-line no-console
+        console.log("GET PROFILE DATA FOR:", username, "SESSION:", session);
+        // eslint-disable-next-line no-console
+        console.log("Checking keys:", storageKeys);
+        storageKeys.forEach((key) => {
+          const sessionVal = sessionStorage.getItem(key);
+          const localVal = localStorage.getItem(key);
+          // eslint-disable-next-line no-console
+          console.log(`Key ${key}: session=`, !!sessionVal, "local=", !!localVal);
+        });
+      } catch {}
+
+      for (const key of storageKeys) {
+        try {
+          const dataUrl = sessionStorage.getItem(key) || localStorage.getItem(key);
+          if (dataUrl) return { type: "image", src: dataUrl };
+        } catch {}
+      }
+    }
+
+    return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(avatarId || 0) % AVATARS.length]}?v=${v}` };
+  };
+
+  const fetchParticipants = async () => {
+    // Don't fetch if polling has been stopped
+    if (pollingStoppedRef.current) {
+      console.log("Polling stopped - skipping participants fetch");
+      return;
+    }
+    
+    try {
+      console.log("Fetching participants...");
+      const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
+      setParticipants(r.data || []);
+    } catch {}
+  };
+
+  const stopAllPolling = () => {
+    console.log("Stopping all periodic API calls");
+    pollingStoppedRef.current = true;
+    
+    try { 
+      if (participantsIntervalRef.current) { 
+        clearInterval(participantsIntervalRef.current); 
+        participantsIntervalRef.current = null; 
+      } 
+    } catch {}
+    try { 
+      if (timeIntervalRef.current) { 
+        clearInterval(timeIntervalRef.current); 
+        timeIntervalRef.current = null; 
+      } 
+    } catch {}
+    try { 
+      if (sessionStatusIntervalRef.current) { 
+        clearInterval(sessionStatusIntervalRef.current); 
+        sessionStatusIntervalRef.current = null; 
+      } 
+    } catch {}
+  };
+
+  useEffect(() => {
 
     const fetchLeaderboard = async () => {
       try {
@@ -660,6 +826,35 @@ export default function AudienceDisplay() {
       }
     };
 
+    const fetchSessionStatus = async () => {
+      // Don't check if polling has been stopped
+      if (pollingStoppedRef.current) {
+        console.log("Polling stopped - skipping session status check");
+        return;
+      }
+      
+      try {
+        console.log("Checking session status...");
+        const response = await axios.get(apiUrl(`api/session/${sessionCode}/`));
+        const sessionData = response.data;
+        setSession(sessionData);
+        
+        // If session has started, stop all polling immediately
+        if (sessionData.started) {
+          console.log("Session started - stopping all periodic API calls");
+          stopAllPolling();
+          
+          // Perform final fetch to sync state before stopping
+          try {
+            fetchParticipants();
+            fetchLeaderboard();
+          } catch {}
+        }
+      } catch (error) {
+        console.error("Failed to check session status:", error);
+      }
+    };
+
     const connect = () => {
       if (isConnectingRef.current) return;
       isConnectingRef.current = true;
@@ -675,48 +870,75 @@ export default function AudienceDisplay() {
         } catch { return; }
         if (!data || typeof data !== "object") return;
 
-        // If final results are already displayed, do not process any further messages
         if (isFinalRef.current) return;
+
+        // When host starts the quiz, stop polling the participants API to
+        // avoid extra API traffic — the WS will drive updates from now on.
+        if (data && (data.action === 'start_quiz' || data.type === 'start_quiz')) {
+          console.log("Quiz started via WebSocket - stopping all periodic API calls");
+          stopAllPolling();
+          
+          // Perform a final authoritative fetch to sync state (session + participants + leaderboard)
+          try {
+            // fetchParticipants and fetchLeaderboard are defined in this scope
+            fetchParticipants();
+            fetchLeaderboard();
+            // Also fetch the session info
+            axios.get(apiUrl(`api/session/${sessionCode}/`)).then(res => {
+              try { setSession(res.data); } catch {}
+            }).catch(() => {});
+          } catch {}
+          // Don't return; allow other handlers to process this message if needed
+        }
 
         if (data.type === "lobby_update") {
           setParticipants((data.participants || []).map(u => ({ username: u, score: 0 })));
-          setQuizEnded(false); // Reset quiz ended state when returning to lobby
+          setQuizEnded(false);
         } else if (data.type === "question") {
           setCurrentQuestion(data.question);
           setCounts({});
           setPhase("question");
-          setQuizEnded(false); // Reset quiz ended state for new question
-          deadlineRef.current = Date.now() + (Number(data.expires_in) || 5) * 1000;
-          setTimeLeft(computeTimeLeft());
+          setQuizEnded(false);
+          // Set the initial time directly from the expires_in value
+          const initialTime = Number(data.expires_in) || 5;
+          setTimeLeft(initialTime);
+          deadlineRef.current = Date.now() + initialTime * 1000;
+          console.log("Question started with timer:", initialTime, "seconds");
         } else if (data.type === "graph_update") {
           setCounts(data.counts || {});
         } else if (data.type === "question_closed") {
           setCounts(data.counts || {});
           setPhase("answers");
+          setTimeLeft(0); // Stop the timer when question closes
+          deadlineRef.current = null; // Clear the deadline
          
-          // After 5 seconds, show correct answers
           setTimeout(() => {
             setPhase("correct");
+            try {
+              // Notify others that correct answer is now visible on audience
+              wsRef.current && wsRef.current.send(JSON.stringify({ action: 'correct_revealed' }));
+            } catch {}
           }, 5000);
          
-          // After 10 seconds, show leaderboard
           setTimeout(() => {
             setPhase("leaderboard");
             fetchLeaderboard();
+            try {
+              // Notify host/players that leaderboard is being shown
+              wsRef.current && wsRef.current.send(JSON.stringify({ action: 'leaderboard_shown' }));
+            } catch {}
           }, 10000);
         } else if (data.type === "next_question") {
-          // Don't change phase - stay on leaderboard until question is broadcasted
-          // The next_question message just indicates the host moved to next question
-          // but hasn't broadcasted it yet
+          // Don't change phase
+          setTimeLeft(0); // Reset timer for next question
+          deadlineRef.current = null; // Clear the deadline
         } else if (data.type === "next_quiz_set") {
-          // Don't change phase - stay on leaderboard until question is broadcasted
-          // The next_quiz_set message just indicates the host moved to next quiz set
-          // but hasn't broadcasted a question yet
+          // Don't change phase
         } else if (data.type === "quiz_ended") {
-          // Only show correct answer sequence once per quiz
           if (!quizEnded) {
             setQuizEnded(true);
-            // Show correct answer first, then leaderboard
+            setTimeLeft(0); // Stop the timer when quiz ends
+            deadlineRef.current = null; // Clear the deadline
             if (data.question) {
               setCurrentQuestion(data.question);
             }
@@ -725,31 +947,27 @@ export default function AudienceDisplay() {
             }
             setPhase("correct");
            
-            // After 5 seconds, show leaderboard
             setTimeout(() => {
               setPhase("leaderboard");
               fetchLeaderboard();
+              try {
+                wsRef.current && wsRef.current.send(JSON.stringify({ action: 'leaderboard_shown' }));
+              } catch {}
             }, 5000);
           }
         } else if (data.type === "session_ended") {
-          // Session is completely finished - show final results immediately
-          // Hard reset reveal state BEFORE first final render to avoid out-of-order flashes
           try { setFinalRevealStep(0); setSmokeFor(null); finalSequenceStartedRef.current = false; } catch {}
           setPhase("final");
-          setQuizEnded(false); // Reset quiz ended state
+          setQuizEnded(false);
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
         } else if (data.type === "session_finished") {
-          // Session is completely finished - show final results
-          // Hard reset reveal state BEFORE first final render to avoid out-of-order flashes
           try { setFinalRevealStep(0); setSmokeFor(null); finalSequenceStartedRef.current = false; } catch {}
           setPhase("final");
-          setQuizEnded(false); // Reset quiz ended state
+          setQuizEnded(false);
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
         } else if (data.type === "emoji_reaction") {
-          // Handle emoji reaction from participants
-          console.log("Received emoji reaction:", data);
           const newReaction = {
             id: Date.now() + Math.random(),
             emoji: data.emoji,
@@ -757,6 +975,16 @@ export default function AudienceDisplay() {
             timestamp: Date.now()
           };
           setEmojiReactions(prev => [...prev, newReaction]);
+        } else if (data.type === "chat_message" || data.action === "chat_message" || (data.username && (data.text || data.message))) {
+          const text = (data && (data.text || data.message)) || "";
+          const newMessage = {
+            id: Date.now(),
+            username: data.username || 'Host',
+            message: text,
+            timestamp: data.timestamp || new Date().toLocaleTimeString()
+          };
+          setChatMessages(prev => [...prev.slice(-19), newMessage]); // Keep last 20
+          addToWordCloud(text);
         }
       };
       ws.onclose = () => {
@@ -768,267 +996,292 @@ export default function AudienceDisplay() {
 
     connect();
     fetchParticipants();
-    const pInt = setInterval(fetchParticipants, 3000);
-    const tInt = setInterval(() => setTimeLeft(computeTimeLeft()), 250);
-    return () => { clearInterval(pInt); clearInterval(tInt); if (wsRef.current) wsRef.current.close(1000, "leaving"); };
+    fetchSessionStatus(); // Initial session status check
+    
+    // Set up polling intervals
+    participantsIntervalRef.current = setInterval(fetchParticipants, 3000);
+    timeIntervalRef.current = setInterval(() => {
+      // Only update timer if there's an active deadline
+      if (!deadlineRef.current) {
+        setTimeLeft(0);
+        return;
+      }
+      // Use deadline-based calculation for accurate timing
+      const computedTime = computeTimeLeft();
+      const newTime = computedTime <= 0 ? 0 : computedTime;
+      setTimeLeft(newTime);
+      console.log("Timer update:", newTime, "seconds remaining");
+    }, 1000);
+    
+    // Add session status polling to detect when quiz starts
+    sessionStatusIntervalRef.current = setInterval(fetchSessionStatus, 2000);
+    return () => {
+      try { if (participantsIntervalRef.current) { clearInterval(participantsIntervalRef.current); participantsIntervalRef.current = null; } } catch {}
+      try { if (timeIntervalRef.current) { clearInterval(timeIntervalRef.current); timeIntervalRef.current = null; } } catch {}
+      try { if (sessionStatusIntervalRef.current) { clearInterval(sessionStatusIntervalRef.current); sessionStatusIntervalRef.current = null; } } catch {}
+      if (wsRef.current) wsRef.current.close(1000, "leaving");
+      Object.keys(animationRefs.current).forEach(username => {
+        stopCircularAnimation(username);
+      });
+    };
   }, [sessionCode]);
 
-  // Persist the current joined players into sessionStorage for this session and a generic key
-  useEffect(() => {
-    try {
-      const usernames = (participants || []).map(p => String(p.username));
-      const perSessionKey = `participants_${String(sessionCode || "")}`;
-      try { window.sessionStorage.setItem(perSessionKey, JSON.stringify(usernames)); } catch {}
-      try { window.sessionStorage.setItem('participants', JSON.stringify(usernames)); } catch {}
-    } catch {}
-  }, [participants, sessionCode]);
+  // Audience display is receive-only for messages; host emits messages.
 
   const formatTime = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 
   const renderGraph = () => {
     if (!currentQuestion) return null;
-   
-    const total = Object.values(counts).reduce((a,b)=>a+b,0) || 1;
-   
+
+    const total = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
+    const colorPalette = ['#8B5CF6', '#EAB308', '#3B82F6', '#F59E0B', '#6366F1', '#D946EF', '#F43F5E', '#FB7185'];
+
     return (
-      <div style={{ display: "grid", gap: 16 }}>
+     <div class="grid grid-cols-[repeat(2,1fr)] grid-rows-[repeat(2,1fr)] gap-y-[10px] gap-x-[25px] grid-flow-row">
         {currentQuestion.choices.map((c, idx) => {
           const v = counts[c.id] || 0;
-          const pct = Math.round((v/total)*100);
+          const pct = Math.round((v / total) * 100);
           const isCorrect = c.is_correct;
-         
-          // Dynamic colors based on phase and correctness
-          let barColor = "#8B5CF6";
-          let borderColor = "#E5E7EB";
-          let bgColor = "#fff";
-          let textColor = "#374151";
-         
+
+          let barColor = colorPalette[idx % colorPalette.length];
+          let borderColor = "border-gray-200";
+          let bgColor = "bg-white";
+          let textColor = "text-gray-700";
+
           if (phase === "correct" || phase === "leaderboard") {
             if (isCorrect) {
               barColor = "#10B981";
-              borderColor = "#10B981";
-              bgColor = "#F0FDF4";
-              textColor = "#065F46";
+              borderColor = "border-green-500";
+              bgColor = "bg-green-50";
+              textColor = "text-green-800";
             } else {
               barColor = "#EF4444";
-              borderColor = "#EF4444";
-              bgColor = "#FEF2F2";
-              textColor = "#991B1B";
+              borderColor = "border-red-500";
+              bgColor = "bg-red-50";
+              textColor = "text-red-800";
             }
           }
-         
+
           return (
-            <div key={c.id} style={{
-              border: `2px solid ${borderColor}`,
-              borderRadius: 16,
-              padding: 20,
-              background: bgColor,
-              boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
-              transition: "all 0.3s ease"
-            }}>
-              {/* Option Label and Vote Count */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  <div style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: "50%",
-                    background: barColor,
-                    color: "#fff",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: "700",
-                    fontSize: "1.2rem",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.15)"
-                  }}>
+            <div key={c.id} className={`border-2 rounded-2xl p-4 sm:p-5 shadow-sm transition-all duration-300 ${borderColor} ${bgColor}`}>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-3">
+                <div className="flex items-center gap-3">
+                  <div 
+                    className="w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center font-bold text-sm sm:text-lg shadow-md text-white"
+                    style={{ background: barColor }}
+                  >
                     {String.fromCharCode(65 + idx)}
                   </div>
                   <div>
-                    <div style={{
-                      fontWeight: 600,
-                      fontSize: "1.1rem",
-                      color: textColor,
-                      marginBottom: "4px"
-                    }}>
+                    <div className={`font-semibold text-base sm:text-lg mb-1 ${textColor}`}>
                       {phase === "question" ? "..." : c.text}
                     </div>
-                    {c.image && (
-                      <img
-                        src={c.image}
-                        alt={`Choice ${idx + 1}`}
-                        style={{
-                          maxWidth: "24px",
-                          maxHeight: "24px",
-                          borderRadius: "4px",
-                          border: "1px solid #e0e0e0"
-                        }}
-                      />
-                    )}
                   </div>
                 </div>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{
-                    fontWeight: 700,
-                    fontSize: "1.3rem",
-                    color: textColor,
-                    marginBottom: "2px"
-                  }}>
+                <div className="text-right">
+                  <div className={`font-bold text-lg sm:text-xl mb-1 ${textColor}`}>
                     {v} votes
                   </div>
-                  <div style={{
-                    fontWeight: 600,
-                    fontSize: "1rem",
-                    color: barColor
-                  }}>
+                  <div className="font-semibold text-sm sm:text-base" style={{ color: barColor }}>
                     {pct}%
                   </div>
                 </div>
               </div>
-             
-              {/* Progress Bar */}
-              <div style={{
-                background: "#F3F4F6",
-                borderRadius: 12,
-                height: 20,
-                overflow: "hidden",
-                position: "relative"
-              }}>
-                <div style={{
-                  width: `${pct}%`,
-                  height: "100%",
-                  background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`,
-                  borderRadius: 12,
-                  transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)",
-                  position: "relative",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
-                }}>
-                  {/* Animated shine effect */}
-                  <div style={{
-                    position: "absolute",
-                    top: 0,
-                    left: "-100%",
-                    width: "100%",
-                    height: "100%",
-                    background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent)",
-                    animation: "shine 2s infinite"
-                  }} />
+
+              <div className="bg-gray-100 rounded-xl h-4 sm:h-5 overflow-hidden relative">
+                <div 
+                  className="h-full rounded-xl transition-all duration-600 ease-in-out relative shadow-sm"
+                  style={{ 
+                    width: `${pct}%`,
+                    background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`
+                  }}
+                >
+                  <div className="absolute top-0 left-[-100%] w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent animate-shine" />
                 </div>
-               
               </div>
-             
-              {/* Correct Answer Indicator */}
+
               {(phase === "correct" || phase === "leaderboard") && isCorrect && (
-                <div style={{
-                  textAlign: "center",
-                  marginTop: 12,
-                  color: "#10B981",
-                  fontWeight: 700,
-                  fontSize: "1rem",
-                  padding: "8px 16px",
-                  background: "rgba(16, 185, 129, 0.1)",
-                  borderRadius: "8px",
-                  border: "1px solid rgba(16, 185, 129, 0.2)"
-                }}>
+                <div className="text-center mt-3 text-green-600 font-bold text-sm sm:text-base py-2 bg-green-50 rounded-lg border border-green-200">
                   ✓ CORRECT ANSWER
                 </div>
               )}
             </div>
           );
         })}
-       
-        {/* CSS for shine animation */}
-        <style>{`
-          @keyframes shine {
-            0% { left: -100%; }
-            100% { left: 100%; }
-          }
-        `}</style>
       </div>
     );
   };
 
+  // Updated renderAnswerReveal function to match quiz display grid style
+const renderAnswerReveal = () => {
+  if (!currentQuestion) return null;
+
+  const total = Object.values(counts).reduce((a, b) => a + b, 0) || 1;
+  const correctCount = (currentQuestion.choices || [])
+    .filter(c => c.is_correct)
+    .reduce((sum, c) => sum + (counts[c.id] || 0), 0);
+
+  return (
+    <div className="max-w-6xl mx-auto px-6">
+      {/* Header */}
+      <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
+        
+        <div className="text-xl text-gray-800 font-medium">{currentQuestion.text}</div>
+      </div>
+
+      {/* Answers Grid - Using same grid layout as quiz display */}
+      <div className="grid grid-cols-2 gap-6">
+        {currentQuestion.choices.map((choice, index) => {
+          const votes = counts[choice.id] || 0;
+          const percentage = Math.round((votes / total) * 100);
+          const isCorrect = choice.is_correct;
+          const letter = String.fromCharCode(65 + index);
+
+          return (
+            <div
+              key={choice.id}
+              className={`
+                border-2 rounded-2xl p-6 transition-all duration-700
+                ${isCorrect 
+                  ? 'border-green-500 bg-green-50 shadow-lg' 
+                  : 'border-gray-200 bg-white'
+                }
+                hover:shadow-md
+              `}
+            >
+              <div className="flex flex-col h-full">
+                {/* Option Header */}
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-3">
+                    {/* Option Letter */}
+                    <div className={`
+                      w-10 h-10 rounded-full flex items-center justify-center 
+                      font-bold text-lg shadow-sm
+                      ${isCorrect 
+                        ? 'bg-green-500 text-white' 
+                        : 'bg-gray-100 text-gray-700'
+                      }
+                    `}>
+                      {letter}
+                    </div>
+                    
+                    {/* Option Text */}
+                    <div className={`
+                      text-lg font-semibold
+                      ${isCorrect ? 'text-green-800' : 'text-gray-800'}
+                    `}>
+                      {choice.text}
+                    </div>
+                  </div>
+
+                  {/* Correct Badge */}
+                  {isCorrect && (
+                    <div className="bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full flex items-center gap-1">
+                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                      </svg>
+                      CORRECT
+                    </div>
+                  )}
+                </div>
+
+                {/* Vote Information */}
+                <div className="mt-auto">
+                  <div className="flex justify-between items-center mb-3">
+                    <div className={`
+                      text-sm font-medium
+                      ${isCorrect ? 'text-green-700' : 'text-gray-600'}
+                    `}>
+                      {votes} vote{votes !== 1 ? 's' : ''}
+                    </div>
+                    <div className={`
+                      text-2xl font-bold
+                      ${isCorrect ? 'text-green-600' : 'text-purple-600'}
+                    `}>
+                      {percentage}%
+                    </div>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="bg-gray-100 rounded-full h-3 overflow-hidden">
+                    <div 
+                      className={`
+                        h-full rounded-full transition-all duration-700 ease-out
+                        ${isCorrect 
+                          ? 'bg-green-500' 
+                          : 'bg-purple-500'
+                        }
+                      `}
+                      style={{ width: `${percentage}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Summary Stats */}
+      <div className="mt-8 text-center">
+        <div className="inline-flex items-center space-x-8 bg-white/10 rounded-2xl px-8 py-4 border border-white/20 backdrop-blur-sm">
+          <div className="text-center">
+            <div className="text-2xl font-bold text-white">{total}</div>
+            <div className="text-sm text-white/70">Total Votes</div>
+          </div>
+          <div className="w-px h-8 bg-white/20"></div>
+          <div className="text-center">
+            <div className="text-2xl font-bold text-white">
+              {correctCount}
+            </div>
+            <div className="text-sm text-white/70">Correct Answers</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
   const renderLeaderboard = () => {
     return (
-      <div style={{
-        border: "3px solid #10B981",
-        borderRadius: 20,
-        padding: 24,
-        background: "#F0FDF4"
-      }}>
-        <h3 style={{
-          marginTop: 0,
-          color: "#10B981",
-          fontSize: "1.6rem",
-          fontWeight: "700",
-          textAlign: "center",
-          marginBottom: 20
-        }}>
-          🏆 LEADERBOARD
+      <div >
+        <h3 className="text-gray-200 text-xl sm:text-2xl font-bold text-center mb-2 sm:mb-3">
+          LEADER BOARD
         </h3>
        
         {leaderboard.length === 0 ? (
-          <div style={{ textAlign: "center", color: "#6B7280", fontSize: "1.1rem" }}>
+          <div className="text-center text-gray-500 text-base sm:text-base">
             No participants yet
           </div>
         ) : (
-          <div style={{ display: "grid", gap: 12 }}>
+          <div className="grid">
             {leaderboard.slice(0, 10).map((participant, index) => (
               <div
                 key={participant.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "16px 20px",
-                  borderRadius: 12,
-                  background: index === 0 ? "#FEF3C7" : "#fff",
-                  border: index === 0 ? "2px solid #F59E0B" : "1px solid #E5E7EB"
-                }}
+                className={`flex justify-between items-center p-4 rounded-lg sm:rounded-xl ${
+                  index === 0 ? 'bg-yellow-100 border-2 border-yellow-500' : 'bg-white border border-gray-200'
+                }`}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-                  <div style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: "50%",
-                    background: index === 0 ? "#F59E0B" : "#8B5CF6",
-                    color: "#fff",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 600,
-                    fontSize: 18
-                  }}>
+                <div className="flex items-center gap-2 sm:gap-4">
+                  <div className={`w-4 h-4 sm:w-10 sm:h-5 rounded-full flex items-center justify-center font-semibold text-sm sm:text-lg ${
+                    index === 0 ? 'bg-yellow-500' : 'bg-purple-600'
+                  } text-white`}>
                     {index + 1}
                   </div>
                   <div>
-                    <div style={{
-                      fontWeight: 600,
-                      color: "#333",
-                      fontSize: 18
-                    }}>
+                    <div className="font-semibold text-gray-800 text-sm sm:text-lg">
                       {participant.username}
                     </div>
-                    <div style={{
-                      color: "#666",
-                      fontSize: 14
-                    }}>
+                    <div className="text-gray-600 text-xs sm:text-sm">
                       Joined: {new Date(participant.joined_at).toLocaleTimeString()}
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{
-                    fontWeight: 700,
-                    color: "#333",
-                    fontSize: 24
-                  }}>
+                <div className="text-right">
+                  <div className="font-bold text-gray-800 text-lg sm:text-2xl">
                     {participant.score} pts
                   </div>
-                  <div style={{
-                    color: "#666",
-                    fontSize: 12
-                  }}>
+                  <div className="text-gray-600 text-xs">
                     Avg response: {participant.total_response_time > 0 ?
                       Math.round(participant.total_response_time / 1000) + 's' : 'N/A'}
                   </div>
@@ -1041,661 +1294,444 @@ export default function AudienceDisplay() {
     );
   };
 
-  const renderFinalResults = () => {
-    const podium = finalResults.slice(0, 3);
-    const first = podium[0];
-    const second = podium[1];
-    const third = podium[2];
+// Winner Announcement Design with Purple and Yellow Brush Stroke Background
+const renderTournamentPodium = () => {
+  const winners = finalResults.slice(0, 3);
+  const first = winners[0];
+  const second = winners[1];
+  const third = winners[2];
 
-    const column = (rank, person, height, offset, bg, topColor) => (
-      <div style={{ position: "relative", width: 220, height, transform: `translateY(${offset}px)` }}>
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height, borderRadius: 8, background: bg, boxShadow: "0 12px 24px rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.06)" }} />
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: height - 22, height: 22, borderRadius: "8px 8px 0 0", background: topColor, border: "1px solid rgba(0,0,0,0.08)" }} />
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: 18, borderRadius: 8, background: "linear-gradient(180deg,#fafafa 0%,#e7e7e7 60%,#d8d8d8 100%)", border: "1px solid #d2d2d2", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ fontSize: 52, fontWeight: 800, color: "#333", textShadow: "0 1px 0 #fff" }}>{rank}</div>
+  return (
+    <div className="min-h-screen relative overflow-hidden flex items-center justify-center">
+      {/* Purple and Yellow Brush Stroke Background */}
+      <div className="absolute inset-0">
+        {/* Base Purple Gradient */}
+        <div className="absolute inset-0 bg-gradient-to-br from-purple-900 via-purple-800 to-purple-700"></div>
+        
+        {/* Yellow Brush Strokes */}
+        <div className="absolute inset-0 opacity-90">
+          {/* Large Diagonal Brush Stroke */}
+          <div className="absolute top-0 left-0 w-full h-full">
+            <div className="absolute top-10 -left-20 w-96 h-64 bg-yellow-400 transform -rotate-45 opacity-70 rounded-full blur-sm"></div>
+            <div className="absolute top-40 -right-32 w-80 h-48 bg-yellow-300 transform rotate-12 opacity-60 rounded-full blur-sm"></div>
+            <div className="absolute bottom-20 -left-24 w-72 h-56 bg-yellow-500 transform rotate-30 opacity-80 rounded-full blur-sm"></div>
+            <div className="absolute bottom-10 right-10 w-64 h-40 bg-yellow-200 transform -rotate-20 opacity-50 rounded-full blur-sm"></div>
+          </div>
+          
+          {/* Medium Brush Strokes */}
+          <div className="absolute inset-0">
+            <div className="absolute top-1/4 left-1/4 w-48 h-32 bg-yellow-300 transform rotate-45 opacity-60 rounded-full blur-sm"></div>
+            <div className="absolute top-1/3 right-1/4 w-40 h-28 bg-yellow-400 transform -rotate-12 opacity-70 rounded-full blur-sm"></div>
+            <div className="absolute bottom-1/4 left-1/3 w-36 h-24 bg-yellow-500 transform rotate-25 opacity-80 rounded-full blur-sm"></div>
+            <div className="absolute bottom-1/3 right-1/3 w-44 h-30 bg-yellow-200 transform -rotate-35 opacity-50 rounded-full blur-sm"></div>
+          </div>
+          
+          {/* Small Accent Strokes */}
+          <div className="absolute inset-0">
+            <div className="absolute top-20 left-20 w-24 h-16 bg-yellow-300 transform rotate-60 opacity-40 rounded-full blur-sm"></div>
+            <div className="absolute top-32 right-32 w-20 h-14 bg-yellow-400 transform -rotate-25 opacity-50 rounded-full blur-sm"></div>
+            <div className="absolute bottom-32 left-32 w-28 h-18 bg-yellow-500 transform rotate-15 opacity-60 rounded-full blur-sm"></div>
+            <div className="absolute bottom-20 right-20 w-22 h-15 bg-yellow-200 transform -rotate-45 opacity-40 rounded-full blur-sm"></div>
+          </div>
         </div>
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: height + 16, textAlign: "center" }}>
-          {/* Avatar above the name */}
-          {person && (
-            <div style={{
-              display: "flex",
-              justifyContent: "center",
-              marginBottom: 8,
-              width: 60,
-              height: 60,
-              margin: "0 auto 8px auto",
-              background: "#fff",
-              borderRadius: "50%",
-              border: "3px solid #fff",
-              boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-              overflow: "hidden"
-            }}>
-              <div style={{
-                width: "50px",
-                height: "50px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center"
-              }}>
-                {avatarOptions[person.avatar_id || 0]?.svg}
+
+        {/* Halftone Dots Overlay */}
+        <div className="absolute inset-0 opacity-20">
+          <div className="absolute top-0 left-0 w-full h-full bg-radial-gradient(circle, white 1px, transparent 1px) bg-[length:20px_20px]"></div>
+        </div>
+
+        {/* Glossy Overlay */}
+        <div className="absolute inset-0 bg-gradient-to-b from-white/5 to-transparent"></div>
+      </div>
+
+      {/* Main Content Container */}
+      <div className="relative z-10 w-full max-w-6xl px-8">
+        
+        {/* Header */}
+        <div className="text-center mb-16">
+          <h1 className="text-7xl font-black text-white mb-4 drop-shadow-2xl" 
+              style={{ textShadow: '4px 4px 8px rgba(0,0,0,0.5)' }}>
+            WINNER
+          </h1>
+          <div className="w-32 h-1 bg-yellow-400 mx-auto rounded-full mb-6"></div>
+          <br></br>
+        </div>
+
+        {/* Winners Podium */}
+        <div className="flex justify-center items-end gap-8 mt-12">
+          
+          {/* 2nd Place */}
+          {finalRevealStep >= 2 && second && (
+            <div className="transform transition-all duration-700 ease-out opacity-100">
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-8 shadow-2xl relative border-2 border-yellow-200">
+                <div className="absolute -top-8 -left-8 w-20 h-20 bg-gradient-to-br from-gray-400 to-gray-600 rounded-full flex items-center justify-center shadow-2xl border-4 border-white">
+                  <span className="text-white text-2xl font-black">2</span>
+                </div>
+                <div className="w-44 h-44 bg-gradient-to-br from-gray-100 to-gray-300 rounded-2xl border-4 border-gray-400 mb-6 flex items-center justify-center overflow-hidden shadow-lg">
+                  <img 
+                    src={getUserProfileData(second.username, second.avatar_id).src} 
+                    alt="2nd place" 
+                    className="w-36 h-36 object-contain rounded-xl" 
+                  />
+                </div>
+                <div className="text-center">
+                  <h3 className="text-2xl font-bold text-gray-800 mb-2 truncate max-w-[180px]">
+                    {second.username}
+                  </h3>
+                  <div className="flex items-center justify-center space-x-2 mb-3">
+                    <div className="w-6 h-6 bg-yellow-500 rounded-full flex items-center justify-center">
+                      <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" />
+                      </svg>
+                    </div>
+                    <p className="text-xl font-bold text-gray-700">{second.score} pts</p>
+                  </div>
+                  <div className="text-sm text-gray-600 font-medium">
+                    Silver Medalist
+                  </div>
+                </div>
               </div>
             </div>
           )}
-          <div style={{ color: "#fff", fontSize: 18, fontWeight: 700 }}>{person?.username || "—"}</div>
-          {person && (
-            <div style={{ color: "#ddd", fontSize: 14 }}>{person.score} pts</div>
+
+          {/* 1st Place - Larger */}
+          {finalRevealStep >= 3 && first && (
+            <div className="transform transition-all duration-800 ease-out opacity-100 -mt-12">
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-10 shadow-2xl relative border-4 border-yellow-400">
+                <div className="absolute -top-10 -left-10 w-24 h-24 bg-gradient-to-br from-yellow-400 to-yellow-600 rounded-full flex items-center justify-center shadow-2xl border-4 border-white">
+                  <span className="text-white text-3xl font-black">1</span>
+                </div>
+                <div className="w-52 h-52 bg-gradient-to-br from-yellow-100 to-yellow-300 rounded-2xl border-4 border-yellow-500 mb-6 flex items-center justify-center overflow-hidden shadow-xl">
+                  <img 
+                    src={getUserProfileData(first.username, first.avatar_id).src} 
+                    alt="1st place" 
+                    className="w-44 h-44 object-contain rounded-xl" 
+                  />
+                </div>
+                <div className="text-center">
+                  <h3 className="text-3xl font-bold text-gray-900 mb-2 truncate max-w-[220px]">
+                    {first.username}
+                  </h3>
+                  <div className="flex items-center justify-center space-x-2 mb-3">
+                    <div className="w-7 h-7 bg-yellow-600 rounded-full flex items-center justify-center">
+                      <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                      </svg>
+                    </div>
+                    <p className="text-2xl font-bold text-gray-800">{first.score} pts</p>
+                  </div>
+                  <div className="text-lg text-yellow-700 font-bold">
+                    🏆 CHAMPION 🏆
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 3rd Place */}
+          {finalRevealStep >= 1 && third && (
+            <div className="transform transition-all duration-600 ease-out opacity-100">
+              <div className="bg-white/95 backdrop-blur-md rounded-3xl p-8 shadow-2xl relative border-2 border-yellow-300">
+                <div className="absolute -top-8 -left-8 w-20 h-20 bg-gradient-to-br from-amber-600 to-amber-800 rounded-full flex items-center justify-center shadow-2xl border-4 border-white">
+                  <span className="text-white text-2xl font-black">3</span>
+                </div>
+                <div className="w-44 h-44 bg-gradient-to-br from-amber-100 to-amber-300 rounded-2xl border-4 border-amber-500 mb-6 flex items-center justify-center overflow-hidden shadow-lg">
+                  <img 
+                    src={getUserProfileData(third.username, third.avatar_id).src} 
+                    alt="3rd place" 
+                    className="w-36 h-36 object-contain rounded-xl" 
+                  />
+                </div>
+                <div className="text-center">
+                  <h3 className="text-2xl font-bold text-gray-800 mb-2 truncate max-w-[180px]">
+                    {third.username}
+                  </h3>
+                  <div className="flex items-center justify-center space-x-2 mb-3">
+                    <div className="w-6 h-6 bg-amber-600 rounded-full flex items-center justify-center">
+                      <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clipRule="evenodd" />
+                      </svg>
+                    </div>
+                    <p className="text-xl font-bold text-gray-700">{third.score} pts</p>
+                  </div>
+                  <div className="text-sm text-amber-700 font-medium">
+                    Bronze Medalist
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
         </div>
+
+        
       </div>
-    );
+    </div>
+  );
+};
 
-    return (
-      <div style={{
-        minHeight: "100vh",
-        backgroundColor: "#000", // solid fallback so no purple/blue shows while loading
-        backgroundImage: finalBgReady ? `url(${finalBgUrl})` : "none",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        backgroundRepeat: "no-repeat",
-        position: "relative",
-        overflow: "hidden",
-        transition: "background-image 300ms ease-out"
-      }}>
-       
-        {/* centered content container */}
-        <div style={{
-          position: "absolute",
-          top: "70%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
-          display: "flex",
-          zIndex: 5
-        }}>
-        {/* Glow smoke for current reveal */}
-        {smokeFor && (
-          <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}>
-            <div style={{
-              position: "absolute",
-              top: "70%",
-              left: `calc(50% + ${smokeFor === 2 ? -220 : smokeFor === 3 ? 220 : 0}px)`,
-              transform: "translate(-50%, -50%)",
-              width: 600,
-              height: 600,
-              borderRadius: "50%",
-              background: "radial-gradient(circle, rgba(255,255,255,0.35) 0%, rgba(139,92,246,0.28) 40%, rgba(0,0,0,0) 70%)",
-              filter: "blur(28px)",
-              mixBlendMode: "screen",
-              animation: "smokeGlow 1.8s ease-out"
-            }} />
-          </div>
-        )}
-
-        {/* podium stage with staged reveal (3rd → 2nd → 1st) */}
-          <div style={{ display: "flex", alignItems: "end", justifyContent: "center", gap: 60, height: 220 }}>
-            {/* Left: 1st runner-up (rank 2) appears second */}
-            {finalRevealStep >= 2 && (
-              <div style={{
-                opacity: 1,
-                transform: "translateY(0)",
-                transition: "opacity 600ms ease, transform 600ms ease"
-              }}>
-                {column(2, second, 120, 40, "radial-gradient(120px 20px at 50% 100%, rgba(0,0,0,0.5), rgba(0,0,0,0))", "linear-gradient(180deg,#C0C0C0,#A8A8A8)")}
-              </div>
-            )}
-            {/* Center: Winner (rank 1) appears last */}
-            {finalRevealStep >= 3 && (
-              <div style={{
-                opacity: 1,
-                transform: "translateY(0)",
-                transition: "opacity 700ms ease, transform 700ms ease"
-              }}>
-                {column(1, first, 170, 0, "radial-gradient(160px 24px at 50% 100%, rgba(0,0,0,0.55), rgba(0,0,0,0))", "linear-gradient(180deg,#FFD700,#FFA500)")}
-              </div>
-            )}
-            {/* Right: 2nd runner-up (rank 3) appears first */}
-            {finalRevealStep >= 1 && (
-              <div style={{
-                opacity: 1,
-                transform: "translateY(0)",
-                transition: "opacity 600ms ease, transform 600ms ease"
-              }}>
-                {column(3, third, 100, 55, "radial-gradient(100px 16px at 50% 100%, rgba(0,0,0,0.45), rgba(0,0,0,0))", "linear-gradient(180deg,#CD7F32,#B8860B)")}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* celebration overlay (confetti + sparkles + party poppers) - only when winner appears */}
-        {finalRevealStep >= 3 && (
-        <div style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden", zIndex: 4 }}>
-          {[...Array(120)].map((_, i) => {
-            const leftPct = Math.random() * 100;
-            const durationSec = 3 + Math.random() * 2;
-            const delaySec = -(Math.random() * durationSec);
-            const sizePx = 6 + Math.random() * 8;
-            const rotateDeg = Math.random() * 360;
-            const colors = ["#FFD700", "#FF69B4", "#7C3AED", "#10B981", "#F97316", "#3B82F6", "#C0C0C0", "#CD7F32"];
-            const color = colors[i % colors.length];
-            return (
-              <div
-                key={`conf-${i}`}
-                style={{
-                  position: "absolute",
-                  top: -20,
-                  left: `${leftPct}%`,
-                  width: sizePx,
-                  height: sizePx * 0.6,
-                  background: color,
-                  transform: `rotate(${rotateDeg}deg)`,
-                  borderRadius: 2,
-                  opacity: 0.9,
-                  animation: `confettiFall ${durationSec}s linear ${delaySec}s infinite`
-                }}
-              />
-            );
-          })}
-
-          {[...Array(24)].map((_, i) => {
-            const leftPct = 45 + Math.random() * 10;
-            const topPx = 120 + Math.random() * 120;
-            const delaySec = Math.random() * 2;
-            const sizePx = 4 + Math.random() * 6;
-            return (
-              <div
-                key={`spark-${i}`}
-                style={{
-                  position: "absolute",
-                  left: `${leftPct}%`,
-                  top: topPx,
-                  width: sizePx,
-                  height: sizePx,
-                  background: "radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0) 70%)",
-                  borderRadius: "50%",
-                  filter: "blur(0.4px)",
-                  animation: `sparkle 1.6s ease-in-out ${delaySec}s infinite`
-                }}
-              />
-            );
-          })}
-
-          {[...Array(14)].map((_, i) => {
-            const durationSec = 1 + Math.random() * 0.8;
-            const delaySec = Math.random() * 0.6;
-            const sizePx = 6 + Math.random() * 10;
-            const colors = ["#FFD700", "#FF69B4", "#7C3AED", "#10B981", "#F97316", "#3B82F6", "#C0C0C0", "#CD7F32"];
-            const color = colors[i % colors.length];
-            return (
-              <div
-                key={`pop-l-${i}`}
-                style={{
-                  position: "absolute",
-                  left: "8%",
-                  bottom: 140 + (i % 3) * 6,
-                  width: sizePx,
-                  height: sizePx,
-                  background: color,
-                  borderRadius: "50%",
-                  transformOrigin: "bottom left",
-                  animation: `burstL ${durationSec}s cubic-bezier(0.22, 1, 0.36, 1) ${delaySec}s forwards`
-                }}
-              />
-            );
-          })}
-          {[...Array(14)].map((_, i) => {
-            const durationSec = 1 + Math.random() * 0.8;
-            const delaySec = Math.random() * 0.6;
-            const sizePx = 6 + Math.random() * 10;
-            const colors = ["#FFD700", "#FF69B4", "#7C3AED", "#10B981", "#F97316", "#3B82F6", "#C0C0C0", "#CD7F32"];
-            const color = colors[i % colors.length];
-            return (
-              <div
-                key={`pop-r-${i}`}
-                style={{
-                  position: "absolute",
-                  right: "8%",
-                  bottom: 140 + (i % 3) * 6,
-                  width: sizePx,
-                  height: sizePx,
-                  background: color,
-                  borderRadius: "50%",
-                  transformOrigin: "bottom right",
-                  animation: `burstR ${durationSec}s cubic-bezier(0.22, 1, 0.36, 1) ${delaySec}s forwards`
-                }}
-              />
-            );
-          })}
-
-          <style>{`
-            @keyframes confettiFall {
-              0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
-              100% { transform: translateY(120vh) rotate(720deg); opacity: 1; }
-            }
-            @keyframes sparkle {
-              0%, 100% { opacity: 0; transform: scale(0.6); }
-              50% { opacity: 1; transform: scale(1.25); }
-            }
-            @keyframes burstL {
-              0% { transform: translate(0,0) scale(0.8); opacity: 1; }
-              100% { transform: translate(180px,-180px) scale(1.5); opacity: 0; }
-            }
-            @keyframes burstR {
-              0% { transform: translate(0,0) scale(0.8); opacity: 1; }
-              100% { transform: translate(-180px,-180px) scale(1.5); opacity: 0; }
-            }
-            @keyframes smokeGlow {
-              0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
-              50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
-              100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
-            }
-          `}</style>
-        </div>
-        )}
-        {/* floor reflection */}
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0))" }} />
-      </div>
-    );
-  };
-
-  // Final Results Screen - Full screen overlay
+  // Final Results Screen - Now using Tournament Podium
   if (phase === "final") {
-    return renderFinalResults();
+    return renderTournamentPodium();
   }
 
   return (
-    <div style={{
-      minHeight:"97.3vh",
-      background:"#8B5CF6",
-      padding:10,
-      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
-      overflowX: "hidden"
-    }}>
-      <div style={{
-        maxWidth:1000,
-        height: 100,
-        margin:"0 auto",
-        background:"#fff",
-        borderRadius:24,
-        padding:32,
-        boxShadow:"0 20px 40px rgba(0,0,0,0.15)"
-      }}>
-        {/* Header with Session ID and QR Code - Only show in lobby phase */}
-        {phase === "lobby" && (
-          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:84 }}>
-            <div style={{ display:"flex", flexDirection:"column", gap:4}}>
-              <h1 style={{ margin:0, color:"#8B5CF6", fontSize: "2.2rem", fontWeight: "700" }}>Audience Display</h1>
-              <div style={{ color:"#6B7280", fontSize: "1.1rem" }}>Session ID: <strong style={{ color: "#8B5CF6" }}>{sessionCode}</strong></div>
+<div className="bg-purple-600 overflow-hidden">
+  {/* Lobby Phase Card */}
+  {phase === "lobby" && (
+    <div className="flex flex-row-reverse justify-center w-full h-full">
+      {/* Audience Display Card - fixed width for desktop */}
+      <div className="w-1/4 h-screen">
+        <div className="bg-white flex flex-col w-full h-screen p-2">
+          {/* Header with Session ID and QR Code */}
+          <div className="flex flex-col justify-center items-center gap-4">
+            <div className="flex flex-col gap-1 text-center">
+              <div className="text-gray-500 text-4xl">
+                Session ID: <strong className="text-purple-600">{sessionCode}</strong>
+              </div>
             </div>
-            <div style={{ display:"flex", flexDirection:"column", alignItems:"center",marginTop:-20 }}>
-              <QRCode value={`${window.location.origin}/join/details?code=${sessionCode}`} size={100} />
-              <div  style={{ fontSize:12, color:"#6B7280" }}>Scan to join</div>
+            <div className="flex flex-col items-center w-fit">
+              <QRCode 
+                value={`${window.location.origin}/join/details?code=${sessionCode}`} 
+                size={200}
+                className="w-fit"
+              />
+              <div className="text-2xl text-gray-500 mt-2">Scan to join</div>
             </div>
-          </div>
-        )}
 
-        <div style={{ display:"grid", gridTemplateColumns: phase === "lobby" ? "2fr 1fr" : "1fr", gap:32 }}>
-          <div>
-           
-
-            {/* Question Phase - Show live voting */}
-            {phase === "question" && currentQuestion && (
-              <div>
-                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
-                  <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600" }}>
-                    Live Voting
-                  </h2>
-                  <div style={{
-                    background: timeLeft <= 1 ? "#EF4444" : "#10B981",
-                    color:"#fff",
-                    padding:"12px 20px",
-                    borderRadius:12,
-                    fontWeight:700,
-                    fontSize: "1.1rem"
-                  }}>
-                    {formatTime(timeLeft)}
-                  </div>
-                </div>
-                <div style={{ border:"3px solid #E5E7EB", borderRadius:20, padding:24, background: "#FAFAFA" }}>
-                  <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
-                    {currentQuestion.text}
-                  </h3>
-                 
-                  {/* Display question image if available */}
-                  {currentQuestion.image && (
-                    <div style={{
-                      textAlign: "center",
-                      marginBottom: 20,
-                      padding: "16px",
-                      background: "#fff",
-                      borderRadius: "12px",
-                      border: "1px solid #E5E7EB"
-                    }}>
-                      <img
-                        src={currentQuestion.image}
-                        alt="Question"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "300px",
-                          borderRadius: "8px",
-                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }}
-                      />
+            {/* Word Cloud (from host chat stream) */}
+            <div className="w-full mt-4">
+              <div className="text-gray-500 text-xl font-bold mb-2 text-center">Live Keywords</div>
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 h-56 overflow-hidden">
+                <div className="w-full h-full relative">
+                  {Object.keys(wordCounts).length === 0 ? (
+                    <div className="text-center text-gray-400 mt-6">Waiting for host messages…</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 content-start">
+                      {Object.entries(wordCounts)
+                        .sort((a,b) => b[1]-a[1])
+                        .slice(0,60)
+                        .map(([word,count], idx, arr) => {
+                          const max = arr[0] ? arr[0][1] : 1;
+                          const min = arr[arr.length-1] ? arr[arr.length-1][1] : 1;
+                          const range = Math.max(1, max - min);
+                          const weight = (count - min) / range; // 0..1
+                          const size = 12 + Math.round(14 + 24 * weight); // 26..50px
+                          const opacity = 0.55 + 0.45 * weight;
+                          const color = `hsl(${260 - 60*weight}, 70%, ${50 + 10*weight}%)`;
+                          return (
+                            <span key={`${word}-${idx}`} className="font-bold select-none"
+                              style={{ fontSize: size, color, opacity }}
+                              title={`${word} ×${count}`}>
+                              {word}
+                            </span>
+                          );
+                        })}
                     </div>
                   )}
-                 
-                  {renderGraph()}
                 </div>
               </div>
-            )}
-
-            {/* Answers Phase - Show results without highlighting */}
-            {phase === "answers" && currentQuestion && (
-              <div>
-                <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
-                  Question Results
-                </h2>
-                <div style={{ border:"3px solid #E5E7EB", borderRadius:20, padding:24, background: "#FAFAFA" }}>
-                  <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
-                    {currentQuestion.text}
-                  </h3>
-                 
-                  {/* Display question image if available */}
-                  {currentQuestion.image && (
-                    <div style={{
-                      textAlign: "center",
-                      marginBottom: 20,
-                      padding: "16px",
-                      background: "#fff",
-                      borderRadius: "12px",
-                      border: "1px solid #E5E7EB"
-                    }}>
-                      <img
-                        src={currentQuestion.image}
-                        alt="Question"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "300px",
-                          borderRadius: "8px",
-                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }}
-                      />
-                    </div>
-                  )}
-                 
-                  {renderGraph()}
-                </div>
-              </div>
-            )}
-
-            {/* Correct Phase - Show results with correct answer highlighted */}
-            {phase === "correct" && currentQuestion && (
-              <div style={{
-                opacity: phase === "correct" ? 1 : 0,
-                transform: phase === "correct" ? "translateY(0)" : "translateY(20px)",
-                transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
-              }}>
-                <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
-                  Correct Answer Revealed
-                </h2>
-                <div style={{ border:"3px solid #10B981", borderRadius:20, padding:24, background: "#F0FDF4" }}>
-                  <h3 style={{ marginTop:0, color:"#374151", fontSize: "1.4rem", fontWeight: "600", marginBottom: 20 }}>
-                    {currentQuestion.text}
-                  </h3>
-                 
-                  {/* Display question image if available */}
-                  {currentQuestion.image && (
-                    <div style={{
-                      textAlign: "center",
-                      marginBottom: 20,
-                      padding: "16px",
-                      background: "#fff",
-                      borderRadius: "12px",
-                      border: "1px solid #10B981"
-                    }}>
-                      <img
-                        src={currentQuestion.image}
-                        alt="Question"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "300px",
-                          borderRadius: "8px",
-                          boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                        }}
-                      />
-                    </div>
-                  )}
-                 
-                  {renderGraph()}
-                </div>
-              </div>
-            )}
-
-            {/* Leaderboard Phase - Show leaderboard */}
-            {phase === "leaderboard" && (
-              <div style={{
-                opacity: phase === "leaderboard" ? 1 : 0,
-                transform: phase === "leaderboard" ? "translateY(0)" : "translateY(20px)",
-                transition: "opacity 0.5s ease-in-out, transform 0.5s ease-in-out"
-              }}>
-                <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
-                  Waiting for Next Question
-                </h2>
-                {renderLeaderboard()}
-              </div>
-            )}
-
-            {/* Fallback - If phase is not recognized, show leaderboard */}
-            {phase !== "lobby" && phase !== "question" && phase !== "answers" && phase !== "correct" && phase !== "leaderboard" && phase !== "final" && (
-              <div>
-                <h2 style={{ margin:0, color:"#374151", fontSize: "1.6rem", fontWeight: "600", marginBottom: 20 }}>
-                  Waiting for Next Question
-                </h2>
-                {renderLeaderboard()}
-              </div>
-            )}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Joined Participants - Only show in lobby phase, positioned below the main card */}
-      {phase === "lobby" && (
-        <div style={{ marginTop: -45 }}>
-          <h3 style={{ 
-            color: "#121212ff", 
-            marginTop: 0, 
-            fontSize: "2rem", 
-            fontWeight: "700", 
-            marginBottom: 50,
-            textAlign: "center" 
-          }}>
-            Joined Players ({participants.length})
-          </h3>
-         
-          {/* Players Circle */}
-          <div style={{
-            border: "none",
-            borderRadius: 20,
-            padding: 28,
-            background: "transparent",
-            position: "relative",
-            width: "100%",
-            height: "450px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1,
-            pointerEvents: "none",
-            overflow: "hidden"
-          }}>
-            {/* VS Logo - Always centered */}
-            <div style={{
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              zIndex: 5,
-              background: "#000",
-              color: "#fff",
-              width: 60,
-              height: 60,
-              borderRadius: "50%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.2rem",
-              fontWeight: "700",
-              boxShadow: "0 8px 20px rgba(0,0,0,0.3)"
-            }}>
-              V/S
-            </div>
-             {/* Ripple waves around VS - visible even as participants join */}
-            <>
-              <div style={{
-                position: "absolute",
-                top: "50%",
-                left: "50%",
-                transform: "translate(-50%, -50%)",
-                width: "60vmin",
-                height: "60vmin",
-                borderRadius: "50%",
-                border: "3px solid rgba(255,255,255,0.55)",
-                boxShadow: "0 0 0 8px rgba(255,255,255,0.08)",
-                zIndex: 2,
-                animation: "ripple 3.2s ease-out infinite"
-              }} />
-              <div style={{
-                position: "absolute",
-                top: "50%",
-                left: "50%",
-                transform: "translate(-50%, -50%)",
-                width: "90vmin",
-                height: "90vmin",
-                borderRadius: "50%",
-                border: "3px solid rgba(255,255,255,0.35)",
-                boxShadow: "0 0 0 8px rgba(255,255,255,0.06)",
-                zIndex: 2,
-                animation: "ripple 3.2s ease-out 0.5s infinite"
-              }} />
-              <div style={{
-                position: "absolute",
-                top: "50%",
-                left: "50%",
-                transform: "translate(-50%, -50%)",
-                width: "140vmin",
-                height: "140vmin",
-                borderRadius: "50%",
-                border: "3px solid rgba(255,255,255,0.22)",
-                boxShadow: "0 0 0 8px rgba(255,255,255,0.04)",
-                zIndex: 2,
-                animation: "ripple 3.2s ease-out 1s infinite"
-              }} />
-              <style>{`
-                @keyframes ripple {
-                  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.06); }
-                  10% { opacity: 1; }
-                  80% { opacity: 0.35; }
-                  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.05); }
-                }
-              `}</style>
-            </>
-
-            {/* Render participants in a circle around the center */}
-                    {participants.map((p, index) => {
-                      const position = calculatePosition(index, participants.length, 150);
-                      return (
-                        <div
-                          key={p.id || `${p.username}-${index}`}
-                          style={{
-                            position: "absolute",
-                            top: "50%",
-                            left: "50%",
-                            transform: `translate(calc(-50% + ${position.x}px), calc(-50% + ${position.y}px))`,
-                            transition: "all 0.3s ease"
-                          }}
-                        >
-                          <div style={{
-                            background: "#fff",
-                            color: "#fff",
-                            width: 50,
-                            height: 50,
-                            borderRadius: "50%",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            margin: "0 auto 6px auto",
-                            fontWeight: "700",
-                            fontSize: "1rem",
-                            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                            border: "2px solid #fff",
-                            overflow: "hidden"
-                          }}>
-                            <div style={{
-                              width: "40px",
-                              height: "40px",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center"
-                            }}>
-                              {avatarOptions[p.avatar_id || 0]?.svg}
-                            </div>
-                          </div>
-                          <div style={{
-                            textAlign: "center",
-                            fontWeight: "600",
-                            color: "#374151",
-                            fontSize: "0.8rem",
-                            maxWidth: "70px",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap"
-                          }}>
-                            {p.username}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {/* Animated new players */}
-                    {newPlayers.map((player) => {
-                      const position = calculatePosition(
-                        participants.length + newPlayers.indexOf(player),
-                        participants.length + newPlayers.length,
-                        150
-                      );
-                     
-            })}
+      {/* Joined Participants - takes remaining space */}
+      <div className="w-full h-screen m-auto">
+        <h3 className="text-white mt-0 text-2xl font-bold mb-8 text-center">
+          Joined Players ({participants.length})
+        </h3>
+       
+        {/* Players Circle */}
+        <div className="relative w-full h-full flex items-center justify-center z-10 pointer-events-none overflow-hidden">
+          
+          {/* VS Logo - Perfectly Centered */}
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-20 bg-black text-white w-10 h-10 rounded-full flex items-center justify-center text-base font-medium shadow-lg">
+            V/S
           </div>
 
-          <style>{`
-            @keyframes playerJoinAnimation {
-              0% {
-                opacity: 0;
-                transform: scale(0.8);
-              }
-              10% {
-                opacity: 1;
-                transform: scale(1);
-              }
-              80% {
-                opacity: 1;
-                transform: scale(1);
-              }
-              100% {
-                opacity: 0;
-                transform: scale(0.8);
-              }
-            }
-          `}</style>
-        </div>
-      )}
+          {/* Ripple waves - Perfectly centered around VS */}
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full border-2 border-white/55 shadow-ripple z-15 animate-ripple" />
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full border-2 border-white/35 shadow-ripple z-15 animate-ripple animation-delay-500" />
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[480px] h-[480px] rounded-full border-2 border-white/22 shadow-ripple z-15 animate-ripple animation-delay-1000" />
 
-      {/* Flying Emoji Reactions - Always visible */}
-      <FlyingEmojiContainer 
-        emojis={emojiReactions}
-        onEmojiComplete={(id) => {
-          // Optional: Handle emoji completion if needed
-          console.log("Emoji animation completed:", id);
-        }}
-      />
+          {/* Render participants */}
+          {participants.map((p, index) => {
+            const circularPos = circularAnimations[p.username];
+            const staticPosition = calculatePosition(index, participants.length, 150);
+            const position = circularPos ? circularPos : staticPosition;
+           
+            return (
+              <div
+                key={p.id || `${p.username}-${index}`}
+                className="absolute top-1/2 left-1/2 z-20 transform transition-all duration-300"
+                style={{
+                  transform: `translate(calc(-50% + ${position.x * 0.6}px), calc(-50% + ${position.y * 0.6}px))`,
+                }}
+              >
+                <div 
+                  className="bg-white w-8 h-8 rounded-full flex items-center justify-center mx-auto mb-1 shadow-lg border-2 border-white overflow-hidden transition-transform duration-300"
+                  style={{
+                    transform: circularPos ? `rotate(${circularPos.angle * 0.1}rad)` : "none",
+                  }}
+                >
+                  <div className="w-6 h-6 flex items-center justify-center">
+                    <img 
+                      src={getUserProfileData(p.username, p.avatar_id).src} 
+                      alt="avatar" 
+                      className="w-6 h-6 object-contain" 
+                    />
+                  </div>
+                </div>
+                <div className="text-center font-semibold text-white text-sm max-w-20 truncate">
+                  {p.username}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
+  )}
+
+  {/* Other Phases Card */}
+  {phase !== "lobby" && (
+    <div className="h-screen flex items-center justify-center">
+      <div className="w-3/4 h-screen">
+        <div className="flex flex-col w-full p-5">
+          
+          {/* Question Phase */}
+          {phase === "question" && currentQuestion && (
+            <div className="h-fit">
+              <div className="flex flex-row justify-between items-center gap-4 mb-5">
+                <h2 className="m-0 text-white text-2xl font-semibold">
+                  Live Voting
+                </h2>
+                <div className={`text-white px-5 py-3 rounded-xl font-bold text-lg ${
+                  timeLeft <= 1 ? 'bg-red-500' : 'bg-green-500'
+                }`}>
+                  {formatTime(timeLeft)}
+                </div>
+              </div>
+              <div>
+                <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
+                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
+                  {currentQuestion.text}
+                </h3>
+                </div>
+                {currentQuestion.image && (
+                  <div className="text-center mb-5 p-4 bg-white rounded-xl border border-gray-200">
+                    <img
+                      src={currentQuestion.image}
+                      alt="Question"
+                      className="max-w-full max-h-75 rounded-lg shadow-md mx-auto"
+                    />
+                  </div>
+                )}
+               
+                {renderGraph()}
+              </div>
+            </div>
+          )}
+
+          {/* Answers Phase */}
+          {phase === "answers" && currentQuestion && (
+            <div>
+              <h2 className="m-0 text-white text-xl font-semibold mb-5">
+                Question Results
+              </h2>
+              <div>
+                <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
+                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
+                  {currentQuestion.text}
+                </h3>
+                </div>
+               
+                {currentQuestion.image && (
+                  <div className="text-center mb-5 p-4 bg-white rounded-xl border border-gray-200">
+                    <img
+                      src={currentQuestion.image}
+                      alt="Question"
+                      className="max-w-full max-h-75 rounded-lg shadow-md mx-auto"
+                    />
+                  </div>
+                )}
+               
+                {renderGraph()}
+              </div>
+            </div>
+          )}
+
+          {/* Correct Phase - Updated Design */}
+          {phase === "correct" && currentQuestion && (
+            <div className="opacity-100 transform translate-y-0 transition-all duration-500 ease-in-out">
+              {renderAnswerReveal()}
+            </div>
+          )}
+
+          {/* Leaderboard Phase */}
+          {phase === "leaderboard" && (
+            <div className="opacity-100 transform translate-y-0 transition-all duration-500 ease-in-out p-2">
+              <h2 className="m-0 text-white text-xl font-semibold mb-5">
+                Waiting for Next Question
+              </h2>
+              {renderLeaderboard()}
+            </div>
+          )}
+
+          {/* Fallback */}
+          {phase !== "lobby" && phase !== "question" && phase !== "answers" && phase !== "correct" && phase !== "leaderboard" && phase !== "final" && (
+            <div>
+              <h2 className="m-0 text-white text-xl font-semibold mb-5">
+                Waiting for Next Question
+              </h2>
+              {renderLeaderboard()}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )}
+
+  {/* Flying Emoji Reactions */}
+  <FlyingEmojiContainer
+    emojis={emojiReactions}
+    onEmojiComplete={(id) => {
+      console.log("Emoji animation completed:", id);
+    }}
+  />
+
+  {/* Custom animations */}
+  <style jsx>{`
+    @keyframes ripple {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.06); }
+      10% { opacity: 1; }
+      80% { opacity: 0.35; }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.05); }
+    }
+    @keyframes shine {
+      0% { left: -100%; }
+      100% { left: 100%; }
+    }
+    @keyframes confettiFall {
+      0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(120vh) rotate(720deg); opacity: 1; }
+    }
+    @keyframes smokeGlow {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+      50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+    }
+    @keyframes slideUp {
+      0% { transform: translateY(100%); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .shadow-ripple {
+      box-shadow: 0 0 0 8px rgba(255,255,255,0.08);
+    }
+    .animate-slideUp {
+      animation: slideUp 0.3s ease-out forwards;
+    }
+  `}</style>
+</div>
   );
 }

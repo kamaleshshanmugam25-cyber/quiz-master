@@ -3,11 +3,11 @@ const currentHost = typeof window !== "undefined" ? window.location.hostname : "
 const apiPort = process.env.REACT_APP_API_PORT || "8000";
 const wsProtocol = currentProtocol === "https:" ? "wss" : "ws";
 
-// export const API_BASE = process.env.REACT_APP_API_BASE || `${currentProtocol}//${currentHost}:${apiPort}`;
-// export const WS_BASE = process.env.REACT_APP_WS_BASE || `${wsProtocol}://${currentHost}:${apiPort}`;
+// export const API_BASE = "https://quiz-master-5n65.onrender.com";
+// export const WS_BASE = "wss://quiz-master-5n65.onrender.com";
 
-export const API_BASE = "https://quiz-master-5n65.onrender.com";
-export const WS_BASE = "wss://quiz-master-5n65.onrender.com";
+export const API_BASE = "http://localhost:8000";
+export const WS_BASE = "wss://localhost:8000";
 
 
 export const apiUrl = (path) => {

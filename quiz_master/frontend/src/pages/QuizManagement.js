@@ -1,20 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Button, IconButton } from "@mui/material";
-import EditIcon from "@mui/icons-material/Edit";
-import DeleteIcon from "@mui/icons-material/Delete";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
 
-
 export default function QuizManagement() {
-  const [isHovered, setIsHovered] = useState(false);
   const navigate = useNavigate();
   const [savedSets, setSavedSets] = useState([]);
   const [selectedSets, setSelectedSets] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [decorativeElements, setDecorativeElements] = useState([]);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [lastSessionCode, setLastSessionCode] = useState(null);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
   useEffect(() => {
@@ -32,92 +28,12 @@ export default function QuizManagement() {
     load();
   }, [token, navigate]);
 
-  // Generate decorative elements only once when component mounts
-  useEffect(() => {
-    const generateElements = () => {
-      const elements = [];
-      
-      // Scattered Qs and As (35 elements)
-      for (let i = 0; i < 35; i++) {
-        elements.push({
-          id: `scattered-${i}`,
-          type: 'scattered',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 2
-        });
-      }
-      
-      // Smaller Qs and As (25 elements)
-      for (let i = 0; i < 25; i++) {
-        elements.push({
-          id: `small-${i}`,
-          type: 'small',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 3
-        });
-      }
-      
-      // Large accent Qs and As (15 elements)
-      for (let i = 0; i < 15; i++) {
-        elements.push({
-          id: `large-${i}`,
-          type: 'large',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 4
-        });
-      }
-      
-      // Extra large focal Qs and As (8 elements)
-      for (let i = 0; i < 8; i++) {
-        elements.push({
-          id: `extra-${i}`,
-          type: 'extra',
-          top: Math.random() * 100,
-          left: Math.random() * 100,
-          letter: Math.random() > 0.5 ? "Q" : "A",
-          animationDelay: Math.random() * 5
-        });
-      }
-      
-      setDecorativeElements(elements);
-    };
-    
-    generateElements();
-  }, []);
-
   const addToStart = (quizSet) => {
     if (selectedSets.find((s) => s.id === quizSet.id)) return;
     setSelectedSets((prev) => [...prev, quizSet]);
   };
 
   const removeFromStart = (id) => setSelectedSets((prev) => prev.filter((s) => s.id !== id));
-
-  const deleteQuizSet = async (quizSetId) => {
-    if (!window.confirm("Are you sure you want to delete this quiz set? This action cannot be undone.")) {
-      return;
-    }
-
-    try {
-      await axios.delete(apiUrl(`api/quizsets/${quizSetId}/`), {
-        headers: { Authorization: `Token ${token}` }
-      });
-
-      // Remove from saved sets and selected sets
-      setSavedSets(prev => prev.filter(set => set.id !== quizSetId));
-      setSelectedSets(prev => prev.filter(set => set.id !== quizSetId));
-      
-      alert("Quiz set deleted successfully!");
-    } catch (error) {
-      console.error("Failed to delete quiz set:", error);
-      alert("Failed to delete quiz set");
-    }
-  };
 
   const createSession = async () => {
     if (selectedSets.length === 0) {
@@ -133,363 +49,163 @@ export default function QuizManagement() {
         { quiz_set_ids: quizSetIds },
         { headers: { Authorization: `Token ${token}` } }
       );
+
       const code = r.data.code;
-       // Open synchronized audience tab with QR code & live join list
-      const audienceUrl = `${window.location.origin}/audience/${code}`;
-      window.open(audienceUrl, "_blank", "noopener,noreferrer");
+      setLastSessionCode(code);
 
       navigate(`/admin/active/${code}`);
+
+      const audienceUrl = `${window.location.origin}/audience/${code}`;
+      const participantUrl = `${window.location.origin}/participant-bubbles/${code}`;
+
+      window.open(audienceUrl, `audienceWindow_${code}`);
+      window.open(participantUrl, `participantWindow_${code}`);
+
+      setPopupBlocked(true);
+
     } catch (e) {
       console.error(e);
-      if (e.response?.status === 409 && e.response?.data?.code) {
-        // Active session already exists
-        const existingCode = e.response.data.code;
-        const shouldNavigate = window.confirm(
-          `You already have an active session (${existingCode}). Would you like to go to that session instead?`
+      const resp = e.response;
+
+      if (resp && resp.status === 409 && resp.data?.code) {
+        const existingCode = resp.data.code;
+
+        const goToExisting = window.confirm(
+          `There is already an active session (${existingCode}). Do you want to go there?`
         );
-        if (shouldNavigate) {
+
+        if (goToExisting) {
           navigate(`/admin/active/${existingCode}`);
+
+          const audienceUrl = `${window.location.origin}/audience/${existingCode}`;
+          const participantUrl = `${window.location.origin}/participant-bubbles/${existingCode}`;
+
+          window.open(audienceUrl, `audienceWindow_${existingCode}`);
+          window.open(participantUrl, `participantWindow_${existingCode}`);
+
+          setPopupBlocked(true);
         }
-      } else if (e.response?.data?.error) {
-        alert(e.response.data.error);
-      } else {
-        alert("Failed to create session");
+        return;
       }
+
+      if (resp?.data?.error) alert(resp.data.error);
+      else alert("Failed to create session");
     } finally {
       setLoading(false);
     }
   };
 
-  
+  const openParticipantTabManually = (code) => {
+    const final = code || lastSessionCode;
+    if (!final) return;
+    window.open(`${window.location.origin}/participant-bubbles?code=${final}`, "participantWindow");
+    setPopupBlocked(false);
+  };
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "var(--admin-bg)",
-      padding: 20,
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      <AdminSidebar />
-      <style>
-        {`
-          @keyframes float {
-            0%, 100% { transform: translateY(0px) rotate(0deg); }
-            33% { transform: translateY(-10px) rotate(1deg); }
-            66% { transform: translateY(5px) rotate(-1deg); }
-          }
-        `}
-      </style>
-      {/* Decorative Background Elements */}
-      {/* Decorative Qs and As - Using stored positions */}
-      {decorativeElements.map((element) => {
-        const getStyles = () => {
-          switch (element.type) {
-            case 'scattered':
-              return {
-                fontSize: "10px",
-                color: "rgba(255,255,255,0.8)",
-                animation: "float 4s ease-in-out infinite"
-              };
-            case 'small':
-              return {
-                fontSize: "8px",
-                color: "rgba(255,255,255,0.6)",
-                animation: "float 3s ease-in-out infinite"
-              };
-            case 'large':
-              return {
-                fontSize: "14px",
-                color: "rgba(255,255,255,0.7)",
-                animation: "float 5s ease-in-out infinite"
-              };
-            case 'extra':
-              return {
-                fontSize: "18px",
-                color: "rgba(255,255,255,0.9)",
-                animation: "float 6s ease-in-out infinite"
-              };
-            default:
-              return {};
-          }
-        };
-        
-        return (
-          <div
-            key={element.id}
-            style={{
-              position: "absolute",
-              top: `${element.top}vh`,
-              left: `${element.left}vw`,
-              fontSize: getStyles().fontSize,
-              fontWeight: "bold",
-              color: getStyles().color,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              animation: getStyles().animation,
-              animationDelay: `${element.animationDelay}s`,
-              zIndex: 0,
-              pointerEvents: "none"
-            }}
+    <div className="font-['Montserrat'] min-h-screen bg-white relative flex">
+      {/* Fixed Sidebar */}
+      <div className="fixed left-0 top-0 h-screen z-[1000] max-md:-translate-x-full max-md:transition-transform max-md:duration-300">
+        <AdminSidebar />
+      </div>
+
+      {/* Popup Blocked Alert */}
+      {popupBlocked && (
+        <div className="fixed top-4 sm:top-5 right-4 sm:right-5 z-[2000] bg-gray-900 text-white px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-lg shadow-lg flex items-center gap-2 flex-wrap max-w-[calc(100%-32px)] sm:max-w-none">
+          <span className="text-sm">
+            Participant tab was blocked by the browser.
+          </span>
+          <button
+            onClick={() => openParticipantTabManually()}
+            className="bg-green-500 text-white border-none px-3 py-1.5 rounded-md cursor-pointer font-semibold text-xs sm:text-sm hover:bg-green-600 active:scale-95 transition-all"
           >
-            {element.letter}
-          </div>
-        );
-      })}
-      <div style={{
-        maxWidth: 1200,
-        margin: "0 auto",
-        background: "#fff",
-        borderRadius: 12,
-        padding: 24,
-        boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
-        
-      }}>
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 24,
-          borderBottom: "2px solid #f0f0f0",
-          paddingBottom: 16
-        }}>
-          <h1 style={{ margin: 0, color: "#333" }}>Quiz Management</h1>
-          <div style={{ display: "flex", gap: 12 }}>
-            <button
-  onClick={() => navigate("/admin")}
-  style={{
-    padding: "10px 16px",
-    borderRadius: 8,
-    border: "2px solid #6a11cb",
-    background: "#fff",
-    color: "#6a11cb",
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.3s ease",
-  }}
-  onMouseEnter={(e) => {
-    e.currentTarget.style.transform = "translateY(-2px)";
-    e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)";
-  }}
-  onMouseLeave={(e) => {
-    e.currentTarget.style.transform = "translateY(0)";
-    e.currentTarget.style.boxShadow = "none";
-  }}
-  onMouseDown={(e) => {
-    e.currentTarget.style.transform = "scale(0.95)";
-  }}
-  onMouseUp={(e) => {
-    e.currentTarget.style.transform = "translateY(-2px)";
-  }}
->
-  Back to Admin
-</button>
+            Open
+          </button>
+        </div>
+      )}
 
-            <button
-      className="button-hover"
-      onClick={createSession}
-      disabled={selectedSets.length === 0 || loading}
-      style={{
-        padding: "10px 20px",
-        borderRadius: 8,
-        border: "none",
-        background: selectedSets.length === 0 || loading ? "#ccc" : "#4caf50",
-        color: "#fff",
-        fontWeight: 600,
-        cursor: selectedSets.length === 0 || loading ? "not-allowed" : "pointer",
-        transition: "all 0.3s ease",
-        transform: isHovered ? "translateY(-2px)" : "none",
-        boxShadow: isHovered
-          ? "0 4px 10px rgba(0, 0, 0, 0.2)"
-          : "none"
-      }}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      onMouseDown={(e) => { if (!(selectedSets.length === 0 || loading)) { e.currentTarget.style.transform = "scale(0.95)"; } }}
-      onMouseUp={(e) => { if (!(selectedSets.length === 0 || loading)) { e.currentTarget.style.transform = "translateY(-2px)"; } }}
-    >
-      {loading ? "Creating..." : "Session Creation"}
-    </button>
+      {/* Main Content Area */}
+      <div className="ml-0 md:ml-[260px] w-full md:w-[calc(100%-260px)] min-h-screen max-h-screen relative transition-[margin-left] duration-300">
+        {/* Content Container */}
+        <div className="max-w-7xl mx-auto py-4 sm:py-6 md:py-8 px-4 sm:px-6 md:px-8 relative z-10">
+          <div className="bg-white w-[90%] rounded-lg md:rounded-2xl p-4 sm:p-6 md:p-8 shadow-xl">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 md:mb-8 border-b-2 border-gray-100 pb-4 gap-4">
+              <h1 className="m-0 text-gray-800 text-2xl sm:text-3xl md:text-4xl font-bold">
+                Go Live
+              </h1>
+              <div className="flex gap-3 w-full sm:w-auto flex-wrap">
+                <button
+                  onClick={() => navigate("/admin")}
+                  className="px-4 py-2.5 rounded-lg border-2 border-[var(--admin-button)] bg-white text-[var(--admin-button)] font-semibold cursor-pointer transition-all duration-300 flex-1 sm:flex-none min-w-[120px] text-sm hover:-translate-y-0.5 hover:shadow-md active:scale-95"
+                >
+                  Back to Dashboard
+                </button>
+                <button
+                  onClick={createSession}
+                  disabled={selectedSets.length === 0 || loading}
+                  className={`px-4 py-2.5 rounded-lg border-none font-semibold cursor-pointer transition-all duration-300 flex-1 sm:flex-none min-w-[140px] text-sm ${
+                    selectedSets.length === 0 || loading
+                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                      : 'bg-[var(--admin-link)] text-white hover:-translate-y-0.5 hover:shadow-md active:scale-95'
+                  }`}
+                >
+                  {loading ? "Creating..." : "Create Session"}
+                </button>
+              </div>
+            </div>
+
+            {/* Left Column - Available Quiz Sets */}
+              <div className="flex-1">
+                <h2 className="text-gray-800 mb-4 text-xl sm:text-2xl font-bold">
+                  Available Quiz Sets
+                </h2>
+                {savedSets.length === 0 && (
+                  <div className="text-center py-8 md:py-12 text-gray-500 text-sm md:text-base">
+                    No saved quiz sets found. Create quiz sets in the Admin Panel first.
+                  </div>
+                )}
+                <div className="space-y-2">
+                  {savedSets.map((quizSet) => {
+                    const isSelected = selectedSets.find((s) => s.id === quizSet.id);
+                    return (
+                      <div 
+                        key={quizSet.id} 
+                        className={`flex items-center justify-between p-4 rounded-lg transition-all duration-200 ${
+                          isSelected ? 'bg-indigo-50 border-l-4 border-indigo-500' : 'bg-gray-50 hover:bg-gray-100 border-l-4 border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center gap-4 flex-1 min-w-0">
+                          <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${
+                            isSelected ? 'bg-indigo-500 border-indigo-500' : 'border-gray-400'
+                          }`}></div>
+                          <div className="flex-1 min-w-0">
+                            <h3 className="m-0 text-gray-800 text-base sm:text-lg font-semibold truncate">
+                              {quizSet.title}
+                            </h3>
+                            <p className="m-0 text-gray-600 text-sm">
+                              {quizSet.questions?.length || 0} questions
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
+                          className={`px-4 py-2 rounded-md border-none font-semibold cursor-pointer transition-all duration-300 text-xs sm:text-sm min-w-[120px] whitespace-nowrap hover:-translate-y-0.5 hover:shadow-md active:scale-95 ${
+                            isSelected 
+                              ? 'bg-red-500 text-white hover:bg-red-600' 
+                              : 'bg-[var(--admin-link)] text-white hover:bg-indigo-700'
+                          }`}
+                        >
+                          {isSelected ? "Remove" : "Add to Session"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
           </div>
         </div>
-
-        
-
-        <div style={{ marginBottom: 24 }}>
-          <h2 style={{ color: "#333", marginBottom: 16 }}>Saved Quiz Sets</h2>
-          {savedSets.length === 0 && (
-            <div style={{
-              textAlign: "center",
-              padding: 40,
-              color: "#666",
-              fontSize: 16
-            }}>
-              No saved quiz sets found. Create quiz sets in the Admin Panel first.
-            </div>
-          )}
-          <div style={{ display: "grid", gap: 16 }}>
-            {savedSets.map((quizSet) => {
-              const isSelected = selectedSets.find((s) => s.id === quizSet.id);
-              return (
-                <div
-                  key={quizSet.id}
-                  style={{
-                    border: "2px solid #e0e0e0",
-                    borderRadius: 12,
-                    padding: 20,
-                    background: isSelected ? "#f8f9ff" : "#fff",
-                    transition: "all 0.2s ease"
-                  }}
-                >
-                  <div style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center"
-                  }}>
-                    <div style={{ flex: 1 }}>
-                      <h3 style={{
-                        margin: "0 0 8px 0",
-                        color: "#333",
-                        fontSize: 18
-                      }}>
-                        {quizSet.title}
-                      </h3>
-                      <p style={{
-                        margin: 0,
-                        color: "#666",
-                        fontSize: 14
-                      }}>
-                        {quizSet.questions?.length || 0} questions
-                      </p>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <IconButton
-                        onClick={() => navigate(`/admin/quiz-set/${quizSet.id}/edit`)}
-                        sx={{
-                          color: "#6a11cb",
-                          "&:hover": {
-                            backgroundColor: "rgba(106, 17, 203, 0.1)"
-                          }
-                        }}
-                        title="Edit Quiz Set"
-                      >
-                        <EditIcon />
-                      </IconButton>
-                      <IconButton
-                        onClick={() => deleteQuizSet(quizSet.id)}
-                        sx={{
-                          color: "#f44336",
-                          "&:hover": {
-                            backgroundColor: "rgba(244, 67, 54, 0.1)"
-                          }
-                        }}
-                        title="Delete Quiz Set"
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                      <Button
-                        sx={{
-                          padding: "10px 20px",
-                          borderRadius: "8px",
-                          background: isSelected ? "#ff4757" : "#6a11cb",
-                          color: "#fff",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          minWidth: "100px",
-                          transition: "all 0.3s ease",
-                          "&:hover": {
-                            background: isSelected ? "#e84141" : "#4a0fa8",
-                            transform: "translateY(-2px)",
-                            boxShadow: "0 4px 10px rgba(106, 17, 203, 0.4)"
-                          }
-                        }}
-                        onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
-                      >
-                        {isSelected ? "Added" : "Add to Start"}
-                      </Button>
-                    </div>
-
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {selectedSets.length > 0 && (
-          <div style={{
-            borderTop: "2px solid #f0f0f0",
-            paddingTop: 24
-          }}>
-            <h2 style={{ color: "#333", marginBottom: 16 }}>
-              Selected Quiz Sets ({selectedSets.length})
-            </h2>
-            <div style={{ display: "grid", gap: 12 }}>
-              {selectedSets.map((quizSet, index) => (
-                <div
-                  key={quizSet.id}
-                  style={{
-                    border: "2px solid #4caf50",
-                    borderRadius: 8,
-                    padding: 16,
-                    background: "#f1f8e9",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center"
-                  }}
-                >
-                  <div>
-                    <span style={{
-                      background: "#4caf50",
-                      color: "#fff",
-                      padding: "4px 8px",
-                      borderRadius: 4,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      marginRight: 12
-                    }}>
-                      {index + 1}
-                    </span>
-                    <span style={{ fontWeight: 600, color: "#333" }}>
-                      {quizSet.title}
-                    </span>
-                  </div>
-                  <button
-  onClick={() => removeFromStart(quizSet.id)}
-  style={{
-    padding: "6px 12px",
-    borderRadius: 6,
-    border: "none",
-    background: "#ff4757",
-    color: "#fff",
-    fontWeight: 600,
-    cursor: "pointer",
-    fontSize: 12,
-    transition: "all 0.3s ease",
-  }}
-  onMouseEnter={(e) => {
-    e.currentTarget.style.transform = "translateY(-2px)";
-    e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 71, 87, 0.4)";
-  }}
-  onMouseLeave={(e) => {
-    e.currentTarget.style.transform = "translateY(0)";
-    e.currentTarget.style.boxShadow = "none";
-  }}
-  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-  onMouseUp={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
->
-  Remove
-</button>
-
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
 }
-
-

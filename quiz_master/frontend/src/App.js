@@ -19,6 +19,8 @@ import AudienceEnterCode from "./pages/AudienceEnterCode";
 import AlreadyJoined from "./pages/AlreadyJoined";
 import { AdminUIProvider } from "./context/AdminUIContext";
 import LobbyGate from "./pages/LobbyGate";
+import './App.css';
+
 
 function App() {
   return (

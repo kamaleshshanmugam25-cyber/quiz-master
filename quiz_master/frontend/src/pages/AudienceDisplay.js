@@ -1614,7 +1614,7 @@ const renderTournamentPodium = () => {
               </div>
               <div>
                 <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
-                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
+                <h3 className="mt-0 text-gray-800 font-bold text-3xl font-bold mb-5">
                   {currentQuestion.text}
                 </h3>
                 </div>
@@ -1641,7 +1641,7 @@ const renderTournamentPodium = () => {
               </h2>
               <div>
                 <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
-                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
+                <h3 className="mt-0 text-gray-800 font-bold text-3xl font-bold mb-5">
                   {currentQuestion.text}
                 </h3>
                 </div>

@@ -140,29 +140,33 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 
 
 # Database
-# Use PostgreSQL in production via env vars; fallback to SQLite for dev
-if os.getenv('DATABASE_URL'):
-    # dj-database-url string expected (e.g., postgres://...)
-    import dj_database_url  # type: ignore
+# By default use SQLite for local development. To use MongoDB with the
+# Django ORM via djongo set the MONGO_URI (or DATABASE_URL) environment
+# variable to a valid MongoDB URI. Example (Atlas):
+# MONGO_URI="mongodb+srv://user:pass@cluster0.example.net/mydb?retryWrites=true&w=majority"
+
+# Prefer explicit MONGO_URI but fall back to DATABASE_URL if provided
+MONGO_URI = os.getenv('MONGO_URI') or os.getenv('DATABASE_URL')
+if MONGO_URI:
+    # Use djongo as an adapter so Django ORM can talk to MongoDB.
+    # Note: djongo must be installed (it's already listed in requirements.txt).
+    # The database name can be provided via MONGO_DB_NAME or will default to 'quiz-master'.
     DATABASES = {
         'default': {
             'ENGINE': 'djongo',
-            'NAME': 'quiz-master',
+            'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
             'ENFORCE_SCHEMA': False,
             'CLIENT': {
-                'host':'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
-                # 'username': 'ansaris',
-            # 'password': 'x6q745sWNB1hAhlZ',
-            # 'authSource': 'admin',
-            }  
+                'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
+            }
         }
     }
 else:
-    # Use SQLite for development - more reliable and doesn't require additional dependencies
+    # Use SQLite for development - reliable and doesn't require additional dependencies
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': 'db.sqlite3',
+            'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
         }
     }
 
@@ -229,9 +233,11 @@ SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'false' if DEBUG else 'tr
 
 # CSRF trusted origins for dev over HTTP from LAN IP
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+# Allow an optional HOST_IP env var in development to include the LAN IP used for testing
+host_ip = os.getenv('HOST_IP')
 if DEBUG:
     csrf_dev = {'http://localhost:3000', 'http://127.0.0.1:3000'}
-    if 'host_ip' in locals() and host_ip:
+    if host_ip:
         csrf_dev.add(f'http://{host_ip}:3000')
     CSRF_TRUSTED_ORIGINS = list({*CSRF_TRUSTED_ORIGINS, *csrf_dev})
 X_FRAME_OPTIONS = 'DENY'

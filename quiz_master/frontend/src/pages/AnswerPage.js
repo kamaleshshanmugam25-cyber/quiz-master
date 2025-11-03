@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
+import LoadingVideo from "../assets/Loading1.mp4";
 
 export default function AnswerPage() {
   const { sessionCode } = useParams();
@@ -410,166 +411,172 @@ export default function AnswerPage() {
         </div>
       );
     }
-
-    // Show leaderboard for all subsequent waiting states after quiz has started
-return (
-  <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-    <div className="max-w-4xl mx-auto">
-      {/* Header */}
-      <div className="text-center mb-8">
-        <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 mb-6 border border-white/20">
-          <h1 className="text-3xl font-bold text-white mb-2">Next Question Loading...</h1>
-          <p className="text-white/80 mb-4">Get ready for the next challenge!</p>
-          
-          {/* Connection Status */}
-          <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full ${
-            wsConnected 
-              ? "bg-green-500/20 text-green-100 border border-green-400/30" 
-              : "bg-orange-500/20 text-orange-100 border border-orange-400/30 animate-pulse"
-          }`}>
-            <div className={`w-2 h-2 rounded-full ${wsConnected ? "bg-green-400" : "bg-orange-400 animate-ping"}`}></div>
-            {wsConnected ? "Live Connection" : "Reconnecting..."}
+  
+     // Show leaderboard for all subsequent waiting states after quiz has started
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
+        <div className="max-w-4xl mx-auto">
+          {/* Header */}
+          <div className="text-center mb-8">
+            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 mb-6 border border-white/20">
+              <h1 className="text-3xl font-bold text-white mb-2">Next Question Loading...</h1>
+              <p className="text-white/80 mb-4">Get ready for the next challenge!</p>
+              
+              {/* Connection Status */}
+              <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full ${
+                wsConnected 
+                  ? "bg-green-500/20 text-green-100 border border-green-400/30" 
+                  : "bg-orange-500/20 text-orange-100 border border-orange-400/30 animate-pulse"
+              }`}>
+                <div className={`w-2 h-2 rounded-full ${wsConnected ? "bg-green-400" : "bg-orange-400 animate-ping"}`}></div>
+                {wsConnected ? "Live Connection" : "Reconnecting..."}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Leaderboard */}
-      <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 shadow-2xl border border-white/20">
-        <div className="text-center mb-8">
-          <h2 className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent mb-2">
-            🏆 LEADERBOARD
-          </h2>
-          <div className="w-24 h-1 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full mx-auto"></div>
-        </div>
+          {/* Leaderboard */}
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 shadow-2xl border border-white/20">
+            <div className="text-center mb-8">
+              <h2 className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent mb-2">
+                🏆 LEADERBOARD
+              </h2>
+              <div className="w-24 h-1 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full mx-auto"></div>
+            </div>
 
-        {leaderboardData.length > 0 ? (
-          <div className="space-y-4">
-            {/* Top 3 Podium */}
-            {leaderboardData.slice(0, 3).map((participant, index) => (
-              <div 
-                key={participant.id} 
-                className={`relative p-6 rounded-2xl border-2 transform transition-all duration-300 ${
-                  index === 0 ? "bg-gradient-to-r from-yellow-400 to-yellow-500 border-yellow-300 shadow-2xl" :
-                  index === 1 ? "bg-gradient-to-r from-gray-400 to-gray-500 border-gray-300 shadow-xl" :
-                  "bg-gradient-to-r from-orange-400 to-orange-500 border-orange-300 shadow-lg"
-                } ${participant.username === playerName ? "ring-4 ring-white ring-opacity-50" : ""}`}
-              >
-                {/* Rank Badge */}
-                <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
-                  index === 0 ? "bg-yellow-600" :
-                  index === 1 ? "bg-gray-600" :
-                  "bg-orange-600"
-                }`}>
-                  {index === 0 ? "🥇" : index === 1 ? "🥈" : "🥉"}
-                </div>
+            {leaderboardData.length > 0 ? (
+              <div className="space-y-4">
+                {/* Top 3 Podium */}
+                {leaderboardData.slice(0, 3).map((participant, index) => (
+                  <div 
+                    key={participant.id} 
+                    className={`relative p-6 rounded-2xl border-2 transform hover:scale-105 transition-all duration-300 ${
+                      index === 0 ? "bg-gradient-to-r from-yellow-400 to-yellow-500 border-yellow-300 shadow-2xl" :
+                      index === 1 ? "bg-gradient-to-r from-gray-400 to-gray-500 border-gray-300 shadow-xl" :
+                      "bg-gradient-to-r from-orange-400 to-orange-500 border-orange-300 shadow-lg"
+                    } ${participant.username === playerName ? "ring-4 ring-white ring-opacity-50" : ""}`}
+                  >
+                    {/* Rank Badge */}
+                    <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
+                      index === 0 ? "bg-yellow-600" :
+                      index === 1 ? "bg-gray-600" :
+                      "bg-orange-600"
+                    }`}>
+                      {index === 0 ? "🥇" : index === 1 ? "🥈" : "🥉"}
+                    </div>
 
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`font-bold text-lg ${
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-4">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className={`font-bold text-lg ${
+                              index === 0 ? "text-white" :
+                              index === 1 ? "text-white" :
+                              "text-white"
+                            }`}>
+                              {participant.username}
+                            </span>
+                            {participant.username === playerName && (
+                              <span className="bg-white/30 text-white text-xs px-2 py-1 rounded-full">You</span>
+                            )}
+                          </div>
+                          <div className={`text-sm ${
+                            index === 0 ? "text-yellow-100" :
+                            index === 1 ? "text-gray-100" :
+                            "text-orange-100"
+                          }`}>
+                            Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className={`text-2xl font-bold ${
                           index === 0 ? "text-white" :
                           index === 1 ? "text-white" :
                           "text-white"
                         }`}>
-                          {participant.username}
-                        </span>
-                        {participant.username === playerName && (
-                          <span className="bg-white/30 text-white text-xs px-2 py-1 rounded-full">You</span>
-                        )}
-                      </div>
-                      <div className={`text-sm ${
-                        index === 0 ? "text-yellow-100" :
-                        index === 1 ? "text-gray-100" :
-                        "text-orange-100"
-                      }`}>
-                        Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                          {participant.score}
+                        </div>
+                        <div className={`text-sm ${
+                          index === 0 ? "text-yellow-100" :
+                          index === 1 ? "text-gray-100" :
+                          "text-orange-100"
+                        }`}>
+                          Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                        </div>
                       </div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className={`text-2xl font-bold ${
-                      index === 0 ? "text-white" :
-                      index === 1 ? "text-white" :
-                      "text-white"
-                    }`}>
-                      {participant.score}
-                    </div>
-                    <div className={`text-sm ${
-                      index === 0 ? "text-yellow-100" :
-                      index === 1 ? "text-gray-100" :
-                      "text-orange-100"
-                    }`}>
-                      Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+                ))}
 
-            {/* Rest of participants */}
-            {leaderboardData.slice(3).map((participant, index) => (
-              <div 
-                key={participant.id} 
-                className={`p-4 rounded-xl border-2 transition-all duration-300 ${
-                  participant.username === playerName 
-                    ? "bg-gradient-to-r from-purple-100 to-blue-100 border-purple-300 ring-2 ring-purple-400" 
-                    : "bg-gray-50 border-gray-200"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
-                      {index + 4}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-gray-800 flex items-center gap-2">
-                        {participant.username}
-                        {participant.username === playerName && (
-                          <span className="bg-purple-500 text-white text-xs px-2 py-1 rounded-full">You</span>
-                        )}
+                {/* Rest of participants */}
+                {leaderboardData.slice(3).map((participant, index) => (
+                  <div 
+                    key={participant.id} 
+                    className={`p-4 rounded-xl border-2 transform hover:scale-102 transition-all duration-300 ${
+                      participant.username === playerName 
+                        ? "bg-gradient-to-r from-purple-100 to-blue-100 border-purple-300 ring-2 ring-purple-400" 
+                        : "bg-gray-50 border-gray-200"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-4">
+                        <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
+                          {index + 4}
+                        </div>
+                        <div>
+                          <div className="font-semibold text-gray-800 flex items-center gap-2">
+                            {participant.username}
+                            {participant.username === playerName && (
+                              <span className="bg-purple-500 text-white text-xs px-2 py-1 rounded-full">You</span>
+                            )}
+                          </div>
+                          <div className="text-sm text-gray-500">
+                            Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-sm text-gray-500">
-                        Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                      <div className="text-right">
+                        <div className="font-bold text-gray-800 text-lg">
+                          {participant.score}
+                        </div>
+                        <div className="text-sm text-gray-500">
+                          Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                        </div>
                       </div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="font-bold text-gray-800 text-lg">
-                      {participant.score}
-                    </div>
-                    <div className="text-sm text-gray-500">
-                      Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
-                    </div>
-                  </div>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-12">
-            <div className="w-20 h-20 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
-              <span className="text-2xl">👥</span>
-            </div>
-            <p className="text-gray-500 text-lg">No participants found</p>
-          </div>
-        )}
+            ) : (
+              <div className="text-center py-12">
+                <div className="w-20 h-20 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
+                  <span className="text-2xl">👥</span>
+                </div>
+                <p className="text-gray-500 text-lg">No participants found</p>
+              </div>
+            )}
 
-        {/* Progress Animation */}
-        <div className="mt-8 text-center">
-          <div className="inline-flex items-center gap-3 bg-blue-50 rounded-full px-6 py-3 border border-blue-200">
-            <div className="flex space-x-1">
-              <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce"></div>
-              <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}}></div>
-              <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
+            {/* Progress Animation - Updated MP4 Video */}
+            <div className="mt-8 text-center">
+              <div className="inline-flex items-center gap-3 bg-blue-50 rounded-full px-6 py-3 border border-blue-100">
+                <video 
+                  autoPlay 
+                  loop 
+                  muted 
+                  playsInline
+                  className="w-8 h-8 rounded-lg shadow-0 object-cover object-center"
+                  style={{ transform: 'scale(1.5)', transformOrigin: 'center' }}
+                  src={LoadingVideo}
+                >
+                  Your browser does not support the video tag.
+                </video>
+                <span className="text-blue-600 font-semibold text-sm">Preparing next question...</span>
+              </div>
             </div>
-            <span className="text-blue-600 font-semibold text-sm">Preparing next question...</span>
           </div>
         </div>
       </div>
-    </div>
-  </div>
-);
+    );
   }
 
   if (phase === "question" && currentQuestion) {

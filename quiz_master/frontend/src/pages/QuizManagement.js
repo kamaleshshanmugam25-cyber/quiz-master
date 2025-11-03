@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
 
+
 export default function QuizManagement() {
   const navigate = useNavigate();
   const [savedSets, setSavedSets] = useState([]);
@@ -11,6 +12,11 @@ export default function QuizManagement() {
   const [loading, setLoading] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [lastSessionCode, setLastSessionCode] = useState(null);
+  const [showPopup, setShowPopup] = useState(false);
+  const [popupMessage, setPopupMessage] = useState("");
+  const [showConfirmPopup, setShowConfirmPopup] = useState(false);
+  const [confirmMessage, setConfirmMessage] = useState("");
+  const [onConfirmAction, setOnConfirmAction] = useState(null);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
   useEffect(() => {
@@ -37,7 +43,8 @@ export default function QuizManagement() {
 
   const createSession = async () => {
     if (selectedSets.length === 0) {
-      alert("Please add at least one quiz set before creating a session");
+      setPopupMessage("Please add at least one quiz set before creating a session");
+      setShowPopup(true);
       return;
     }
 
@@ -70,11 +77,8 @@ export default function QuizManagement() {
       if (resp && resp.status === 409 && resp.data?.code) {
         const existingCode = resp.data.code;
 
-        const goToExisting = window.confirm(
-          `There is already an active session (${existingCode}). Do you want to go there?`
-        );
-
-        if (goToExisting) {
+        setConfirmMessage(`There is already an active session (${existingCode}). Do you want to go there?`);
+        setOnConfirmAction(() => () => {
           navigate(`/admin/active/${existingCode}`);
 
           const audienceUrl = `${window.location.origin}/audience/${existingCode}`;
@@ -84,12 +88,18 @@ export default function QuizManagement() {
           window.open(participantUrl, `participantWindow_${existingCode}`);
 
           setPopupBlocked(true);
-        }
+        });
+        setShowConfirmPopup(true);
         return;
       }
 
-      if (resp?.data?.error) alert(resp.data.error);
-      else alert("Failed to create session");
+      if (resp?.data?.error) {
+        setPopupMessage(resp.data.error);
+        setShowPopup(true);
+      } else {
+        setPopupMessage("Failed to create session");
+        setShowPopup(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -125,7 +135,11 @@ export default function QuizManagement() {
       )}
 
       {/* Main Content Area */}
-      <div className="ml-0 md:ml-[260px] w-full md:w-[calc(100%-260px)] min-h-screen max-h-screen relative transition-[margin-left] duration-300">
+<div
+  className={`ml-0 md:ml-[260px] w-full md:w-[calc(100%-260px)] min-h-screen max-h-screen relative transition-[margin-left] duration-300 ${
+    showPopup || showConfirmPopup ? "blur-background" : ""
+  }`}
+>
         {/* Content Container */}
         <div className="max-w-7xl mx-auto py-4 sm:py-6 md:py-8 px-4 sm:px-6 md:px-8 relative z-10">
           <div className="bg-white w-[90%] rounded-lg md:rounded-2xl p-4 sm:p-6 md:p-8 shadow-xl">
@@ -169,6 +183,7 @@ export default function QuizManagement() {
                   {savedSets.map((quizSet) => {
                     const isSelected = selectedSets.find((s) => s.id === quizSet.id);
                     return (
+                      
                       <div 
                         key={quizSet.id} 
                         className={`flex items-center justify-between p-4 rounded-lg transition-all duration-200 ${
@@ -206,6 +221,50 @@ export default function QuizManagement() {
           </div>
         </div>
       </div>
+
+      {/* Alert Popup */}
+      {showPopup && (
+        <div className="fixed inset-0 flex justify-center items-center z-50">
+          <div className="bg-white p-6 rounded-2xl shadow-lg w-[90%] max-w-sm text-center border-2 border-gray-200">
+            <h2 className="text-lg font-semibold text-gray-800 mb-2">{popupMessage}</h2>
+            <button
+              onClick={() => setShowPopup(false)}
+              className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Popup */}
+       {showConfirmPopup && (
+  <>
+<div className="popup-overlay"></div> {/* <-- new */}
+    <div className="fixed inset-0 flex justify-center items-center z-50">
+      <div className="bg-white p-6 rounded-2xl shadow-lg w-[90%] max-w-sm text-center border-2 border-gray-200">
+        <h2 className="text-lg font-semibold text-gray-800 mb-4">{confirmMessage}</h2>
+        <div className="flex justify-center gap-4">
+          <button
+            onClick={() => {
+              setShowConfirmPopup(false);
+              if (onConfirmAction) onConfirmAction();
+            }}
+            className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg"
+          >
+            Yes
+          </button>
+          <button
+            onClick={() => setShowConfirmPopup(false)}
+            className="bg-gray-300 hover:bg-gray-400 text-gray-800 px-4 py-2 rounded-lg"
+          >
+            No
+          </button>
+        </div>
+      </div>
+    </div>
+  </>
+)}
     </div>
   );
 }

@@ -167,9 +167,9 @@ DATABASES = {
         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
         'ENFORCE_SCHEMA': False,
         'CLIENT': {
-            'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
-            'username': 'ansaris_db_user',
-            'password': 'gs1rqg7uOftUENW4',
+            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',
+            'username': 'syedkabeer401_db_user',
+            'password': 'AtlasPass1',
         }
     }
 }

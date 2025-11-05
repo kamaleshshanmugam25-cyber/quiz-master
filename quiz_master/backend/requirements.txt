@@ -1,18 +1,37 @@
-django==3.1.12
+# Core Django - Updated to 4.2 LTS to satisfy all dependencies
+django>=4.2,<5.0
 djangorestframework>=3.14.0
 django-cors-headers>=4.0.0
+
+# Channels for WebSocket support
 channels>=4.0.0
 channels-redis>=4.1.0
+daphne
+
+# Database adapters
+psycopg2-binary>=2.9.0  # Use psycopg2-binary instead of psycopg2 for easier installation
+
+# MongoDB support - Fixed version conflict
+mongoengine>=0.27.0
+pymongo>=3.7.0,<=3.11.4  # Compatible with djongo
+djongo>=1.3.6
+
+# PDF processing
 PyPDF2>=3.0.0
 pdfplumber>=0.9.0
+pdfminer.six
+pypdfium2
+
+# Image processing
 Pillow>=10.0.0
+
+# Server
 gunicorn
-daphne
-mongoengine
-pymongo[srv]
+
+# Utilities
 pytz
 six
-sqlparse==0.2.4
-djongo==1.3.7
-psycopg2
-pymongo==3.11.4
+sqlparse>=0.4.0  # Updated from 0.2.4 (very old)
+
+# Redis
+redis>=4.0.0

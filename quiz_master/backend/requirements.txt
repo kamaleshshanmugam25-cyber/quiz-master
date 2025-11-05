@@ -1,4 +1,4 @@
-Django>=4.2.0
+django==3.1.12
 djangorestframework>=3.14.0
 django-cors-headers>=4.0.0
 channels>=4.0.0
@@ -8,7 +8,11 @@ pdfplumber>=0.9.0
 Pillow>=10.0.0
 gunicorn
 daphne
-djongo
+mongoengine
 pymongo[srv]
 pytz
 six
+sqlparse==0.2.4
+djongo==1.3.7
+psycopg2
+pymongo==3.11.4

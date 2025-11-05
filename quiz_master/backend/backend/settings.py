@@ -110,6 +110,16 @@ if DEBUG:
     REST_FRAMEWORK.pop('DEFAULT_THROTTLE_RATES', None)
 
 
+# Authentication backends
+AUTHENTICATION_BACKENDS = [
+    'quiz.authentication_backends.MongoDBBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# Make sure these are set
+AUTH_USER_MODEL = 'quiz.User'
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+
 
 # In dev, allow localhost and any http origin on LAN unless overridden
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:3000').split(',') if o.strip()]
@@ -146,30 +156,26 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # MONGO_URI="mongodb+srv://user:pass@cluster0.example.net/mydb?retryWrites=true&w=majority"
 
 # Prefer explicit MONGO_URI but fall back to DATABASE_URL if provided
-MONGO_URI = os.getenv('MONGO_URI') or os.getenv('DATABASE_URL')
-if MONGO_URI:
+MONGO_URI = os.getenv('MONGO_URI')
     # Use djongo as an adapter so Django ORM can talk to MongoDB.
     # Note: djongo must be installed (it's already listed in requirements.txt).
     # The database name can be provided via MONGO_DB_NAME or will default to 'quiz-master'.
-    DATABASES = {
-        'default': {
-            'ENGINE': 'djongo',
-            'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
-            'ENFORCE_SCHEMA': False,
-            'CLIENT': {
-                'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
-            }
+# Database
+DATABASES = {
+    'default': {
+        'ENGINE': 'djongo',
+        'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
+        'ENFORCE_SCHEMA': False,
+        'CLIENT': {
+            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',
+            'username': 'syedkabeer401_db_user',
+            'password': 'AtlasPass1',
         }
     }
-else:
-    # Use SQLite for development - reliable and doesn't require additional dependencies
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
-        }
-    }
+}
 
+# Add session engine (important!)
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 # Persistent connections (basic pooling)
 CONN_MAX_AGE = int(os.getenv('DB_CONN_MAX_AGE', '300'))
 

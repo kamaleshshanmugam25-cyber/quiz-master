@@ -165,7 +165,7 @@ DATABASES = {
     'default': {
         'ENGINE': 'djongo',
         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
-        'ENFORCE_SCHEMA': False,
+        'ENFORCE_SCHEMA': True,
         'CLIENT': {
             'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',
             'username': 'syedkabeer401_db_user',

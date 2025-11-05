@@ -1,7 +1,7 @@
 # Core Django - Locked to 3.1.12 for djongo compatibility
 django==3.1.12
 djangorestframework==3.14.0
-django-cors-headers==3.13.0
+django-cors-headers==3.7.0
 
 # Channels - Compatible versions with Django 3.1
 channels==3.0.5

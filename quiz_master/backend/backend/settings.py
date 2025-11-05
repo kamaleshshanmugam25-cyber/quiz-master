@@ -156,7 +156,7 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # MONGO_URI="mongodb+srv://user:pass@cluster0.example.net/mydb?retryWrites=true&w=majority"
 
 # Prefer explicit MONGO_URI but fall back to DATABASE_URL if provided
-# MONGO_URI = os.getenv('MONGO_URI')
+MONGO_URI = os.getenv('MONGO_URI')
     # Use djongo as an adapter so Django ORM can talk to MongoDB.
     # Note: djongo must be installed (it's already listed in requirements.txt).
     # The database name can be provided via MONGO_DB_NAME or will default to 'quiz-master'.
@@ -164,7 +164,7 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'djongo',
-        'NAME': 'quiz-master',
+        'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
         'ENFORCE_SCHEMA': False,
         'CLIENT': {
             'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',

@@ -165,7 +165,7 @@ DATABASES = {
         'CLIENT': {
             # Adding tlsAllowInvalidCertificates=true to bypass SSL validation issues
             # This is NOT ideal for production but works around pymongo 3.11.4 limitations
-            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority&ssl=true&tlsAllowInvalidCertificates=true',
+            'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
         }
     }
 }

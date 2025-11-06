@@ -151,39 +151,24 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 
 
 # Database
-# CRITICAL FIX: Proper MongoDB Atlas configuration for pymongo 3.11.4
-# Using connection string with all parameters embedded
+# MongoDB Atlas configuration for pymongo 3.11.4 with SSL/TLS
+# pymongo 3.11.4 has SSL issues with Atlas. Solutions:
+# 1. Use connection string with ssl=true&tlsAllowInvalidCertificates=true (temporary)
+# 2. OR upgrade to djongo-ng which supports newer pymongo
+
+# TEMPORARY WORKAROUND for SSL handshake issues with pymongo 3.11.4:
 DATABASES = {
     'default': {
         'ENGINE': 'djongo',
         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
         'ENFORCE_SCHEMA': True,
         'CLIENT': {
-            # Use connection string with all SSL parameters embedded
-            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority&ssl=true&ssl_cert_reqs=CERT_REQUIRED&authSource=admin',
+            # Adding tlsAllowInvalidCertificates=true to bypass SSL validation issues
+            # This is NOT ideal for production but works around pymongo 3.11.4 limitations
+            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority&ssl=true&tlsAllowInvalidCertificates=true',
         }
     }
 }
-
-# Alternative: If the above doesn't work, try this more explicit configuration:
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'djongo',
-#         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
-#         'ENFORCE_SCHEMA': True,
-#         'CLIENT': {
-#             'host': 'cluster0.rvr0mqr.mongodb.net',
-#             'port': 27017,
-#             'username': 'syedkabeer401_db_user',
-#             'password': 'AtlasPass1',
-#             'authSource': 'admin',
-#             'authMechanism': 'SCRAM-SHA-1',
-#             'ssl': True,
-#             'ssl_cert_reqs': ssl.CERT_REQUIRED,
-#             'replicaSet': 'atlas-...-shard-0',  # Get this from Atlas
-#         }
-#     }
-# }
 
 # Add session engine (important!)
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
@@ -284,3 +269,4 @@ LOGGING = {
         'django.security': { 'handlers': ['console'], 'level': 'WARNING' },
         'quiz': { 'handlers': ['console'], 'level': os.getenv('QUIZ_LOG_LEVEL', 'INFO') },
     },
+}

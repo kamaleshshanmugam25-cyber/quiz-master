@@ -585,7 +585,7 @@ logger = logging.getLogger(__name__)
 def admin_register(request):
     """
     Create a staff (is_staff=True) user and return an auth token.
-    FIXED for MongoDB/Djongo compatibility
+    Handles validation, database errors, and provides meaningful error messages.
     """
     try:
         # Extract and validate input data
@@ -600,36 +600,34 @@ def admin_register(request):
         if not password:
             return Response({'error': 'Password is required'}, status=status.HTTP_400_BAD_REQUEST)
         
+        # Validate email format
+        if '@' not in email or '.' not in email.split('@')[-1]:
+            return Response({'error': 'Invalid email format'}, status=status.HTTP_400_BAD_REQUEST)
+        
         # Generate username if not provided
         if not username:
             username = email.split('@')[0]
         
-        # Check if user already exists (case-sensitive exact match)
-        if User.objects.filter(email=email).exists():
+        # Validate username length and characters
+        if len(username) < 3:
+            return Response({'error': 'Username must be at least 3 characters long'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if user already exists (case-insensitive)
+        if User.objects.filter(email__iexact=email).exists():
             return Response({'error': 'User with this email already exists'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if User.objects.filter(username=username).exists():
+        if User.objects.filter(username__iexact=username).exists():
             return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
         
-        # Create the user using create_user (CRITICAL for proper password hashing)
+        # Create the user
         user = User.objects.create_user(
             username=username,
             email=email,
-            password=password,  # This will be properly hashed
+            password=password,
             is_staff=True
         )
         
-        # Force save to ensure password is committed
-        user.save()
-        
-        # Verify the password was set correctly
-        if not user.check_password(password):
-            # If password verification fails, delete the user and return error
-            user.delete()
-            return Response({'error': 'Password setting failed'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-        # Create authentication token
-        from rest_framework.authtoken.models import Token
+        # Create or get authentication token
         token, created = Token.objects.get_or_create(user=user)
         
         return Response({
@@ -640,14 +638,30 @@ def admin_register(request):
             'is_superuser': user.is_superuser
         }, status=status.HTTP_201_CREATED)
 
+    except DatabaseError as e:
+        logger.error(f"Database error during admin_register: {str(e)}\n{traceback.format_exc()}")
+        return Response({'error': 'Database connection failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     except Exception as e:
-        return Response({'error': f'Registration failed: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        # Handle database integrity errors (unique constraint violations)
+        if 'UNIQUE constraint failed' in str(e) or 'duplicate key' in str(e).lower():
+            if 'username' in str(e):
+                return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
+            elif 'email' in str(e):
+                return Response({'error': 'User with this email already exists'}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                return Response({'error': 'User already exists'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        logger.error(f"Unexpected error in admin_register: {str(e)}\n{traceback.format_exc()}")
+        return Response({'error': 'Registration failed. Please check your input and try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 
 # ----------------- Login Staff Admin -----------------
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_login(request):
-    """FIXED login for MongoDB/Djongo"""
+    # Accept either username or email in the "username" field for convenience
     identifier = request.data.get('username') or request.data.get('email')
     password = request.data.get('password')
 
@@ -655,38 +669,37 @@ def admin_login(request):
         return Response({'error': 'username/email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        User = get_user_model()
-        
-        # Try exact match for email first
-        try:
-            user = User.objects.get(email=identifier)
-        except User.DoesNotExist:
-            # Try exact match for username
-            try:
-                user = User.objects.get(username=identifier)
-            except User.DoesNotExist:
-                return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+        # Use icontains (works with Djongo, becomes $regex with "i")
+        candidates = User.objects.filter(
+            Q(username__icontains=identifier) | Q(email__icontains=identifier),
+            is_staff=True
+        )
 
-        # Check if user is staff
-        if not user.is_staff:
-            return Response({'error': 'Staff access required'}, status=status.HTTP_401_UNAUTHORIZED)
+        # Then filter in Python for exact case-insensitive match
+        user = next(
+            (u for u in candidates if u.username.lower() == identifier.lower() or u.email.lower() == identifier.lower()),
+            None
+        )
 
-        # Manual password verification (bypasses Djongo auth issues)
-        if user.check_password(password):
-            # Password is correct - generate token
-            token, _ = Token.objects.get_or_create(user=user)
-            return Response({
-                'token': token.key,
-                'email': user.email,
-                'username': user.username,
-                'is_staff': user.is_staff,
-                'is_superuser': user.is_superuser
-            })
-        else:
-            return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+        if not user:
+            return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
-    except Exception as e:
-        return Response({'error': f'Login error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    # Verify password
+    if not user.check_password(password):
+        return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    # Generate token
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response({
+        'token': token.key,
+        'email': user.email,
+        'username': user.username,
+        'is_staff': user.is_staff,
+        'is_superuser': user.is_superuser
+    })
 
 
 @api_view(['GET'])

@@ -13,7 +13,6 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 import os
 from datetime import timedelta
-import ssl
 
 try:
     from dotenv import load_dotenv  # type: ignore
@@ -111,16 +110,6 @@ if DEBUG:
     REST_FRAMEWORK.pop('DEFAULT_THROTTLE_RATES', None)
 
 
-# Authentication backends
-AUTHENTICATION_BACKENDS = [
-    'quiz.authentication_backends.MongoDBBackend',
-    'django.contrib.auth.backends.ModelBackend',
-]
-
-# Make sure these are set
-AUTH_USER_MODEL = 'quiz.User'
-SESSION_ENGINE = 'django.contrib.sessions.backends.db'
-
 
 # In dev, allow localhost and any http origin on LAN unless overridden
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:3000').split(',') if o.strip()]
@@ -151,27 +140,36 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 
 
 # Database
-# MongoDB Atlas configuration for pymongo 3.11.4 with SSL/TLS
-# pymongo 3.11.4 has SSL issues with Atlas. Solutions:
-# 1. Use connection string with ssl=true&tlsAllowInvalidCertificates=true (temporary)
-# 2. OR upgrade to djongo-ng which supports newer pymongo
+# By default use SQLite for local development. To use MongoDB with the
+# Django ORM via djongo set the MONGO_URI (or DATABASE_URL) environment
+# variable to a valid MongoDB URI. Example (Atlas):
+# MONGO_URI="mongodb+srv://user:pass@cluster0.example.net/mydb?retryWrites=true&w=majority"
 
-# TEMPORARY WORKAROUND for SSL handshake issues with pymongo 3.11.4:
-DATABASES = {
-    'default': {
-        'ENGINE': 'djongo',
-        'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
-        'ENFORCE_SCHEMA': True,
-        'CLIENT': {
-            # Adding tlsAllowInvalidCertificates=true to bypass SSL validation issues
-            # This is NOT ideal for production but works around pymongo 3.11.4 limitations
-            'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
+# Prefer explicit MONGO_URI but fall back to DATABASE_URL if provided
+MONGO_URI = os.getenv('MONGO_URI') or os.getenv('DATABASE_URL')
+if MONGO_URI:
+    # Use djongo as an adapter so Django ORM can talk to MongoDB.
+    # Note: djongo must be installed (it's already listed in requirements.txt).
+    # The database name can be provided via MONGO_DB_NAME or will default to 'quiz-master'.
+    DATABASES = {
+        'default': {
+            'ENGINE': 'djongo',
+            'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
+            'ENFORCE_SCHEMA': False,
+            'CLIENT': {
+                'host': 'mongodb+srv://ansaris_db_user:gs1rqg7uOftUENW4@cluster0.ruuy9ps.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0',
+            }
         }
     }
-}
+else:
+    # Use SQLite for development - reliable and doesn't require additional dependencies
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
+        }
+    }
 
-# Add session engine (important!)
-SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 # Persistent connections (basic pooling)
 CONN_MAX_AGE = int(os.getenv('DB_CONN_MAX_AGE', '300'))
 

@@ -13,9 +13,13 @@ psycopg2-binary==2.9.3
 
 # MongoDB support - djongo requirements
 djongo==1.3.7
-pymongo==3.12.3
+pymongo==3.11.4  # MUST be <=3.11.4 for djongo 1.3.7
 dnspython>=2.0.0,<3.0.0  # Required for mongodb+srv:// URIs
 sqlparse==0.2.4
+
+# SSL/TLS support - CRITICAL for MongoDB Atlas with old pymongo
+certifi>=2021.10.8
+pyOpenSSL>=19.0.0  # Helps with SSL on older pymongo
 
 # PDF processing
 PyPDF2>=3.0.0
@@ -32,7 +36,6 @@ gunicorn>=20.1.0
 # Utilities
 pytz
 six
-certifi
 
 # Redis
 redis>=4.0.0

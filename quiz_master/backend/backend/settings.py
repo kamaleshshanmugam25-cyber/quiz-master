@@ -13,7 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 import os
 from datetime import timedelta
-import certifi
+import ssl
 
 try:
     from dotenv import load_dotenv  # type: ignore
@@ -151,35 +151,39 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 
 
 # Database
-# CRITICAL FIX: Proper MongoDB Atlas configuration with SSL/TLS support
+# CRITICAL FIX: Proper MongoDB Atlas configuration for pymongo 3.11.4
+# Using connection string with all parameters embedded
 DATABASES = {
     'default': {
         'ENGINE': 'djongo',
         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
         'ENFORCE_SCHEMA': True,
         'CLIENT': {
-            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',
-            'username': 'syedkabeer401_db_user',
-            'password': 'AtlasPass1',
-            # SSL/TLS Configuration - CRITICAL for MongoDB Atlas
-            'tls': True,
-            'tlsAllowInvalidCertificates': False,
-            'tlsCAFile': certifi.where(),  # Use certifi's CA bundle
-            # Connection settings
-            'authSource': 'admin',
-            'authMechanism': 'SCRAM-SHA-1',
-            'retryWrites': True,
-            'w': 'majority',
-            # Timeout settings
-            'serverSelectionTimeoutMS': 30000,
-            'connectTimeoutMS': 30000,
-            'socketTimeoutMS': 30000,
-            # Connection pooling
-            'maxPoolSize': 50,
-            'minPoolSize': 10,
+            # Use connection string with all SSL parameters embedded
+            'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority&ssl=true&ssl_cert_reqs=CERT_REQUIRED&authSource=admin',
         }
     }
 }
+
+# Alternative: If the above doesn't work, try this more explicit configuration:
+# DATABASES = {
+#     'default': {
+#         'ENGINE': 'djongo',
+#         'NAME': os.getenv('MONGO_DB_NAME', 'quiz-master'),
+#         'ENFORCE_SCHEMA': True,
+#         'CLIENT': {
+#             'host': 'cluster0.rvr0mqr.mongodb.net',
+#             'port': 27017,
+#             'username': 'syedkabeer401_db_user',
+#             'password': 'AtlasPass1',
+#             'authSource': 'admin',
+#             'authMechanism': 'SCRAM-SHA-1',
+#             'ssl': True,
+#             'ssl_cert_reqs': ssl.CERT_REQUIRED,
+#             'replicaSet': 'atlas-...-shard-0',  # Get this from Atlas
+#         }
+#     }
+# }
 
 # Add session engine (important!)
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
@@ -280,4 +284,3 @@ LOGGING = {
         'django.security': { 'handlers': ['console'], 'level': 'WARNING' },
         'quiz': { 'handlers': ['console'], 'level': os.getenv('QUIZ_LOG_LEVEL', 'INFO') },
     },
-}

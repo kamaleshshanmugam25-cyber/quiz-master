@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 import os
 from datetime import timedelta
+import certifi
 
 try:
     from dotenv import load_dotenv  # type: ignore
@@ -150,17 +151,7 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 
 
 # Database
-# By default use SQLite for local development. To use MongoDB with the
-# Django ORM via djongo set the MONGO_URI (or DATABASE_URL) environment
-# variable to a valid MongoDB URI. Example (Atlas):
-# MONGO_URI="mongodb+srv://user:pass@cluster0.example.net/mydb?retryWrites=true&w=majority"
-
-# Prefer explicit MONGO_URI but fall back to DATABASE_URL if provided
-MONGO_URI = os.getenv('MONGO_URI')
-    # Use djongo as an adapter so Django ORM can talk to MongoDB.
-    # Note: djongo must be installed (it's already listed in requirements.txt).
-    # The database name can be provided via MONGO_DB_NAME or will default to 'quiz-master'.
-# Database
+# CRITICAL FIX: Proper MongoDB Atlas configuration with SSL/TLS support
 DATABASES = {
     'default': {
         'ENGINE': 'djongo',
@@ -170,6 +161,22 @@ DATABASES = {
             'host': 'mongodb+srv://syedkabeer401_db_user:AtlasPass1@cluster0.rvr0mqr.mongodb.net/quiz-master?retryWrites=true&w=majority',
             'username': 'syedkabeer401_db_user',
             'password': 'AtlasPass1',
+            # SSL/TLS Configuration - CRITICAL for MongoDB Atlas
+            'tls': True,
+            'tlsAllowInvalidCertificates': False,
+            'tlsCAFile': certifi.where(),  # Use certifi's CA bundle
+            # Connection settings
+            'authSource': 'admin',
+            'authMechanism': 'SCRAM-SHA-1',
+            'retryWrites': True,
+            'w': 'majority',
+            # Timeout settings
+            'serverSelectionTimeoutMS': 30000,
+            'connectTimeoutMS': 30000,
+            'socketTimeoutMS': 30000,
+            # Connection pooling
+            'maxPoolSize': 50,
+            'minPoolSize': 10,
         }
     }
 }

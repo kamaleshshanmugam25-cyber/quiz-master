@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
@@ -50,6 +50,7 @@ export default function AdminPanel() {
   const [totalJoined, setTotalJoined] = useState(0);
   const [presentCount, setPresentCount] = useState(0);
   const [absentCount, setAbsentCount] = useState(0);
+  const sessionsEndedRef = useRef(false); // Track if sessions have ended (using ref to avoid re-renders)
 
   // Helper: format seconds to MM:SS
   function formatTime(seconds) {
@@ -74,6 +75,15 @@ export default function AdminPanel() {
   const submittedParticipants = participants.filter(p => p.submitted);
   const highestScore = submittedParticipants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
   const averageScore = submittedParticipants.length === 0 ? 0 : Math.round((submittedParticipants.reduce((s, p) => s + Number(p.score || 0), 0) / submittedParticipants.length) * 10) / 10;
+
+  // Debug logging
+  useEffect(() => {
+    console.log('Participants state updated:', participants);
+    console.log('Submitted participants:', submittedParticipants);
+    console.log('Total participants:', totalParticipants);
+    console.log('Highest score:', highestScore);
+    console.log('Average score:', averageScore);
+  }, [participants, submittedParticipants, totalParticipants, highestScore, averageScore]);
 
   const distribution = useMemo(() => {
     if (submittedParticipants.length === 0) {
@@ -158,24 +168,83 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (!selectedQuizId || !token) return;
-    const loadReport = async () => {
-      setLoadingReport(true);
+    
+    // Reset sessionsEnded when quiz selection changes
+    sessionsEndedRef.current = false;
+    
+    const checkActiveSession = async () => {
+      try {
+        const activeRes = await axios.get(apiUrl("api/active_session/"), {
+          headers: { Authorization: `Token ${token}` }
+        });
+        // Check if there's an active session
+        // Response format: {active: false} if no session, or session object with code and finished fields if active
+        if (activeRes.data && activeRes.data.active === false) {
+          return false;
+        }
+        // If response has a code, it means there's an active session
+        return activeRes.data && activeRes.data.code && activeRes.data.finished === false;
+      } catch (e) {
+        // If error or no active session, assume sessions ended
+        return false;
+      }
+    };
+    
+    const loadReport = async (showLoading = false) => {
+      if (showLoading) {
+        setLoadingReport(true);
+      }
       setReportError("");
       try {
         const url = apiUrl(`api/reports/${selectedQuizId}/`);
         const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
         const data = res.data || {};
+        console.log('Reports data received:', data);
+        console.log('Participants count:', data.participants?.length || 0);
         setTotalJoined(Number(data.total_joined || 0));
         setPresentCount(Number(data.present_count || 0));
         setAbsentCount(Number(data.absent_count || 0));
-        setParticipants(Array.isArray(data.participants) ? data.participants : []);
+        const participantsList = Array.isArray(data.participants) ? data.participants : [];
+        console.log('Setting participants:', participantsList);
+        setParticipants(participantsList);
       } catch (e) {
+        console.error('Error loading report:', e);
         setReportError(e.response?.data?.detail || e.message || "Failed to load report");
       } finally {
-        setLoadingReport(false);
+        if (showLoading) {
+          setLoadingReport(false);
+        }
       }
     };
-    loadReport();
+    
+    // Load immediately with loading indicator
+    loadReport(true);
+    
+    // Poll every 5 seconds to refresh data during active quiz sessions
+    const pollInterval = setInterval(async () => {
+      // Check if sessions have ended (using ref to avoid dependency issues)
+      if (sessionsEndedRef.current) {
+        clearInterval(pollInterval);
+        return;
+      }
+      
+      // Check if there's still an active session
+      const hasActiveSession = await checkActiveSession();
+      if (!hasActiveSession && !sessionsEndedRef.current) {
+        // Sessions have ended - make one final fetch and stop polling
+        sessionsEndedRef.current = true;
+        await loadReport(false);
+        clearInterval(pollInterval);
+        return;
+      }
+      
+      // Continue polling if session is still active
+      if (hasActiveSession) {
+        await loadReport(false);
+      }
+    }, 5000);
+    
+    return () => clearInterval(pollInterval);
   }, [selectedQuizId, token]);
 
   return (

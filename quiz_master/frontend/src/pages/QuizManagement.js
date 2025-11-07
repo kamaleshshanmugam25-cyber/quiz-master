@@ -71,33 +71,43 @@ export default function QuizManagement() {
       setPopupBlocked(true);
 
     } catch (e) {
-      console.error(e);
       const resp = e.response;
 
-      if (resp && resp.status === 409 && resp.data?.code) {
-        const existingCode = resp.data.code;
+      // Handle 409 Conflict - Active session already exists (expected behavior)
+      if (resp && resp.status === 409) {
+        const existingCode = resp.data?.code;
+        
+        if (existingCode) {
+          setConfirmMessage(`There is already an active session (${existingCode}). Do you want to go there?`);
+          setOnConfirmAction(() => () => {
+            // Navigate to existing session
+            navigate(`/admin/active/${existingCode}`);
 
-        setConfirmMessage(`There is already an active session (${existingCode}). Do you want to go there?`);
-        setOnConfirmAction(() => () => {
-          navigate(`/admin/active/${existingCode}`);
+            const audienceUrl = `${window.location.origin}/audience/${existingCode}`;
+            const participantUrl = `${window.location.origin}/participant-bubbles/${existingCode}`;
 
-          const audienceUrl = `${window.location.origin}/audience/${existingCode}`;
-          const participantUrl = `${window.location.origin}/participant-bubbles/${existingCode}`;
+            window.open(audienceUrl, `audienceWindow_${existingCode}`);
+            window.open(participantUrl, `participantWindow_${existingCode}`);
 
-          window.open(audienceUrl, `audienceWindow_${existingCode}`);
-          window.open(participantUrl, `participantWindow_${existingCode}`);
-
-          setPopupBlocked(true);
-        });
-        setShowConfirmPopup(true);
+            setPopupBlocked(true);
+          });
+          setShowConfirmPopup(true);
+        } else {
+          // Fallback if code is not in response
+          setPopupMessage("An active session already exists. Please end it first before creating a new one.");
+          setShowPopup(true);
+        }
         return;
       }
 
+      // Log other errors to console
+      console.error("Error creating session:", e);
+      
       if (resp?.data?.error) {
         setPopupMessage(resp.data.error);
         setShowPopup(true);
       } else {
-        setPopupMessage("Failed to create session");
+        setPopupMessage("Failed to create session. Please try again.");
         setShowPopup(true);
       }
     } finally {

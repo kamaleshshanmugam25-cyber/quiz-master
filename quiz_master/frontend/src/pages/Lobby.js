@@ -470,50 +470,55 @@ export default function Lobby() {
           </div>
 
           {/* Profile Section */}
-          <div className="relative w-full sm:w-auto">
-            <div
-              onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-              className="flex items-center gap-3 px-4 py-3 bg-slate-50 rounded-xl border-2 border-slate-200 cursor-pointer transition-all duration-200 hover:bg-slate-100 hover:border-slate-300 w-full sm:min-w-[160px]"
-            >
-              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center border-2 border-white shadow-md overflow-hidden flex-shrink-0">
-                {profileImage ? (
-                  <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-6 h-6 flex items-center justify-center">
-                    <img 
-                      src={`${process.env.PUBLIC_URL}${AVATARS[(selectedAvatar || 0) % AVATARS.length]}?v=${avatarVersion}`} 
-                      alt="avatar" 
-                      className="w-full h-full object-contain" 
-                    />
-                  </div>
-                )}
-              </div>
-              
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold text-gray-700 text-sm leading-tight truncate">
-                  {playerName}
-                </div>
-                <div className="text-gray-500 text-xs leading-tight truncate">
-                  {avatarOptions[selectedAvatar]?.name || "Classic"}
-                </div>
-              </div>
+<div className="relative w-full sm:w-auto">
+  <div
+    onClick={() => setShowProfileDropdown(!showProfileDropdown)}
+    className="flex items-center gap-3 px-4 py-3 bg-slate-50 rounded-xl border-2 border-slate-200 cursor-pointer transition-all duration-200 hover:bg-slate-100 hover:border-slate-300 w-full sm:min-w-[160px]"
+  >
+    <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center border-2 border-white shadow-md overflow-hidden flex-shrink-0">
+      {profileImage ? (
+        <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
+      ) : (
+        <div className="w-6 h-6 flex items-center justify-center">
+          <img 
+            src={`${process.env.PUBLIC_URL}${AVATARS[(selectedAvatar || 0) % AVATARS.length]}?v=${avatarVersion}`} 
+            alt="avatar" 
+            className="w-full h-full object-contain" 
+          />
+        </div>
+      )}
+    </div>
+    
+    <div className="flex-1 min-w-0">
+      <div className="font-semibold text-gray-700 text-sm leading-tight truncate">
+        {playerName}
+      </div>
+      <div className="text-gray-500 text-xs leading-tight truncate">
+        {profileImage ? "Custom image" : (avatarOptions[selectedAvatar]?.name || "Avatar")}
+      </div>
+    </div>
 
-              <div className={`text-gray-500 text-xs transition-transform duration-200 flex-shrink-0 ${showProfileDropdown ? 'rotate-180' : 'rotate-0'}`}>
-                ▼
-              </div>
-            </div>
+    <div className={`text-gray-500 text-xs transition-transform duration-200 flex-shrink-0 ${showProfileDropdown ? 'rotate-180' : 'rotate-0'}`}>
+      ▼
+    </div>
+  </div>
 
-            {showProfileDropdown && (
-              <div className="absolute top-full right-0 mt-2 bg-white rounded-xl border-2 border-slate-200 shadow-xl z-50 w-full sm:w-48 overflow-hidden">
-                <button
-                  onClick={() => { setPendingAvatar(selectedAvatar); setShowAvatarModal(true); setShowProfileDropdown(false); }}
-                  className="w-full px-4 py-3 border-none bg-transparent text-left cursor-pointer text-sm font-medium text-gray-700 transition-colors hover:bg-slate-50"
-                >
-                  ✏️ Edit Avatar
-                </button>
-              </div>
-            )}
-          </div>
+  {showProfileDropdown && (
+    <div className="absolute top-full right-0 mt-2 bg-white rounded-xl border-2 border-slate-200 shadow-xl z-50 w-full sm:w-48 overflow-hidden">
+      <button
+        onClick={() => { 
+          // Initialize pendingAvatar with current selectedAvatar when opening modal
+          setPendingAvatar(selectedAvatar); 
+          setShowAvatarModal(true); 
+          setShowProfileDropdown(false); 
+        }}
+        className="w-full px-4 py-3 border-none bg-transparent text-left cursor-pointer text-sm font-medium text-gray-700 transition-colors hover:bg-slate-50"
+      >
+        ✏️ Edit Avatar
+      </button>
+    </div>
+  )}
+</div>
         </div>
 
         {/* Participants Section */}
@@ -660,138 +665,175 @@ export default function Lobby() {
         )}
 
         {/* Avatar Modal */}
-        {showAvatarModal && (
-          <div className="fixed inset-0 bg-black/70 flex justify-center items-center z-50 p-4">
-            <div 
-              data-avatar-modal
-              className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-auto shadow-xl"
-            >
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="m-0 text-gray-700 text-xl font-semibold">
-                  Customize Avatar
-                </h2>
-                <button
-                  onClick={() => setShowAvatarModal(false)}
-                  className="bg-transparent border-none text-2xl cursor-pointer text-gray-500 p-1 rounded-full w-8 h-8 flex items-center justify-center transition-all duration-200 hover:bg-gray-100 hover:text-gray-700"
-                >
-                  ×
-                </button>
-              </div>
+{showAvatarModal && (
+  <div className="fixed inset-0 bg-black/70 flex justify-center items-center z-50 p-4">
+    <div 
+      data-avatar-modal
+      className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-auto shadow-xl"
+    >
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="m-0 text-gray-700 text-xl font-semibold">
+          Customize Avatar
+        </h2>
+        <button
+          onClick={() => {
+            // Reset pending avatar when closing without saving
+            setPendingAvatar(null);
+            setShowAvatarModal(false);
+          }}
+          className="bg-transparent border-none text-2xl cursor-pointer text-gray-500 p-1 rounded-full w-8 h-8 flex items-center justify-center transition-all duration-200 hover:bg-gray-100 hover:text-gray-700"
+        >
+          ×
+        </button>
+      </div>
 
-              {/* Current Avatar Preview */}
-              <div className="text-center mb-6 p-5 bg-slate-50 rounded-xl border-2 border-slate-200">
-                <h3 className="m-0 mb-4 text-gray-700 text-lg font-semibold">
-                  Current Avatar
-                </h3>
-                <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mx-auto mb-3 border-4 border-white shadow-lg overflow-hidden">
-                  {profileImage ? (
-                    <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
-                  ) : (
-                    <img
-                      src={`${process.env.PUBLIC_URL}${AVATARS[(pendingAvatar ?? selectedAvatar) % AVATARS.length]}?v=${Date.now()}`}
-                      alt="Current Avatar"
-                      className="w-full h-full object-contain"
-                    />
-                  )}
-                </div>
-                <div className="text-gray-500 text-base font-medium">
-                  {avatarOptions[pendingAvatar ?? selectedAvatar]?.name || "Avatar"}
-                </div>
-              </div>
-
-              {/* Avatar Selection */}
-              <div className="mb-6">
-                <h3 className="m-0 mb-4 text-gray-700 text-lg font-semibold">
-                  Choose Avatar
-                </h3>
-                
-                <div className="mb-3">
-                  <label
-                    htmlFor="lobby-profile-image-input"
-                    className="inline-block px-4 py-2.5 rounded-xl border-2 border-purple-600 bg-white text-purple-600 font-bold cursor-pointer transition-all duration-200 hover:bg-purple-600 hover:text-white text-sm"
-                  >
-                    Choose Image
-                  </label>
-                  <input
-                    id="lobby-profile-image-input"
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files && e.target.files[0];
-                      if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        const dataUrl = String(reader.result || "");
-                        setProfileImage(dataUrl);
-                        try {
-                          sessionStorage.setItem("profileImage", dataUrl);
-                          sessionStorage.setItem(`profileImage_${normalizedSessionCode}`, dataUrl);
-                        } catch {}
-                        profile?.setProfilePicture?.({ type: "image", src: dataUrl }, { sessionCode: normalizedSessionCode });
-                        profile?.refreshProfile?.();
-                      };
-                      reader.readAsDataURL(file);
-                    }}
-                  />
-                </div>
-                
-                <div className="grid grid-cols-4 gap-3">
-                  {avatarOptions.map((avatar) => {
-                    const isSelected = (pendingAvatar ?? selectedAvatar) === avatar.id;
-                    return (
-                      <div
-                        key={avatar.id}
-                        onClick={() => {
-                          setPendingAvatar(avatar.id);
-                          setProfileImage(null);
-                          profile?.setProfilePicture?.({ type: "avatar", src: String(avatar.id) }, { sessionCode: normalizedSessionCode });
-                          profile?.refreshProfile?.();
-                        }}
-                        className={`w-16 h-16 rounded-full bg-white flex items-center justify-center cursor-pointer transition-all duration-200 overflow-hidden ${
-                          isSelected 
-                            ? 'border-4 border-purple-600 scale-110 shadow-lg' 
-                            : 'border-2 border-gray-200 shadow-sm hover:scale-105'
-                        }`}
-                      >
-                        <div className="w-12 h-12 flex items-center justify-center">
-                          <img 
-                            src={`${process.env.PUBLIC_URL}${AVATARS[(avatar.id || 0) % AVATARS.length]}?v=${avatarVersion}`} 
-                            alt={`Avatar ${avatar.id}`} 
-                            className="w-full h-full object-contain" 
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex gap-3 justify-end">
-                <button
-                  onClick={() => setShowAvatarModal(false)}
-                  className="px-5 py-2.5 rounded-lg border-2 border-slate-200 bg-white text-gray-500 font-semibold cursor-pointer text-sm transition-all duration-200 hover:bg-slate-50 hover:border-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => {
-                    const finalId = (pendingAvatar ?? selectedAvatar);
-                    setSelectedAvatar(finalId);
-                    sessionStorage.setItem("selectedAvatar", finalId.toString());
-                    sessionStorage.setItem(`selectedAvatar_${normalizedSessionCode}`, finalId.toString());
-                    profile?.setProfilePicture?.({ type: "avatar", src: String(finalId) }, { sessionCode: normalizedSessionCode });
-                    profile?.refreshProfile?.();
-                    setShowAvatarModal(false);
-                  }}
-                  className="px-5 py-2.5 rounded-lg border-none bg-purple-600 text-white font-semibold cursor-pointer text-sm transition-all duration-200 hover:bg-purple-700 hover:-translate-y-px"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
+      {/* Current Avatar Preview */}
+      <div className="text-center mb-6 p-5 bg-slate-50 rounded-xl border-2 border-slate-200">
+        <h3 className="m-0 mb-4 text-gray-700 text-lg font-semibold">
+          {pendingAvatar !== null ? "Preview" : "Current Avatar"}
+        </h3>
+        <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mx-auto mb-3 border-4 border-white shadow-lg overflow-hidden">
+          {pendingAvatar !== null || !profileImage ? (
+            <img
+              src={`${process.env.PUBLIC_URL}${AVATARS[((pendingAvatar !== null ? pendingAvatar : selectedAvatar) || 0) % AVATARS.length]}?v=${Date.now()}`}
+              alt="Current Avatar"
+              className="w-full h-full object-contain"
+            />
+          ) : (
+            <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
+          )}
+        </div>
+        <div className="text-gray-500 text-base font-medium">
+          {pendingAvatar !== null || !profileImage
+            ? (avatarOptions[pendingAvatar !== null ? pendingAvatar : selectedAvatar]?.name || "Avatar")
+            : "Custom image"}
+        </div>
+        {pendingAvatar !== null && (
+          <div className="text-xs text-purple-600 mt-2 font-medium">
+            
           </div>
         )}
+      </div>
+
+      {/* Avatar Selection */}
+      <div className="mb-6">
+        <h3 className="m-0 mb-4 text-gray-700 text-lg font-semibold">
+          Choose Avatar
+        </h3>
+        
+        <div className="mb-3">
+          <label
+            htmlFor="lobby-profile-image-input"
+            className="inline-block px-4 py-2.5 rounded-xl border-2 border-purple-600 bg-white text-purple-600 font-bold cursor-pointer transition-all duration-200 hover:bg-purple-600 hover:text-white text-sm"
+          >
+            Choose Image
+          </label>
+          <input
+            id="lobby-profile-image-input"
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files && e.target.files[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                const dataUrl = String(reader.result || "");
+                // Set profile image immediately and clear pending avatar
+                setProfileImage(dataUrl);
+                setPendingAvatar(null);
+                try {
+                  sessionStorage.setItem("profileImage", dataUrl);
+                  sessionStorage.setItem(`profileImage_${normalizedSessionCode}`, dataUrl);
+                } catch {}
+                profile?.setProfilePicture?.({ type: "image", src: dataUrl }, { sessionCode: normalizedSessionCode });
+                profile?.refreshProfile?.();
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+        </div>
+        
+        <div className="grid grid-cols-4 gap-3">
+          {avatarOptions.map((avatar) => {
+            // Determine active selection state
+            const isSelected = pendingAvatar !== null
+              ? pendingAvatar === avatar.id
+              : (!profileImage && selectedAvatar === avatar.id);
+            return (
+              <div
+                key={avatar.id}
+                onClick={() => {
+                  // ONLY set pending avatar for preview - DON'T save anything else
+                  setPendingAvatar(avatar.id);
+                  // DON'T setProfileImage(null) here - this was causing the issue
+                  // DON'T call profile context functions
+                }}
+                className={`w-16 h-16 rounded-full bg-white flex items-center justify-center cursor-pointer transition-all duration-200 overflow-hidden ${
+                  isSelected 
+                    ? 'border-4 border-purple-600 scale-110 shadow-lg' 
+                    : 'border-2 border-gray-200 shadow-sm hover:scale-105'
+                }`}
+              >
+                <div className="w-12 h-12 flex items-center justify-center">
+                  <img 
+                    src={`${process.env.PUBLIC_URL}${AVATARS[(avatar.id || 0) % AVATARS.length]}?v=${avatarVersion}`} 
+                    alt={`Avatar ${avatar.id}`} 
+                    className="w-full h-full object-contain" 
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex gap-3 justify-end">
+        <button
+          onClick={() => {
+            // Reset pending avatar when canceling
+            setPendingAvatar(null);
+            setShowAvatarModal(false);
+          }}
+          className="px-5 py-2.5 rounded-lg border-2 border-slate-200 bg-white text-gray-500 font-semibold cursor-pointer text-sm transition-all duration-200 hover:bg-slate-50 hover:border-slate-300"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={() => {
+            if (pendingAvatar !== null) {
+              // User selected a new avatar - save it
+              const finalId = pendingAvatar;
+              
+              // Apply the changes to actual state
+              setSelectedAvatar(finalId);
+              setProfileImage(null); // Clear profile image when selecting avatar
+              
+              // Save to session storage
+              sessionStorage.setItem("selectedAvatar", finalId.toString());
+              sessionStorage.setItem(`selectedAvatar_${normalizedSessionCode}`, finalId.toString());
+              
+              // Clear profile image from storage
+              sessionStorage.removeItem("profileImage");
+              sessionStorage.removeItem(`profileImage_${normalizedSessionCode}`);
+              
+              // Update profile context - ONLY HERE when saving
+              profile?.setProfilePicture?.({ type: "avatar", src: String(finalId) }, { sessionCode: normalizedSessionCode });
+              profile?.refreshProfile?.();
+            }
+            
+            // Reset pending state and close modal
+            setPendingAvatar(null);
+            setShowAvatarModal(false);
+          }}
+          className="px-5 py-2.5 rounded-lg border-none bg-purple-600 text-white font-semibold cursor-pointer text-sm transition-all duration-200 hover:bg-purple-700 hover:-translate-y-px"
+        >
+          Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+)}
       </div>
     </div>
   );

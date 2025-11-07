@@ -2,7 +2,9 @@ import React, { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
-import LoadingVideo from "../assets/Loading1.mp4";
+import { useProfile } from "../context/ProfileContext";
+import { AVATARS } from "../assets/Avatar";
+import rocketGif from "../assets/rocket.gif";
 
 export default function AnswerPage() {
   const { sessionCode } = useParams();
@@ -29,6 +31,9 @@ export default function AnswerPage() {
   const isConnectingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const playerName = sessionStorage.getItem("playerName");
+  const profile = useProfile();
+  const [profileRerenderTick, setProfileRerenderTick] = useState(0);
+  const [currentUsername, setCurrentUsername] = useState("");
 
   // Function to fetch leaderboard data
   const fetchLeaderboardData = async () => {
@@ -312,6 +317,70 @@ export default function AnswerPage() {
     }
   }, [phase, quizStarted]);
 
+  // Get current username helper
+  const getCurrentUsername = () => {
+    try {
+      const key = `playerName_${String(sessionCode || "").trim()}`;
+      const fromScopedLocal = localStorage.getItem(key);
+      const fromScopedSession = sessionStorage.getItem(key);
+      const fromGenericLocal = localStorage.getItem("playerName");
+      const fromGenericSession = sessionStorage.getItem("playerName");
+      return (fromScopedLocal || fromScopedSession || fromGenericLocal || fromGenericSession || "").trim();
+    } catch {
+      return "";
+    }
+  };
+
+  // Get user profile data helper (matches pattern from ResultPage and AudienceDisplay)
+  const getUserProfileData = (username, avatarId = 0) => {
+    const current = getCurrentUsername();
+    const v = (typeof window !== "undefined" && localStorage.getItem("profile_version")) || "0";
+    const session = String(sessionCode || "").trim();
+
+    // Only attempt to read local custom image for the current device's user
+    if (String(username) === String(current)) {
+      // First check ProfileContext state (most up-to-date)
+      if (profile?.profileImage) {
+        return { type: "image", src: profile.profileImage };
+      }
+
+      // Then check storage keys (in order of specificity)
+      const storageKeys = [
+        `profileImage_${session}_${current}`,
+        `profileImage_${session}`,
+        "profileImage"
+      ];
+
+      for (const key of storageKeys) {
+        try {
+          const dataUrl = sessionStorage.getItem(key) || localStorage.getItem(key);
+          if (dataUrl) return { type: "image", src: dataUrl };
+        } catch {}
+      }
+
+      // If no image, use avatar from context or provided avatarId
+      const finalAvatarId = profile?.selectedAvatar ?? avatarId ?? 0;
+      return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(finalAvatarId || 0) % AVATARS.length]}?v=${v}` };
+    }
+
+    // For other users, use their avatar_id
+    return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(avatarId || 0) % AVATARS.length]}?v=${v}` };
+  };
+
+  // Initialize current username
+  useEffect(() => {
+    const username = getCurrentUsername();
+    setCurrentUsername(username);
+  }, [sessionCode]);
+
+  // Listen for profile updates
+  useEffect(() => {
+    const handleProfileUpdated = () => {
+      setProfileRerenderTick((v) => v + 1);
+    };
+    window.addEventListener("profile:updated", handleProfileUpdated);
+    return () => window.removeEventListener("profile:updated", handleProfileUpdated);
+  }, []);
 
   useEffect(() => {
     if (phase === "question" && timeLeft > 0) {
@@ -376,22 +445,23 @@ export default function AnswerPage() {
   // Show quiz-in-progress UI if access is denied (unauthorized access to answer page)
   if (accessDenied) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#8b5cf6] to-[#7c3aed] font-['Inter','Poppins',sans-serif] p-4">
-        <div className="bg-white p-8 rounded-[20px] text-center shadow-[0_10px_30px_rgba(0,0,0,0.15)] w-full max-w-[420px]">
-          <h2 className="m-0 mb-4 text-[#6a11cb]">
-            Quiz in Progress
-          </h2>
-          <p className="m-0 mb-6 text-[#666] leading-[1.5]">
-            The quiz is currently ongoing and cannot accept new participants at this time.
-          </p>
-          <div className="flex gap-3 flex-col">
-            <button
-              onClick={() => navigate("/")}
-              className="w-full py-[14px] px-6 rounded-2xl border-2 border-[#8b5cf6] bg-white text-[#8b5cf6] font-bold cursor-pointer text-base"
-            >
-              Back to Home
-            </button>
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
+        <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 w-full max-w-md">
+          <div className="w-20 h-20 mx-auto mb-4 bg-red-100 rounded-full flex items-center justify-center">
+            <span className="text-2xl">🔒</span>
           </div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-3">
+            Access Restricted
+          </h2>
+          <p className="text-gray-600 mb-6 leading-relaxed">
+            {accessMessage}
+          </p>
+          <button
+            onClick={() => navigate("/")}
+            className="w-full py-4 px-6 bg-gradient-to-r from-purple-500 to-blue-500 text-white font-semibold rounded-2xl shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200"
+          >
+            Return to Home
+          </button>
         </div>
       </div>
     );
@@ -401,39 +471,35 @@ export default function AnswerPage() {
     // Show initial waiting screen only before quiz starts
     if (!quizStarted) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#6a11cb] to-[#2575fc] font-['Inter','Poppins',sans-serif] p-[4vw]">
-          <div className={`responsive-container responsive-card p-[clamp(1rem,2.5vw,1.5rem)] text-center ${wsConnected ? "bg-green-400" : "bg-red-400"}`}>
-            <h2 className="m-0 mb-4 text-[#ffffff] font-bold text-[clamp(1.4rem,3.5vw,1.8rem)]">Waiting for Host to Broadcast Quiz</h2>
-            <p className="m-0 mb-4 text-[#000000] font-medium text-[clamp(0.95rem,2.2vw,1rem)] leading-[1.5]">
-              The host will start the quiz shortly...
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 max-w-md w-full">
+            <div className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${wsConnected ? "bg-green-100" : "bg-orange-100 animate-pulse"}`}>
+              <span className="text-2xl">{wsConnected ? "📡" : "⏳"}</span>
+            </div>
+            <h2 className="text-2xl font-bold text-gray-800 mb-3">
+              {wsConnected ? "Ready to Play!" : "Connecting..."}
+            </h2>
+            <p className="text-gray-600 mb-2">
+              {wsConnected 
+                ? "Waiting for the host to start the quiz..." 
+                : "Establishing connection to the game..."}
             </p>
+            <div className="mt-6">
+              <div className="flex space-x-2 justify-center">
+                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce"></div>
+                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}}></div>
+                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
+              </div>
+            </div>
           </div>
         </div>
       );
     }
-  
-     // Show leaderboard for all subsequent waiting states after quiz has started
+
+    // Show leaderboard for all subsequent waiting states after quiz has started
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
         <div className="max-w-4xl mx-auto">
-          {/* Header */}
-          <div className="text-center mb-8">
-            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 mb-6 border border-white/20">
-              <h1 className="text-3xl font-bold text-white mb-2">Next Question Loading...</h1>
-              <p className="text-white/80 mb-4">Get ready for the next challenge!</p>
-              
-              {/* Connection Status */}
-              <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full ${
-                wsConnected 
-                  ? "bg-green-500/20 text-green-100 border border-green-400/30" 
-                  : "bg-orange-500/20 text-orange-100 border border-orange-400/30 animate-pulse"
-              }`}>
-                <div className={`w-2 h-2 rounded-full ${wsConnected ? "bg-green-400" : "bg-orange-400 animate-ping"}`}></div>
-                {wsConnected ? "Live Connection" : "Reconnecting..."}
-              </div>
-            </div>
-          </div>
-
           {/* Leaderboard */}
           <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 shadow-2xl border border-white/20">
             <div className="text-center mb-8">
@@ -446,106 +512,155 @@ export default function AnswerPage() {
             {leaderboardData.length > 0 ? (
               <div className="space-y-4">
                 {/* Top 3 Podium */}
-                {leaderboardData.slice(0, 3).map((participant, index) => (
-                  <div 
-                    key={participant.id} 
-                    className={`relative p-6 rounded-2xl border-2 transform hover:scale-105 transition-all duration-300 ${
-                      index === 0 ? "bg-gradient-to-r from-yellow-400 to-yellow-500 border-yellow-300 shadow-2xl" :
-                      index === 1 ? "bg-gradient-to-r from-gray-400 to-gray-500 border-gray-300 shadow-xl" :
-                      "bg-gradient-to-r from-orange-400 to-orange-500 border-orange-300 shadow-lg"
-                    } ${participant.username === playerName ? "ring-4 ring-white ring-opacity-50" : ""}`}
-                  >
-                    {/* Rank Badge */}
-                    <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
-                      index === 0 ? "bg-yellow-600" :
-                      index === 1 ? "bg-gray-600" :
-                      "bg-orange-600"
-                    }`}>
-                      {index === 0 ? "🥇" : index === 1 ? "🥈" : "🥉"}
-                    </div>
+                {leaderboardData.slice(0, 3).map((participant, index) => {
+                  const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
+                  return (
+                    <div 
+                      key={participant.id} 
+                      className={`relative p-6 rounded-2xl border-2 transform transition-all duration-300 ${
+                        index === 0 ? "bg-gradient-to-r from-yellow-500 to-yellow-400 border-yellow-300 shadow-2xl" :
+                        index === 1 ? "bg-gradient-to-r from-gray-500 to-gray-400 border-gray-300 shadow-xl" :
+                        "bg-gradient-to-r from-orange-500 to-orange-400 border-orange-300 shadow-lg"
+                      } ${participant.username === playerName ? "ring-4 ring-blue-600 ring-opacity-50" : ""}`}
+                    >
+                      {/* Rank Badge */}
+                      <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
+                        index === 0 ? "bg-yellow-500" :
+                        index === 1 ? "bg-gray-500" :
+                        "bg-orange-500"
+                      }`}>
+                        {index === 0 ? "1" : index === 1 ? "2" : "3"}
+                      </div>
 
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-4">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className={`font-bold text-lg ${
-                              index === 0 ? "text-white" :
-                              index === 1 ? "text-white" :
-                              "text-white"
-                            }`}>
-                              {participant.username}
-                            </span>
-                            {participant.username === playerName && (
-                              <span className="bg-white/30 text-white text-xs px-2 py-1 rounded-full">You</span>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-4">
+                          {/* Profile Image - Placed BEFORE username */}
+                          <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-white/50 shadow-lg flex-shrink-0">
+                            {profileData.type === "image" ? (
+                              <img 
+                                src={profileData.src} 
+                                alt="Profile" 
+                                className="w-full h-full object-cover"
+                                key={profileRerenderTick}
+                              />
+                            ) : (
+                              <div className="w-10 h-10 flex items-center justify-center">
+                                <img 
+                                  src={profileData.src} 
+                                  alt="Avatar" 
+                                  className="w-full h-full object-contain"
+                                  key={profileRerenderTick}
+                                />
+                              </div>
                             )}
+                          </div>
+                          
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className={`font-bold text-lg ${
+                                index === 0 ? "text-white" :
+                                index === 1 ? "text-white" :
+                                "text-white"
+                              }`}>
+                                {participant.username}
+                              </span>
+                              {participant.username === playerName && (
+                                <span className="bg-white/30 text-white text-xs px-2 py-1 rounded-full">You</span>
+                              )}
+                            </div>
+                            <div className={`text-sm ${
+                              index === 0 ? "text-yellow-100" :
+                              index === 1 ? "text-gray-100" :
+                              "text-orange-100"
+                            }`}>
+                              Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className={`text-2xl font-bold ${
+                            index === 0 ? "text-white" :
+                            index === 1 ? "text-white" :
+                            "text-white"
+                          }`}>
+                            {participant.score}
                           </div>
                           <div className={`text-sm ${
                             index === 0 ? "text-yellow-100" :
                             index === 1 ? "text-gray-100" :
                             "text-orange-100"
                           }`}>
-                            Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                            Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
                           </div>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <div className={`text-2xl font-bold ${
-                          index === 0 ? "text-white" :
-                          index === 1 ? "text-white" :
-                          "text-white"
-                        }`}>
-                          {participant.score}
-                        </div>
-                        <div className={`text-sm ${
-                          index === 0 ? "text-yellow-100" :
-                          index === 1 ? "text-gray-100" :
-                          "text-orange-100"
-                        }`}>
-                          Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
-                        </div>
-                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* Rest of participants */}
-                {leaderboardData.slice(3).map((participant, index) => (
-                  <div 
-                    key={participant.id} 
-                    className={`p-4 rounded-xl border-2 transform hover:scale-102 transition-all duration-300 ${
-                      participant.username === playerName 
-                        ? "bg-gradient-to-r from-purple-100 to-blue-100 border-purple-300 ring-2 ring-purple-400" 
-                        : "bg-gray-50 border-gray-200"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-4">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
-                          {index + 4}
-                        </div>
-                        <div>
-                          <div className="font-semibold text-gray-800 flex items-center gap-2">
-                            {participant.username}
-                            {participant.username === playerName && (
-                              <span className="bg-purple-500 text-white text-xs px-2 py-1 rounded-full">You</span>
+                {leaderboardData.slice(3).map((participant, index) => {
+                  const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
+                  return (
+                    <div 
+                      key={participant.id} 
+                      className={`p-4 rounded-xl border-2 transition-all duration-300 ${
+                        participant.username === playerName 
+                          ? "bg-gradient-to-r from-purple-100 to-blue-100 border-purple-300 ring-2 ring-purple-400" 
+                          : "bg-gray-50 border-gray-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-4">
+                          {/* Profile Image - Placed BEFORE username */}
+                          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-gray-200 shadow-md flex-shrink-0">
+                            {profileData.type === "image" ? (
+                              <img 
+                                src={profileData.src} 
+                                alt="Profile" 
+                                className="w-full h-full object-cover"
+                                key={profileRerenderTick}
+                              />
+                            ) : (
+                              <div className="w-8 h-8 flex items-center justify-center">
+                                <img 
+                                  src={profileData.src} 
+                                  alt="Avatar" 
+                                  className="w-full h-full object-contain"
+                                  key={profileRerenderTick}
+                                />
+                              </div>
                             )}
                           </div>
-                          <div className="text-sm text-gray-500">
-                            Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                          
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
+                            {index + 4}
+                          </div>
+                          
+                          <div>
+                            <div className="font-semibold text-gray-800 flex items-center gap-2">
+                              {participant.username}
+                              {participant.username === playerName && (
+                                <span className="bg-purple-500 text-white text-xs px-2 py-1 rounded-full">You</span>
+                              )}
+                            </div>
+                            <div className="text-sm text-gray-500">
+                              Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-bold text-gray-800 text-lg">
-                          {participant.score}
-                        </div>
-                        <div className="text-sm text-gray-500">
-                          Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                        <div className="text-right">
+                          <div className="font-bold text-gray-800 text-lg">
+                            {participant.score}
+                          </div>
+                          <div className="text-sm text-gray-500">
+                            Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="text-center py-12">
@@ -555,22 +670,73 @@ export default function AnswerPage() {
                 <p className="text-gray-500 text-lg">No participants found</p>
               </div>
             )}
+          </div>
+        </div>
 
-            {/* Progress Animation - Updated MP4 Video */}
-            <div className="mt-8 text-center">
-              <div className="inline-flex items-center gap-3 bg-blue-50 rounded-full px-6 py-3 border border-blue-100">
-                <video 
-                  autoPlay 
-                  loop 
-                  muted 
-                  playsInline
-                  className="w-8 h-8 rounded-lg shadow-0 object-cover object-center"
-                  style={{ transform: 'scale(1.5)', transformOrigin: 'center' }}
-                  src={LoadingVideo}
-                >
-                  Your browser does not support the video tag.
-                </video>
-                <span className="text-blue-600 font-semibold text-sm">Preparing next question...</span>
+        {/* New Rocket Progress Animation */}
+        <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50">
+          <div className="bg-white/90 backdrop-blur-sm rounded-2xl p-4 shadow-2xl border border-white/20">
+            <div className="flex items-center gap-4">
+              {/* Circular Progress with Rocket */}
+              <div className="relative">
+                <svg className="w-10 h-10 transform -rotate-90" viewBox="0 0 36 36">
+                  {/* Background circle */}
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15.9155"
+                    fill="none"
+                    stroke="#e6e6e6"
+                    strokeWidth="2"
+                  />
+                  {/* Progress circle */}
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15.9155"
+                    fill="none"
+                    stroke="url(#progressGradient)"
+                    strokeWidth="2"
+                    strokeDasharray="100"
+                    strokeDashoffset="0"
+                    strokeLinecap="round"
+                  >
+                    <animate
+                      attributeName="stroke-dashoffset"
+                      values="100;0"
+                      dur="2s"
+                      repeatCount="indefinite"
+                    />
+                  </circle>
+                  {/* Gradient definition */}
+                  <defs>
+                    <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#8B5CF6" />
+                      <stop offset="100%" stopColor="#3B82F6" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+                
+                {/* Rocket in center */}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-8 h-8 transform rotate-15 animate-float">
+                    <img
+                      src={rocketGif}
+                      alt="Rocket loading"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Text */}
+              <div className="text-left">
+                <p className="text-sm font-semibold text-gray-700 mb-1">
+                  Ready for next question
+                </p>
+                <p className="text-xs text-gray-500">
+                  Waiting for host to continue...
+                </p>
               </div>
             </div>
           </div>
@@ -581,90 +747,90 @@ export default function AnswerPage() {
 
   if (phase === "question" && currentQuestion) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#6a11cb] to-[#2575fc] p-[4vw] font-['Inter','Poppins',sans-serif]">
-        <div className="container p-[clamp(1rem,2.5vw,1.5rem)] bg-white rounded-xl">
-          <div className="flex justify-between items-center mb-[clamp(1rem,2.5vw,1.5rem)]">
-            <h1 className="m-0 text-[#333] text-[clamp(1.1rem,3vw,1.5rem)]">Question</h1>
-            <div className={`text-white py-3 px-[1.1rem] rounded-lg font-semibold text-[clamp(1rem,2.8vw,1.15rem)] ${timeLeft <= 10 ? "bg-[#ff4757]" : "bg-[#4caf50]"}`}>
-              {formatTime(timeLeft)}
+      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
+        <div className="max-w-4xl mx-auto">
+          {/* Header Section */}
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 mb-6 shadow-2xl border border-white/20">
+            <div className="flex justify-between items-center">
+              <div>
+                <h1 className="text-2xl font-bold text-gray-800 mb-1">Question Time</h1>
+                <p className="text-gray-600">Choose your answer carefully!</p>
+              </div>
+              <div className={`text-white py-3 px-6 rounded-2xl font-bold text-xl shadow-lg ${
+                timeLeft <= 10 
+                  ? "bg-gradient-to-r from-red-500 to-red-600 animate-pulse" 
+                  : "bg-gradient-to-r from-green-500 to-blue-500"
+              }`}>
+                ⏱ {formatTime(timeLeft)}
+              </div>
             </div>
           </div>
 
-          <div className="row bg-[#f8f9ff] border-2 border-[#e0e0e0] rounded-xl p-[clamp(1rem,2.5vw,1.5rem)] mb-[clamp(1rem,2.5vw,1.5rem)]">
-            <h2 className="m-0 mb-4 text-[#333] text-[clamp(1rem,2.8vw,1.25rem)]">
-              {currentQuestion.text}
-            </h2>
+          {/* Question Card */}
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 shadow-2xl border border-white/20 mb-6">
+            <div className="text-center mb-6">
+              <h2 className="text-3xl font-bold text-gray-800 leading-tight">
+                {currentQuestion.text}
+              </h2>
+            </div>
 
             {/* Question image (if present) */}
             {currentQuestion.image && (
-              <div style={{
-                textAlign: "center",
-                marginBottom: 20,
-                padding: "16px",
-                background: "#fff",
-                borderRadius: "12px",
-                border: "1px solid #E5E7EB"
-              }}>
+              <div className="text-center mb-8 p-6 bg-gray-50 rounded-2xl border-2 border-gray-200">
                 <img
                   src={currentQuestion.image}
                   alt="Question"
-                  style={{
-                    maxWidth: "100%",
-                    maxHeight: "300px",
-                    borderRadius: "8px",
-                    boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                  }}
+                  className="max-w-full max-h-80 rounded-xl shadow-lg mx-auto"
                 />
               </div>
             )}
 
-            <div className="row g-2 g-md-3">
-              {shuffledChoices.map((choice, idx) => (
-                <div className="col-12" key={choice.id}>
+            {/* Choices Grid */}
+            <div className="grid gap-4">
+              {shuffledChoices.map((choice, idx) => {
+                const isSelected = selectedChoice === choice.id;
+                return (
                   <button
+                    key={choice.id}
                     onClick={() => handleAnswerClick(idx)}
                     onTouchStart={(e) => handleAnswerTouch(idx, e)}
                     disabled={answered}
-                    className={`choice-card w-100 p-4 rounded-xl border-2 border-[#e0e0e0] font-semibold text-left text-[clamp(1rem,2.6vw,1.05rem)] transition-all duration-200 ${answered && selectedChoice === choice.id
-                      ? "bg-[var(--admin-border)] text-black cursor-default"
-                      : "bg-white text-[#333] cursor-pointer"
-                      } ${answered ? "cursor-default" : "cursor-pointer"}`}
-                    style={{ width: "100%" }}
+                    className={`p-6 rounded-2xl border-2 text-left transition-all duration-300 transform hover:scale-[1.02] active:scale-[0.98] ${
+                      answered && isSelected
+                        ? "bg-gradient-to-r from-purple-500 to-blue-500 text-white border-transparent shadow-xl"
+                        : "bg-white text-gray-800 border-gray-200 hover:border-purple-300 hover:shadow-lg"
+                    } ${answered ? "cursor-default" : "cursor-pointer"}`}
                   >
-                    <div className="choice-content">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                       {choice.image && (
-                        <div className="choice-image">
+                        <div className="sm:w-32 sm:flex-shrink-0">
                           <img
                             src={choice.image}
                             alt={`Choice ${idx + 1}`}
+                            className="w-full h-24 object-cover rounded-lg border border-gray-200"
                           />
                         </div>
                       )}
-                      <div className="choice-text">
-                        <strong style={{ marginRight: 8 }}>{String.fromCharCode(65 + idx)}.</strong>
-                        <span>{choice.text}</span>
+                      <div className="flex items-center gap-4 flex-1">
+                        <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-lg ${
+                          answered && isSelected
+                            ? "bg-white/20 text-white border border-white/30"
+                            : "bg-gray-100 text-gray-700 border border-gray-300"
+                        }`}>
+                          {String.fromCharCode(65 + idx)}
+                        </div>
+                        <span className="text-lg font-semibold leading-relaxed">
+                          {choice.text}
+                        </span>
                       </div>
                     </div>
                   </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
-
-            {/* Local styles for responsive choice layout */}
-            <style>{`
-              .choice-card { position: relative; overflow: hidden; }
-              .choice-content { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-              .choice-image { width: 100%; text-align: left; }
-              .choice-image img { max-width: 100%; max-height: 160px; border-radius: 8px; border: 1px solid #e5e7eb; object-fit: contain; display: block; }
-              .choice-text { display: flex; align-items: center; gap: 8px; line-height: 1.4; }
-              @media (min-width: 640px) { /* sm */
-                .choice-content { flex-direction: row; align-items: center; }
-                .choice-image { width: 120px; flex: 0 0 120px; }
-                .choice-image img { max-height: 100px; width: 100%; }
-              }
-            `}</style>
           </div>
 
+          {/* Answer Status */}
           {answered && (
             <div className="bg-[#f1f8e9] border-2 border-[#4caf50] rounded-lg p-[clamp(0.75rem,2vw,1rem)] text-center">
               <p className="m-0 text-[#4caf50] font-semibold text-[clamp(0.95rem,2.4vw,1.05rem)]">
@@ -676,6 +842,7 @@ export default function AnswerPage() {
       </div>
     );
   }
+
   if (phase === "reveal" && currentQuestion) {
     const correctChoice = getCorrectChoice();
     const isCorrect = selectedChoice === correctChoice?.id;
@@ -700,36 +867,131 @@ export default function AnswerPage() {
             <div style={{
               textAlign: "center",
               marginBottom: 20,
-              padding: "16px",
-              background: "#fff",
-              borderRadius: "12px",
-              border: isCorrect ? "1px solid #4caf50" : "1px solid #ff4d4d"
+              padding: 20,
+              backgroundColor: "#f8f9fa",
+              borderRadius: 16,
+              border: "2px solid #e9ecef"
             }}>
               <img
                 src={currentQuestion.image}
                 alt="Question"
                 style={{
                   maxWidth: "100%",
-                  maxHeight: "300px",
-                  borderRadius: "8px",
+                  maxHeight: 320,
+                  borderRadius: 12,
                   boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
                 }}
               />
             </div>
           )}
 
-            <div className="bg-[#4caf50] text-white py-4 px-5 rounded-lg font-semibold text-lg inline-block">
-              {correctChoice?.text}
-            </div>
+          <div className="grid gap-4">
+            {shuffledChoices.map((choice, idx) => {
+              const isThisCorrect = choice.is_correct;
+              const wasSelected = selectedChoice === choice.id;
 
-            <div className={`mt-4 font-semibold ${isCorrect ? "text-[#4caf50]" : "text-[#ff4d4d]"}`}>
-              {isCorrect ? "✓ Correct!" : "✗ Wrong!"}
-            </div>
+              return (
+                <div
+                  key={choice.id}
+                  className={`p-6 rounded-2xl border-2 text-left ${
+                    isThisCorrect
+                      ? "bg-gradient-to-r from-green-500 to-emerald-500 text-white border-transparent shadow-xl"
+                      : wasSelected
+                      ? "bg-gradient-to-r from-red-500 to-pink-500 text-white border-transparent shadow-xl"
+                      : "bg-white text-gray-800 border-gray-200"
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                    {choice.image && (
+                      <div className="sm:w-32 sm:flex-shrink-0">
+                        <img
+                          src={choice.image}
+                          alt={`Choice ${idx + 1}`}
+                          className="w-full h-24 object-cover rounded-lg border border-white/30"
+                        />
+                      </div>
+                    )}
+                    <div className="flex items-center gap-4 flex-1">
+                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-lg ${
+                        isThisCorrect
+                          ? "bg-white/20 text-white border border-white/30"
+                          : wasSelected
+                          ? "bg-white/20 text-white border border-white/30"
+                          : "bg-white/20 text-white border border-white/30"
+                      }`}>
+                        {String.fromCharCode(65 + idx)}
+                      </div>
+                      <span className="text-lg font-semibold leading-relaxed">
+                        {choice.text}
+                      </span>
+                    </div>
+                    {isThisCorrect && (
+                      <div className="text-2xl">✅</div>
+                    )}
+                    {wasSelected && !isThisCorrect && (
+                      <div className="text-2xl">❌</div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className={`mt-6 p-4 rounded-xl text-center ${
+            isCorrect ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+          }`}>
+            <p className="m-0 font-semibold text-lg">
+              {isCorrect ? "🎉 Correct! Well done!" : "❌ Incorrect. Better luck next time!"}
+            </p>
           </div>
         </div>
       </div>
+    </div>
     );
   }
 
-  return null;
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
+      <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 max-w-md w-full">
+        <div className="w-16 h-16 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
+          <span className="text-2xl">⏳</span>
+        </div>
+        <h2 className="text-2xl font-bold text-gray-800 mb-3">
+          Waiting for Next Question
+        </h2>
+        <p className="text-gray-600 mb-6">
+          Please wait while the host prepares the next question...
+        </p>
+        <div className="flex space-x-2 justify-center">
+          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce"></div>
+          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}}></div>
+          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
+        </div>
+      </div>
+      <style>{`/* Add these styles to your global CSS */
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0) rotate(45deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(45deg);
+  }
+}
+
+.animate-float {
+  animation: float 2s ease-in-out infinite;
+}
+
+/* Progress animation styles */
+.progress-ring {
+  transform: rotate(-90deg);
+}
+
+.progress-ring__circle {
+  transition: stroke-dashoffset 0.35s;
+  transform: rotate(90deg);
+  transform-origin: 50% 50%;
+}`}</style>
+    </div>
+  );
 }

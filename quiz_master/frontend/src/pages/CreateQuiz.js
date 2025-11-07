@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
+import Snackbar from "@mui/material/Snackbar";
+import MuiAlert from "@mui/material/Alert";
 import {
   Box,
   Button,
@@ -25,6 +27,11 @@ function emptyChoice() {
 
 export default function CreateQuiz() {
   const ui = useAdminUI();
+  const [popup, setPopup] = useState({
+  open: false,
+  message: "",
+  severity: "success", // "success" | "error" | "warning" | "info"
+});
   const profile = useProfile();
   const adminName = useMemo(() => {
     const n = localStorage.getItem("adminName") || localStorage.getItem("username") || "Admin";
@@ -119,24 +126,33 @@ export default function CreateQuiz() {
   };
 
   const saveQuiz = async () => {
-    try {
-      const token = localStorage.getItem("authToken");
-      const preparedQuestions = defaultTimeLimit > 0
-        ? questions.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
-        : questions;
-      const payload = { title, questions: preparedQuestions };
+  try {
+    const token = localStorage.getItem("authToken");
+    const preparedQuestions = defaultTimeLimit > 0
+      ? questions.map(q => ({ ...q, timer_seconds: defaultTimeLimit }))
+      : questions;
+    const payload = { title, questions: preparedQuestions };
 
-      await axios.post(apiUrl("api/quizsets/"), payload, {
-        headers: { Authorization: `Token ${token}` },
-      });
+    await axios.post(apiUrl("api/quizsets/"), payload, {
+      headers: { Authorization: `Token ${token}` },
+    });
 
-      alert("Quiz set created!");
-      setTitle("");
-      setQuestions([]);
-    } catch (e) {
-      alert("Save failed.");
-    }
-  };
+    setPopup({
+      open: true,
+      message: "✅ Quiz set created successfully!",
+      severity: "success",
+    });
+
+    setTitle("");
+    setQuestions([]);
+  } catch (e) {
+    setPopup({
+      open: true,
+      message: "❌ Failed to save quiz. Please try again.",
+      severity: "error",
+    });
+  }
+};
 
   return (
     <Box sx={{
@@ -369,6 +385,41 @@ export default function CreateQuiz() {
                     Save Quiz
                   </Button>
                 </Stack>
+                <Snackbar
+  open={popup.open}
+  autoHideDuration={3000}
+  onClose={() => setPopup({ ...popup, open: false })}
+  anchorOrigin={{ vertical: "top", horizontal: "center" }}
+  sx={{
+    zIndex: 2000,
+    top: "38px", // 👈 Distance from top in px
+    "& .MuiPaper-root": {
+      borderRadius: "12px",
+      minWidth: "320px",
+      textAlign: "center",
+      boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
+    },
+  }}
+>
+  <MuiAlert
+    elevation={6}
+    variant="filled"
+    severity={popup.severity}
+    onClose={() => setPopup({ ...popup, open: false })}
+    sx={{
+      fontSize: "1rem",
+      fontWeight: 600,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+    }}
+  >
+    {popup.message}
+  </MuiAlert>
+</Snackbar>
+
+
+
                 {pdfError && (
                   <Typography variant="body2" sx={{ color: "#b91c1c", mt: 1, textAlign: "center" }}>
                     {pdfError}

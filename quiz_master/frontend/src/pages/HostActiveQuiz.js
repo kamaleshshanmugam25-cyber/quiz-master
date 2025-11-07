@@ -26,11 +26,19 @@ export default function HostActiveQuiz() {
   const [leaderboardShown, setLeaderboardShown] = useState(false);
   const leaderboardShownRef = useRef(false);
   useEffect(() => { leaderboardShownRef.current = leaderboardShown; }, [leaderboardShown]);
+  // Auto-mode state tracking
+  const [activeSetIndex, setActiveSetIndex] = useState(0); // index of the active quiz_set within session.quiz_sets
+  const [completedSets, setCompletedSets] = useState([]); // array of quiz_set ids that are completed
+  const totalSets = session?.quiz_sets?.length || 0;
+  const activeSetIndexRef = useRef(activeSetIndex);
+  useEffect(() => { activeSetIndexRef.current = activeSetIndex; }, [activeSetIndex]);
   
   const token = localStorage.getItem("authToken");
   const [autoMode, setAutoMode] = useState(false);
 const autoModeRef = useRef(false);
 const autoTimerRef = useRef(null);
+const autoRunnerRef = useRef(false); // ensures a single runner
+const cancelRunRef = useRef({ cancelled: false }); // cooperative cancellation token
 const participantsRef = useRef([]);
 useEffect(() => {
   participantsRef.current = participants;
@@ -95,69 +103,136 @@ useEffect(() => {
     });
   };
 
-  const autoRunQuestions = async (quizSetIndex = 0) => {
-  const quizSets = session.quiz_sets || [];
-  if (!quizSets[quizSetIndex]) return;
+// helper sleep
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-  const questions = quizSets[quizSetIndex].quiz_set.questions || [];
+// Single orchestrator for Auto Mode
+const autoHostLoop = async () => {
+  if (autoRunnerRef.current) return; // already running
+  autoRunnerRef.current = true;
+  cancelRunRef.current.cancelled = false;
 
-  for (let i = 0; i < questions.length; i++) {
-    if (!autoModeRef.current) return; // Stop if auto mode turned off mid-run
-
-    const question = questions[i];
-    setCurrentQuestion(question);
-    setQuestionIndex(i);
-    setQuestionPhase("active");
-
-    console.log(`Auto: broadcasting Q${i + 1} of set ${quizSetIndex + 1}`);
-
-    // 1️⃣ Broadcast to participants
-    broadcastQuestion(question);
-
-    // 2️⃣ Wait for question timer (participants answer)
-    const timer = question.timer_seconds || 10;
-    await new Promise(res => setTimeout(res, timer * 1000));
-
-    // 3️⃣ Mark finished locally but gate next until leaderboard has been shown
-    setQuestionPhase("finished");
-    setLeaderboardShown(false);
-    await waitForLeaderboardShown(15000);
-
-    // 4️⃣ Move to next question in backend
-    try {
-      await axios.post(apiUrl(`api/session/${sessionCode}/next-question/`), {}, {
+  try {
+    // Ensure we have the latest session snapshot
+    const fetchSession = async () => {
+      const r = await axios.get(apiUrl(`api/session/${sessionCode}/`), {
         headers: { Authorization: `Token ${token}` }
       });
-    } catch (err) {
-      console.error("Next question API failed:", err);
+      setSession(r.data);
+      return r.data;
+    };
+
+    let sessionSnap = session?.current_quiz_set ? session : await fetchSession();
+    if (!sessionSnap?.current_quiz_set) {
+      console.warn("Auto: No active quiz set found. Stopping.");
+      return;
     }
 
-    // 5️⃣ Short transition delay before next broadcast
-    await new Promise(res => setTimeout(res, 2000)); // 2s buffer
-  }
+    // Iterate quiz sets from the active one onward
+    let currentSetIdx = sessionSnap.quiz_sets.findIndex(s => s.quiz_set.id === sessionSnap.current_quiz_set.id);
+    if (currentSetIdx < 0) currentSetIdx = 0;
 
-  // 6️⃣ End of quiz set → move to next one
-  if (hasNextQuizSet()) {
-    console.log("Auto: moving to next quiz set...");
-    await new Promise(res => setTimeout(res, 3000)); // pause before next set
+    while (autoModeRef.current && !cancelRunRef.current.cancelled) {
+      const sets = sessionSnap.quiz_sets || [];
+      const activeSet = sets[currentSetIdx];
+      if (!activeSet) break;
 
-    try {
-      const nextSetResponse = await axios.post(apiUrl(`api/session/${sessionCode}/next/`), {}, {
-        headers: { Authorization: `Token ${token}` }
-      });
-      setSession(nextSetResponse.data);
-      await autoRunQuestions(quizSetIndex + 1);
-    } catch (err) {
-      console.error("Next quiz set API failed:", err);
+      // Build questions snapshot for this set
+      const questions = (activeSet.quiz_set?.questions || []).slice();
+
+      setActiveSetIndex(currentSetIdx);
+      setQuizSetIndex(currentSetIdx);
+      activeSetIndexRef.current = currentSetIdx;
+
+      // Start from backend index if available
+      let startIndex = Number.isInteger(sessionSnap.current_question_index) ? sessionSnap.current_question_index : 0;
+
+      for (let i = startIndex; i < questions.length; i++) {
+        if (!autoModeRef.current || cancelRunRef.current.cancelled) return;
+
+        const q = questions[i];
+        setCurrentQuestion(q);
+        setQuestionIndex(i);
+        setQuestionPhase("active");
+
+        // Broadcast immediately
+        broadcastQuestion(q);
+
+        const timer = q.timer_seconds || 10;
+        await sleep(timer * 1000);
+        if (!autoModeRef.current || cancelRunRef.current.cancelled) return;
+
+        // Close question to trigger tallying
+        try {
+          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ action: 'close_question', question_id: q.id }));
+          }
+        } catch {}
+
+        // Allow backend to tally, then wait for leaderboard
+        setQuestionPhase("finished");
+        setLeaderboardShown(false);
+        await sleep(1000);
+        await waitForLeaderboardShown(10000);
+
+        // Optional extra pause for audience to view
+        await sleep(2000);
+
+        // Advance to next question in backend if more remain
+        if (i < questions.length - 1) {
+          try {
+            const r = await axios.post(apiUrl(`api/session/${sessionCode}/next-question/`), {}, {
+              headers: { Authorization: `Token ${token}` }
+            });
+            // Sync local state with backend-provided session and index
+            setSession(r.data.session);
+            sessionSnap = r.data.session || sessionSnap;
+            setQuestionIndex(r.data.question_index);
+            setCurrentQuestion(r.data.next_question || q);
+            setQuestionPhase("waiting");
+            // brief transition
+            await sleep(800);
+          } catch (err) {
+            console.error("Auto: Failed to advance question:", err);
+            return;
+          }
+        }
+      }
+
+      // Mark set completed locally
+      try {
+        const setId = activeSet.quiz_set?.id;
+        if (setId) setCompletedSets(prev => (prev.includes(setId) ? prev : [...prev, setId]));
+      } catch {}
+
+      // If there is a next set, move backend and continue; else stop
+      if (hasNextQuizSet()) {
+        try {
+          const r = await axios.post(apiUrl(`api/session/${sessionCode}/next/`), {}, {
+            headers: { Authorization: `Token ${token}` }
+          });
+          setSession(r.data);
+          sessionSnap = r.data;
+          currentSetIdx += 1;
+          setActiveSetIndex(currentSetIdx);
+          setQuizSetIndex(currentSetIdx);
+          activeSetIndexRef.current = currentSetIdx;
+          await sleep(1000);
+        } catch (err) {
+          console.error("Auto: Failed to move to next set:", err);
+          return;
+        }
+      } else {
+        // All done: leave final leaderboard visible and stop
+        console.log("Auto: All questions completed.");
+        setQuestionPhase("finished");
+        break;
+      }
     }
-  } else {
-    console.log("✅ All quiz sets completed automatically.");
-    setQuizStarted(false);
-        endQuiz();
-    endSessionAndReturn(); // return to management page
+  } finally {
+    autoRunnerRef.current = false;
   }
 };
-
   
     // Add these two functions inside your component (HostActiveQuiz)
 const handleBroadcastQuestion = (question) => {
@@ -227,10 +302,34 @@ useEffect(() => {
         });
         setSession(response.data);
         setQuizStarted(response.data.started);
-        if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
-          const currentIndex = response.data.current_question_index || 0;
-          setCurrentQuestion(response.data.current_quiz_set.questions[currentIndex]);
-          setQuestionIndex(currentIndex);
+        // Initialize active set index and completed sets for auto-mode
+        if (response.data.quiz_sets && response.data.quiz_sets.length) {
+          // completed sets (backend may already mark them)
+          const completed = response.data.quiz_sets.filter(s => s.completed).map(s => s.quiz_set.id);
+          setCompletedSets(completed);
+
+          // determine active set index from current_quiz_set
+          if (response.data.current_quiz_set) {
+            const idx = response.data.quiz_sets.findIndex(s => s.quiz_set.id === response.data.current_quiz_set.id);
+            const safeIdx = idx >= 0 ? idx : 0;
+            setActiveSetIndex(safeIdx);
+            setQuizSetIndex(safeIdx);
+            activeSetIndexRef.current = safeIdx;
+          }
+
+          // Setup current question
+          if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
+            const currentIndex = response.data.current_question_index || 0;
+            setCurrentQuestion(response.data.current_quiz_set.questions[currentIndex]);
+            setQuestionIndex(currentIndex);
+          }
+        } else {
+          // fallback single-set/session
+          if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
+            const currentIndex = response.data.current_question_index || 0;
+            setCurrentQuestion(response.data.current_quiz_set.questions[currentIndex]);
+            setQuestionIndex(currentIndex);
+          }
         }
       } catch (error) {
         console.error("Failed to load session:", error);
@@ -266,38 +365,39 @@ useEffect(() => {
         }
       };
 
-      websocket.onmessage = (event) => {
-        try {
-          const data = event.data ? JSON.parse(event.data) : null;
-          if (data && data.type) {
-            if (data.type === 'question_closed') {
-              // Answers phase begins on audience; wait for leaderboard signal before allowing next
-              setQuestionPhase("finished");
-              setLeaderboardShown(false);
-            } else if (data.type === 'next_question') {
-              setQuestionPhase("waiting");
-              setLeaderboardShown(false);
-            } else if (data.type === 'leaderboard_shown') {  // <<< HERE
-    console.log("Leaderboard shown → finishing current question automatically");
-    if (currentQuestion && questionPhase === "active") {
-      finishCurrentQuestion();
+websocket.onmessage = (event) => {
+  try {
+    const data = event.data ? JSON.parse(event.data) : null;
+    if (data && data.type) {
+      if (data.type === 'question_closed') {
+        // Backend has closed the question and is tallying votes
+        console.log("Question closed - vote tallying in progress");
+        setQuestionPhase("finished");
+        setLeaderboardShown(false);
+      } else if (data.type === 'votes_tallied') {
+        // Votes have been tallied (if your backend sends this)
+        console.log("Votes tallied - results ready for display");
+      } else if (data.type === 'leaderboard_shown') {
+        console.log("Leaderboard shown with vote results");
+        setLeaderboardShown(true);
+      } else if (data.type === 'next_question') {
+        setQuestionPhase("waiting");
+        setLeaderboardShown(false);
+      } else if (data.type === 'answer_submitted') {
+        console.log(`Vote received from: ${data.username}`);
+      } else if (data.type === 'chat_message') {
+        setChatMessages(prev => [...prev, {
+          id: Date.now(),
+          username: data.username,
+          message: data.message,
+          timestamp: data.timestamp
+        }]);
+      }
     }
-    setLeaderboardShown(true);
-            } else if (data.type === 'chat_message') {
-              // Add new chat message to state
-              setChatMessages(prev => [...prev, {
-                id: Date.now(),
-                username: data.username,
-                message: data.message,
-                timestamp: data.timestamp
-              }]);
-            }
-          }
-        } catch (error) {
-          console.error("WebSocket message parsing error:", error);
-        }
-      };
-
+  } catch (error) {
+    console.error("WebSocket message parsing error:", error);
+  }
+};
       websocket.onerror = (error) => {
         console.error("WebSocket error in HostActiveQuiz:", error);
         setWsConnected(false);
@@ -346,12 +446,16 @@ useEffect(() => {
 
   useEffect(() => {
   autoModeRef.current = autoMode;
-
-  if (autoMode && quizStarted && session?.current_quiz_set) {
-    autoRunQuestions(quizSetIndex); // start auto loop respecting timers
-  } else {
-    clearTimeout(autoTimerRef.current); // stop auto if toggled off
-  }
+    if (autoMode && quizStarted && session?.current_quiz_set) {
+      // kick off orchestrator if not running
+      if (!autoRunnerRef.current) {
+        autoHostLoop();
+      }
+    } else {
+      // signal cancellation
+      cancelRunRef.current.cancelled = true;
+      clearTimeout(autoTimerRef.current);
+    }
 }, [autoMode, quizStarted, session]);
   useEffect(() => {
     const loadSets = async () => {
@@ -469,11 +573,11 @@ useEffect(() => {
       if (ws && wsConnected) {
         ws.send(JSON.stringify({ action: 'start_quiz' }));
       }
-      try {
-        const bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || '')}`);
-        try { bc.postMessage({ action: 'start_quiz', username: 'Host' }); } catch {}
-        try { bc.close(); } catch {}
-      } catch {}
+
+      // If Auto Mode is ON, start orchestrator
+      if (autoModeRef.current && !autoRunnerRef.current) {
+        autoHostLoop();
+      }
     } catch (error) {
       console.error("Failed to start quiz:", error);
       alert("Failed to start quiz");
@@ -495,11 +599,6 @@ useEffect(() => {
       if (ws) {
         ws.send(JSON.stringify({ action: 'end_quiz' }));
       }
-      try {
-        const bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || '')}`);
-        try { bc.postMessage({ action: 'end_quiz', username: 'Host' }); } catch {}
-        try { bc.close(); } catch {}
-      } catch {}
       
       // Stay on the host page instead of navigating to results
     } catch (error) {
@@ -531,8 +630,8 @@ useEffect(() => {
   }
 };
 
-  const endSessionAndReturn = async () => {
-    if (quizStarted) {
+  const endSessionAndReturn = async (skipConfirm = false) => {
+    if (!skipConfirm && quizStarted) {
       const shouldEnd = window.confirm("The quiz is currently active. Do you want to end it and return to quiz management?");
       if (!shouldEnd) return;
     }
@@ -594,7 +693,7 @@ useEffect(() => {
       if (response.data.message === "All quiz sets completed") {
         setSession(response.data.session);
         setQuizStarted(false);
-        navigate(`/result/${sessionCode}`);
+        navigate(`/admin/quiz-management${sessionCode}`);
       } else {
         setSession(response.data);
         if (response.data.current_quiz_set && response.data.current_quiz_set.questions) {
@@ -869,7 +968,7 @@ useEffect(() => {
   {autoMode ? "Auto Mode: ON" : "Auto Mode: OFF"}
 </button>
               <button className="button-hover"
-                onClick={endSessionAndReturn}
+                onClick={() => endSessionAndReturn()}
                 style={{
                   padding: "10px 16px",
                   borderRadius: 8,
@@ -990,34 +1089,35 @@ useEffect(() => {
                   <h3 style={{ margin: "0 0 16px 0", color: "#333" }}>
                     Current Quiz Set: {session.current_quiz_set.title}
                   </h3>
-                  {currentQuestion && (
-                    <div style={{ 
-                      marginBottom: 16, 
-                      padding: "8px 12px", 
-                      background: questionPhase === "active" ? "#fff3cd" : questionPhase === "finished" ? "#d4edda" : "#f8f9fa",
-                      border: `2px solid ${questionPhase === "active" ? "#ffeaa7" : questionPhase === "finished" ? "#4caf50" : "#e9ecef"}`,
-                      borderRadius: 8,
-                      fontSize: 14
-                    }}>
-                      <strong>Current Question {questionIndex + 1}:</strong> {currentQuestion.text}
-                      <br />
-                      <span style={{ 
-                        color: questionPhase === "active" ? "#856404" : questionPhase === "finished" ? "#155724" : "#6c757d",
-                        fontSize: 12 
-                      }}>
-                        Status: {questionPhase === "active" ? "Active" : questionPhase === "finished" ? "Finished" : "Waiting"}
-                      </span>
-                      {session.current_quiz_set && session.current_quiz_set.questions && (
-                        <div style={{ 
-                          marginTop: 8, 
-                          fontSize: 12, 
-                          color: "#666" 
-                        }}>
-                          Progress: {questionIndex + 1} of {session.current_quiz_set.questions.length} questions
-                        </div>
-                      )}
-                    </div>
-                  )}
+{currentQuestion && (questionPhase === "active" || questionPhase === "finished") && (
+  <div style={{ 
+    marginBottom: 16, 
+    padding: "8px 12px", 
+    background: questionPhase === "active" ? "#fff3cd" : "#d4edda",
+    border: `2px solid ${questionPhase === "active" ? "#ffeaa7" : "#4caf50"}`,
+    borderRadius: 8,
+    fontSize: 14
+  }}>
+    <strong>Current Question {questionIndex + 1}:</strong> {currentQuestion.text}
+    <br />
+    <span style={{ 
+      color: questionPhase === "active" ? "#856404" : "#155724",
+      fontSize: 12 
+    }}>
+      Status: {questionPhase === "active" ? "Active" : "Finished"}
+    </span>
+    {session.current_quiz_set?.questions && (
+      <div style={{ 
+        marginTop: 8, 
+        fontSize: 12, 
+        color: "#666" 
+      }}>
+        Progress: {questionIndex + 1} of {session.current_quiz_set.questions.length} questions
+      </div>
+    )}
+  </div>
+)}
+
                   <div style={{ display: "flex", gap: 12 }}>
                     <button className="button-hover"
                       onClick={() => {
@@ -1025,14 +1125,15 @@ useEffect(() => {
                           broadcastQuestion(currentQuestion);
                         }
                       }}
+                      disabled={autoMode || !currentQuestion}
                       style={{
                         padding: "10px 20px",
                         borderRadius: 8,
                         border: "none",
-                        background: "var(--admin-link)",
+                        background: (autoMode || !currentQuestion) ? "#ccc" : "var(--admin-link)",
                         color: "#fff",
                         fontWeight: 600,
-                        cursor: "pointer"
+                        cursor: (autoMode || !currentQuestion) ? "not-allowed" : "pointer"
                       }}
                       onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(106, 17, 203, 0.4)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
@@ -1043,15 +1144,15 @@ useEffect(() => {
                     </button>
                     <button className="button-hover"
                       onClick={nextQuestion}
-                      disabled={questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1}
+                      disabled={autoMode || questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1}
                       style={{
                         padding: "10px 20px",
                         borderRadius: 8,
                         border: "none",
-                        background: (questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "#ccc" : "#4caf50",
+                        background: (autoMode || questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "#ccc" : "#4caf50",
                         color: "#fff",
                         fontWeight: 600,
-                        cursor: (questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "not-allowed" : "pointer"
+                        cursor: (autoMode || questionPhase !== "finished" || !leaderboardShown || !currentQuestion || !session.current_quiz_set || !session.current_quiz_set.questions || questionIndex >= session.current_quiz_set.questions.length - 1) ? "not-allowed" : "pointer"
                       }}
                       onMouseEnter={(e) => { 
                         if (questionPhase === "finished" && leaderboardShown && currentQuestion && session.current_quiz_set && session.current_quiz_set.questions && questionIndex < session.current_quiz_set.questions.length - 1) {
@@ -1076,14 +1177,15 @@ useEffect(() => {
                     {questionPhase === "active" && (
                       <button className="button-hover"
                         onClick={() => setQuestionPhase("finished")}
+                        disabled={autoMode}
                         style={{
                           padding: "10px 20px",
                           borderRadius: 8,
                           border: "none",
-                          background: "#ffc107",
+                          background: autoMode ? "#ccc" : "#ffc107",
                           color: "#000",
                           fontWeight: 600,
-                          cursor: "pointer"
+                          cursor: autoMode ? "not-allowed" : "pointer"
                         }}
                         onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 10px rgba(255, 193, 7, 0.4)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}
@@ -1095,15 +1197,15 @@ useEffect(() => {
                     )}
                     <button className="button-hover"
                       onClick={nextQuizSet}
-                      disabled={!hasNextQuizSet()}
+                      disabled={autoMode || !hasNextQuizSet()}
                       style={{
                         padding: "10px 20px",
                         borderRadius: 8,
                         border: "none",
-                        background: !hasNextQuizSet() ? "#ccc" : "#ff9800",
+                        background: (autoMode || !hasNextQuizSet()) ? "#ccc" : "#ff9800",
                         color: "#fff",
                         fontWeight: 600,
-                        cursor: !hasNextQuizSet() ? "not-allowed" : "pointer"
+                        cursor: (autoMode || !hasNextQuizSet()) ? "not-allowed" : "pointer"
                       }}
                       onMouseEnter={(e) => { 
                         if (hasNextQuizSet()) {

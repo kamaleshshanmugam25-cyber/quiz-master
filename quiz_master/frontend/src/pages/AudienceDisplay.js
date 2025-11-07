@@ -4,6 +4,7 @@ import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 import { FlyingEmojiContainer } from "../components/FlyingEmoji";
+import { useProfile } from "../context/ProfileContext";
 import { AVATARS } from "../assets/Avatar";
 
 export default function AudienceDisplay() {
@@ -12,6 +13,7 @@ export default function AudienceDisplay() {
   const [phase, setPhase] = useState("lobby");
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [counts, setCounts] = useState({});
+  const [shuffledChoices, setShuffledChoices] = useState([]);
   const [timeLeft, setTimeLeft] = useState(0);
   const [newPlayers, setNewPlayers] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -39,6 +41,11 @@ export default function AudienceDisplay() {
   const finalSequenceStartedRef = useRef(false);
   const positionStateRef = useRef({});
   const pollingStoppedRef = useRef(false);
+  const answerRevealTimeoutRef = useRef(null);
+  const leaderboardTimeoutRef = useRef(null);
+
+  const ANSWER_REVEAL_DELAY_MS = 8000;
+  const CORRECT_DISPLAY_DURATION_MS = 5000;
 
   // Chat stream + word cloud state (host sends text; audience visualizes)
   const [chatMessages, setChatMessages] = useState([]);
@@ -76,7 +83,7 @@ export default function AudienceDisplay() {
           if (data.action === 'start_quiz' || data.type === 'start_quiz') {
             console.log("Quiz started via BroadcastChannel - stopping all periodic API calls");
             stopAllPolling();
-            
+           
             // Final authoritative fetch: session + participants + leaderboard
             (async () => {
               try {
@@ -350,7 +357,7 @@ export default function AudienceDisplay() {
 
     getRandomColor() {
       const colors = [
-        '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', 
+        '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A',
         '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E2',
         '#F8B739', '#52C41A', '#FF85C0', '#36CFC9'
       ];
@@ -361,15 +368,15 @@ export default function AudienceDisplay() {
       this.speedY += this.gravity;
       this.speedX *= this.friction;
       this.speedY *= 0.99;
-      
+     
       this.x += this.speedX;
       this.y += this.speedY;
-      
+     
       this.wobble += this.wobbleSpeed;
       this.x += Math.sin(this.wobble) * 0.5;
-      
+     
       this.rotation += this.rotationSpeed;
-      
+     
       if (this.y > window.innerHeight + 50) {
         this.opacity -= 0.02;
       }
@@ -428,16 +435,16 @@ export default function AudienceDisplay() {
       this.speedY += this.gravity;
       this.speedX *= 0.98;
       this.speedY *= 0.99;
-      
+     
       this.x += this.speedX;
       this.y += this.speedY;
-      
+     
       this.wobble += this.wobbleSpeed;
       this.x += Math.sin(this.wobble) * 0.8;
-      
+     
       this.rotation += this.rotationSpeed;
       this.rotationSpeed *= 0.99;
-      
+     
       if (this.y > window.innerHeight + 50) {
         this.opacity -= 0.02;
       }
@@ -520,7 +527,7 @@ export default function AudienceDisplay() {
 
     createWinnerEffect() {
       this.particles = [];
-      
+     
       // Multiple bursts from bottom
       const positions = [
         { x: window.innerWidth * 0.2, delay: 0 },
@@ -585,7 +592,7 @@ export default function AudienceDisplay() {
         cancelAnimationFrame(this.animationFrame);
         this.animationFrame = null;
       }
-      
+     
       setTimeout(() => {
         if (this.particles.length === 0 && this.canvas && this.canvas.parentNode) {
           this.canvas.parentNode.removeChild(this.canvas);
@@ -599,11 +606,11 @@ export default function AudienceDisplay() {
   // Confetti trigger function
   const triggerWinnerConfetti = () => {
     if (confettiTriggeredRef.current) return;
-    
+   
     confettiTriggeredRef.current = true;
     const confettiInstance = new WinnerConfetti();
     confettiInstance.start();
-    
+   
     // Reset after animation completes
     setTimeout(() => {
       confettiTriggeredRef.current = false;
@@ -701,7 +708,7 @@ export default function AudienceDisplay() {
       }, 500);
     }
   }, [phase, finalRevealStep, finalResults]);
-  
+ 
   useEffect(() => {
     const handleProfileUpdated = () => {
       profileUpdatedRef.current = Date.now();
@@ -723,6 +730,35 @@ export default function AudienceDisplay() {
       return (fromScopedLocal || fromScopedSession || fromGenericLocal || fromGenericSession || "").trim();
     } catch {
       return "";
+    }
+  };
+
+  // Per-user deterministic shuffle using username, session and question id
+  const shuffleChoicesForUser = (question) => {
+    try {
+      const choices = (question?.choices || []).slice();
+      const username = getCurrentUsername() || "anon";
+      const sessionKey = String(sessionCode || "");
+      const qid = String(question?.id || "");
+      const seedStr = `${username}::${sessionKey}::${qid}`;
+      let seed = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+      }
+      const rng = () => {
+        // LCG parameters
+        seed = (1664525 * seed + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let i = choices.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = choices[i];
+        choices[i] = choices[j];
+        choices[j] = tmp;
+      }
+      return choices;
+    } catch {
+      return (question?.choices || []).slice();
     }
   };
 
@@ -769,7 +805,7 @@ export default function AudienceDisplay() {
       console.log("Polling stopped - skipping participants fetch");
       return;
     }
-    
+   
     try {
       console.log("Fetching participants...");
       const r = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
@@ -780,24 +816,24 @@ export default function AudienceDisplay() {
   const stopAllPolling = () => {
     console.log("Stopping all periodic API calls");
     pollingStoppedRef.current = true;
-    
-    try { 
-      if (participantsIntervalRef.current) { 
-        clearInterval(participantsIntervalRef.current); 
-        participantsIntervalRef.current = null; 
-      } 
+   
+    try {
+      if (participantsIntervalRef.current) {
+        clearInterval(participantsIntervalRef.current);
+        participantsIntervalRef.current = null;
+      }
     } catch {}
-    try { 
-      if (timeIntervalRef.current) { 
-        clearInterval(timeIntervalRef.current); 
-        timeIntervalRef.current = null; 
-      } 
+    try {
+      if (timeIntervalRef.current) {
+        clearInterval(timeIntervalRef.current);
+        timeIntervalRef.current = null;
+      }
     } catch {}
-    try { 
-      if (sessionStatusIntervalRef.current) { 
-        clearInterval(sessionStatusIntervalRef.current); 
-        sessionStatusIntervalRef.current = null; 
-      } 
+    try {
+      if (sessionStatusIntervalRef.current) {
+        clearInterval(sessionStatusIntervalRef.current);
+        sessionStatusIntervalRef.current = null;
+      }
     } catch {}
   };
 
@@ -832,18 +868,18 @@ export default function AudienceDisplay() {
         console.log("Polling stopped - skipping session status check");
         return;
       }
-      
+     
       try {
         console.log("Checking session status...");
         const response = await axios.get(apiUrl(`api/session/${sessionCode}/`));
         const sessionData = response.data;
         setSession(sessionData);
-        
+       
         // If session has started, stop all polling immediately
         if (sessionData.started) {
           console.log("Session started - stopping all periodic API calls");
           stopAllPolling();
-          
+         
           // Perform final fetch to sync state before stopping
           try {
             fetchParticipants();
@@ -877,7 +913,7 @@ export default function AudienceDisplay() {
         if (data && (data.action === 'start_quiz' || data.type === 'start_quiz')) {
           console.log("Quiz started via WebSocket - stopping all periodic API calls");
           stopAllPolling();
-          
+         
           // Perform a final authoritative fetch to sync state (session + participants + leaderboard)
           try {
             // fetchParticipants and fetchLeaderboard are defined in this scope
@@ -895,7 +931,16 @@ export default function AudienceDisplay() {
           setParticipants((data.participants || []).map(u => ({ username: u, score: 0 })));
           setQuizEnded(false);
         } else if (data.type === "question") {
+          if (answerRevealTimeoutRef.current) {
+            clearTimeout(answerRevealTimeoutRef.current);
+            answerRevealTimeoutRef.current = null;
+          }
+          if (leaderboardTimeoutRef.current) {
+            clearTimeout(leaderboardTimeoutRef.current);
+            leaderboardTimeoutRef.current = null;
+          }
           setCurrentQuestion(data.question);
+          try { setShuffledChoices(shuffleChoicesForUser(data.question)); } catch {}
           setCounts({});
           setPhase("question");
           setQuizEnded(false);
@@ -911,23 +956,47 @@ export default function AudienceDisplay() {
           setPhase("answers");
           setTimeLeft(0); // Stop the timer when question closes
           deadlineRef.current = null; // Clear the deadline
-         
-          setTimeout(() => {
+          if (answerRevealTimeoutRef.current) {
+            clearTimeout(answerRevealTimeoutRef.current);
+          }
+          if (leaderboardTimeoutRef.current) {
+            clearTimeout(leaderboardTimeoutRef.current);
+          }
+
+          answerRevealTimeoutRef.current = setTimeout(() => {
             setPhase("correct");
             try {
-              // Notify others that correct answer is now visible on audience
               wsRef.current && wsRef.current.send(JSON.stringify({ action: 'correct_revealed' }));
             } catch {}
-          }, 5000);
-         
-          setTimeout(() => {
+
+            leaderboardTimeoutRef.current = setTimeout(() => {
+              setPhase("leaderboard");
+              fetchLeaderboard();
+              try {
+                wsRef.current && wsRef.current.send(JSON.stringify({ action: 'leaderboard_shown' }));
+              } catch {}
+            }, CORRECT_DISPLAY_DURATION_MS);
+          }, ANSWER_REVEAL_DELAY_MS);
+        } else if (data.type === "correct_revealed") {
+          if (answerRevealTimeoutRef.current) {
+            clearTimeout(answerRevealTimeoutRef.current);
+            answerRevealTimeoutRef.current = null;
+          }
+          if (leaderboardTimeoutRef.current) {
+            clearTimeout(leaderboardTimeoutRef.current);
+          }
+          setPhase("correct");
+          if (data.counts) {
+            setCounts(data.counts);
+          }
+
+          leaderboardTimeoutRef.current = setTimeout(() => {
             setPhase("leaderboard");
             fetchLeaderboard();
             try {
-              // Notify host/players that leaderboard is being shown
               wsRef.current && wsRef.current.send(JSON.stringify({ action: 'leaderboard_shown' }));
             } catch {}
-          }, 10000);
+          }, CORRECT_DISPLAY_DURATION_MS);
         } else if (data.type === "next_question") {
           // Don't change phase
           setTimeLeft(0); // Reset timer for next question
@@ -935,6 +1004,14 @@ export default function AudienceDisplay() {
         } else if (data.type === "next_quiz_set") {
           // Don't change phase
         } else if (data.type === "quiz_ended") {
+          if (answerRevealTimeoutRef.current) {
+            clearTimeout(answerRevealTimeoutRef.current);
+            answerRevealTimeoutRef.current = null;
+          }
+          if (leaderboardTimeoutRef.current) {
+            clearTimeout(leaderboardTimeoutRef.current);
+            leaderboardTimeoutRef.current = null;
+          }
           if (!quizEnded) {
             setQuizEnded(true);
             setTimeLeft(0); // Stop the timer when quiz ends
@@ -946,14 +1023,14 @@ export default function AudienceDisplay() {
               setCounts(data.counts);
             }
             setPhase("correct");
-           
-            setTimeout(() => {
+
+            leaderboardTimeoutRef.current = setTimeout(() => {
               setPhase("leaderboard");
               fetchLeaderboard();
               try {
                 wsRef.current && wsRef.current.send(JSON.stringify({ action: 'leaderboard_shown' }));
               } catch {}
-            }, 5000);
+            }, CORRECT_DISPLAY_DURATION_MS);
           }
         } else if (data.type === "session_ended") {
           try { setFinalRevealStep(0); setSmokeFor(null); finalSequenceStartedRef.current = false; } catch {}
@@ -994,10 +1071,21 @@ export default function AudienceDisplay() {
       wsRef.current = ws;
     };
 
+    const clearPhaseTimers = () => {
+      if (answerRevealTimeoutRef.current) {
+        clearTimeout(answerRevealTimeoutRef.current);
+        answerRevealTimeoutRef.current = null;
+      }
+      if (leaderboardTimeoutRef.current) {
+        clearTimeout(leaderboardTimeoutRef.current);
+        leaderboardTimeoutRef.current = null;
+      }
+    };
+
     connect();
     fetchParticipants();
     fetchSessionStatus(); // Initial session status check
-    
+  
     // Set up polling intervals
     participantsIntervalRef.current = setInterval(fetchParticipants, 3000);
     timeIntervalRef.current = setInterval(() => {
@@ -1012,7 +1100,7 @@ export default function AudienceDisplay() {
       setTimeLeft(newTime);
       console.log("Timer update:", newTime, "seconds remaining");
     }, 1000);
-    
+  
     // Add session status polling to detect when quiz starts
     sessionStatusIntervalRef.current = setInterval(fetchSessionStatus, 2000);
     return () => {
@@ -1023,6 +1111,7 @@ export default function AudienceDisplay() {
       Object.keys(animationRefs.current).forEach(username => {
         stopCircularAnimation(username);
       });
+      clearPhaseTimers();
     };
   }, [sessionCode]);
 
@@ -1038,7 +1127,7 @@ export default function AudienceDisplay() {
 
     return (
      <div class="grid grid-cols-[repeat(2,1fr)] grid-rows-[repeat(2,1fr)] gap-y-[10px] gap-x-[25px] grid-flow-row">
-        {currentQuestion.choices.map((c, idx) => {
+        {(shuffledChoices.length ? shuffledChoices : currentQuestion.choices).map((c, idx) => {
           const v = counts[c.id] || 0;
           const pct = Math.round((v / total) * 100);
           const isCorrect = c.is_correct;
@@ -1066,14 +1155,14 @@ export default function AudienceDisplay() {
             <div key={c.id} className={`border-2 rounded-2xl p-4 sm:p-5 shadow-sm transition-all duration-300 ${borderColor} ${bgColor}`}>
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-3">
                 <div className="flex items-center gap-3">
-                  <div 
+                  <div
                     className="w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center font-bold text-sm sm:text-lg shadow-md text-white"
                     style={{ background: barColor }}
                   >
                     {String.fromCharCode(65 + idx)}
                   </div>
                   <div>
-                    <div className={`font-semibold text-base sm:text-lg mb-1 ${textColor}`}>
+                    <div className={`font-bold text-xl sm:text-2xl mb-1 ${textColor}`}>
                       {phase === "question" ? "..." : c.text}
                     </div>
                   </div>
@@ -1089,9 +1178,9 @@ export default function AudienceDisplay() {
               </div>
 
               <div className="bg-gray-100 rounded-xl h-4 sm:h-5 overflow-hidden relative">
-                <div 
+                <div
                   className="h-full rounded-xl transition-all duration-600 ease-in-out relative shadow-sm"
-                  style={{ 
+                  style={{
                     width: `${pct}%`,
                     background: `linear-gradient(90deg, ${barColor}, ${barColor}dd)`
                   }}
@@ -1125,13 +1214,13 @@ const renderAnswerReveal = () => {
     <div className="max-w-6xl mx-auto px-6">
       {/* Header */}
       <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
-        
+       
         <div className="text-xl text-gray-800 font-medium">{currentQuestion.text}</div>
       </div>
 
       {/* Answers Grid - Using same grid layout as quiz display */}
       <div className="grid grid-cols-2 gap-6">
-        {currentQuestion.choices.map((choice, index) => {
+        {(shuffledChoices.length ? shuffledChoices : currentQuestion.choices).map((choice, index) => {
           const votes = counts[choice.id] || 0;
           const percentage = Math.round((votes / total) * 100);
           const isCorrect = choice.is_correct;
@@ -1142,8 +1231,8 @@ const renderAnswerReveal = () => {
               key={choice.id}
               className={`
                 border-2 rounded-2xl p-6 transition-all duration-700
-                ${isCorrect 
-                  ? 'border-green-500 bg-green-50 shadow-lg' 
+                ${isCorrect
+                  ? 'border-green-500 bg-green-50 shadow-lg'
                   : 'border-gray-200 bg-white'
                 }
                 hover:shadow-md
@@ -1155,19 +1244,19 @@ const renderAnswerReveal = () => {
                   <div className="flex items-center gap-3">
                     {/* Option Letter */}
                     <div className={`
-                      w-10 h-10 rounded-full flex items-center justify-center 
+                      w-10 h-10 rounded-full flex items-center justify-center
                       font-bold text-lg shadow-sm
-                      ${isCorrect 
-                        ? 'bg-green-500 text-white' 
+                      ${isCorrect
+                        ? 'bg-green-500 text-white'
                         : 'bg-gray-100 text-gray-700'
                       }
                     `}>
                       {letter}
                     </div>
-                    
+                   
                     {/* Option Text */}
                     <div className={`
-                      text-lg font-semibold
+                      text-xl font-bold
                       ${isCorrect ? 'text-green-800' : 'text-gray-800'}
                     `}>
                       {choice.text}
@@ -1204,11 +1293,11 @@ const renderAnswerReveal = () => {
 
                   {/* Progress Bar */}
                   <div className="bg-gray-100 rounded-full h-3 overflow-hidden">
-                    <div 
+                    <div
                       className={`
                         h-full rounded-full transition-all duration-700 ease-out
-                        ${isCorrect 
-                          ? 'bg-green-500' 
+                        ${isCorrect
+                          ? 'bg-green-500'
                           : 'bg-purple-500'
                         }
                       `}
@@ -1242,57 +1331,171 @@ const renderAnswerReveal = () => {
   );
 };
 
-  const renderLeaderboard = () => {
-    return (
-      <div >
-        <h3 className="text-gray-200 text-xl sm:text-2xl font-bold text-center mb-2 sm:mb-3">
-          LEADER BOARD
-        </h3>
-       
-        {leaderboard.length === 0 ? (
-          <div className="text-center text-gray-500 text-base sm:text-base">
-            No participants yet
-          </div>
-        ) : (
-          <div className="grid">
-            {leaderboard.slice(0, 10).map((participant, index) => (
+// In AudienceDisplay.js - Replace the renderLeaderboard function
+const renderLeaderboard = () => {
+  return (
+    <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 shadow-2xl border border-white/20">
+      <div className="text-center mb-8">
+        <h2 className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent mb-2">
+          🏆 LEADERBOARD
+        </h2>
+        <div className="w-24 h-1 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full mx-auto"></div>
+      </div>
+
+      {leaderboard.length > 0 ? (
+        <div className="space-y-4">
+          {/* Top 3 Podium */}
+          {leaderboard.slice(0, 3).map((participant, index) => {
+            const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
+            return (
               <div
                 key={participant.id}
-                className={`flex justify-between items-center p-4 rounded-lg sm:rounded-xl ${
-                  index === 0 ? 'bg-yellow-100 border-2 border-yellow-500' : 'bg-white border border-gray-200'
+                className={`relative p-6 rounded-2xl border-2 transform transition-all duration-300 ${
+                  index === 0 ? "bg-gradient-to-r from-yellow-500 to-yellow-400 border-yellow-300 shadow-2xl" :
+                  index === 1 ? "bg-gradient-to-r from-gray-500 to-gray-400 border-gray-300 shadow-xl" :
+                  "bg-gradient-to-r from-orange-500 to-orange-400 border-orange-300 shadow-lg"
                 }`}
               >
-                <div className="flex items-center gap-2 sm:gap-4">
-                  <div className={`w-4 h-4 sm:w-10 sm:h-5 rounded-full flex items-center justify-center font-semibold text-sm sm:text-lg ${
-                    index === 0 ? 'bg-yellow-500' : 'bg-purple-600'
-                  } text-white`}>
-                    {index + 1}
-                  </div>
-                  <div>
-                    <div className="font-semibold text-gray-800 text-sm sm:text-lg">
-                      {participant.username}
-                    </div>
-                    <div className="text-gray-600 text-xs sm:text-sm">
-                      Joined: {new Date(participant.joined_at).toLocaleTimeString()}
-                    </div>
-                  </div>
+                {/* Rank Badge */}
+                <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
+                  index === 0 ? "bg-yellow-500" :
+                  index === 1 ? "bg-gray-500" :
+                  "bg-orange-500"
+                }`}>
+                  {index === 0 ? "1" : index === 1 ? "2" : "3"}
                 </div>
-                <div className="text-right">
-                  <div className="font-bold text-gray-800 text-lg sm:text-2xl">
-                    {participant.score} pts
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-4">
+                    {/* Profile Image */}
+                    <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-white/50 shadow-lg flex-shrink-0">
+                      {profileData.type === "image" ? (
+                        <img
+                          src={profileData.src}
+                          alt="Profile"
+                          className="w-full h-full object-cover"
+                          key={profileRerenderTick}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 flex items-center justify-center">
+                          <img
+                            src={profileData.src}
+                            alt="Avatar"
+                            className="w-full h-full object-contain"
+                            key={profileRerenderTick}
+                          />
+                        </div>
+                      )}
+                    </div>
+                   
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold text-lg ${
+                          index === 0 ? "text-white" :
+                          index === 1 ? "text-white" :
+                          "text-white"
+                        }`}>
+                          {participant.username}
+                        </span>
+                      </div>
+                      <div className={`text-sm ${
+                        index === 0 ? "text-yellow-100" :
+                        index === 1 ? "text-gray-100" :
+                        "text-orange-100"
+                      }`}>
+                        Score: {participant.score} | Avg: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-gray-600 text-xs">
-                    Avg response: {participant.total_response_time > 0 ?
-                      Math.round(participant.total_response_time / 1000) + 's' : 'N/A'}
+                  <div className="text-right">
+                    <div className={`text-2xl font-bold ${
+                      index === 0 ? "text-white" :
+                      index === 1 ? "text-white" :
+                      "text-white"
+                    }`}>
+                      {participant.score}
+                    </div>
+                    <div className={`text-sm ${
+                      index === 0 ? "text-yellow-100" :
+                      index === 1 ? "text-gray-100" :
+                      "text-orange-100"
+                    }`}>
+                      Points
+                    </div>
                   </div>
                 </div>
               </div>
-            ))}
+            );
+          })}
+
+          {/* Rest of participants */}
+          {leaderboard.slice(3).map((participant, index) => {
+            const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
+            return (
+              <div
+                key={participant.id}
+                className="p-4 rounded-xl border-2 transition-all duration-300 bg-gray-50 border-gray-200"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-4">
+                    {/* Profile Image */}
+                    <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-gray-200 shadow-md flex-shrink-0">
+                      {profileData.type === "image" ? (
+                        <img
+                          src={profileData.src}
+                          alt="Profile"
+                          className="w-full h-full object-cover"
+                          key={profileRerenderTick}
+                        />
+                      ) : (
+                        <div className="w-8 h-8 flex items-center justify-center">
+                          <img
+                            src={profileData.src}
+                            alt="Avatar"
+                            className="w-full h-full object-contain"
+                            key={profileRerenderTick}
+                          />
+                        </div>
+                      )}
+                    </div>
+                   
+                    <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
+                      {index + 4}
+                    </div>
+                   
+                    <div>
+                      <div className="font-semibold text-gray-800 flex items-center gap-2">
+                        {participant.username}
+                      </div>
+                      <div className="text-sm text-gray-500">
+                        Score: {participant.score} | Avg: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-gray-800 text-lg">
+                      {participant.score}
+                    </div>
+                    <div className="text-sm text-gray-500">
+                      Points
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="text-center py-12">
+          <div className="w-20 h-20 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
+            <span className="text-2xl">👥</span>
           </div>
-        )}
-      </div>
-    );
-  };
+          <p className="text-gray-500 text-lg">No participants found</p>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // Winner Announcement Design with Purple and Yellow Brush Stroke Background
 const renderTournamentPodium = () => {
@@ -1307,7 +1510,7 @@ const renderTournamentPodium = () => {
       <div className="absolute inset-0">
         {/* Base Purple Gradient */}
         <div className="absolute inset-0 bg-gradient-to-br from-purple-900 via-purple-800 to-purple-700"></div>
-        
+       
         {/* Yellow Brush Strokes */}
         <div className="absolute inset-0 opacity-90">
           {/* Large Diagonal Brush Stroke */}
@@ -1317,7 +1520,7 @@ const renderTournamentPodium = () => {
             <div className="absolute bottom-20 -left-24 w-72 h-56 bg-yellow-500 transform rotate-30 opacity-80 rounded-full blur-sm"></div>
             <div className="absolute bottom-10 right-10 w-64 h-40 bg-yellow-200 transform -rotate-20 opacity-50 rounded-full blur-sm"></div>
           </div>
-          
+         
           {/* Medium Brush Strokes */}
           <div className="absolute inset-0">
             <div className="absolute top-1/4 left-1/4 w-48 h-32 bg-yellow-300 transform rotate-45 opacity-60 rounded-full blur-sm"></div>
@@ -1325,7 +1528,7 @@ const renderTournamentPodium = () => {
             <div className="absolute bottom-1/4 left-1/3 w-36 h-24 bg-yellow-500 transform rotate-25 opacity-80 rounded-full blur-sm"></div>
             <div className="absolute bottom-1/3 right-1/3 w-44 h-30 bg-yellow-200 transform -rotate-35 opacity-50 rounded-full blur-sm"></div>
           </div>
-          
+         
           {/* Small Accent Strokes */}
           <div className="absolute inset-0">
             <div className="absolute top-20 left-20 w-24 h-16 bg-yellow-300 transform rotate-60 opacity-40 rounded-full blur-sm"></div>
@@ -1346,10 +1549,10 @@ const renderTournamentPodium = () => {
 
       {/* Main Content Container */}
       <div className="relative z-10 w-full max-w-6xl px-8">
-        
+       
         {/* Header */}
         <div className="text-center mb-16">
-          <h1 className="text-7xl font-black text-white mb-4 drop-shadow-2xl" 
+          <h1 className="text-7xl font-black text-white mb-4 drop-shadow-2xl"
               style={{ textShadow: '4px 4px 8px rgba(0,0,0,0.5)' }}>
             WINNER
           </h1>
@@ -1359,7 +1562,7 @@ const renderTournamentPodium = () => {
 
         {/* Winners Podium */}
         <div className="flex justify-center items-end gap-8 mt-12">
-          
+         
           {/* 2nd Place */}
           {finalRevealStep >= 2 && second && (
             <div className="transform transition-all duration-700 ease-out opacity-100">
@@ -1368,10 +1571,10 @@ const renderTournamentPodium = () => {
                   <span className="text-white text-2xl font-black">2</span>
                 </div>
                 <div className="w-44 h-44 bg-gradient-to-br from-gray-100 to-gray-300 rounded-2xl border-4 border-gray-400 mb-6 flex items-center justify-center overflow-hidden shadow-lg">
-                  <img 
-                    src={getUserProfileData(second.username, second.avatar_id).src} 
-                    alt="2nd place" 
-                    className="w-36 h-36 object-contain rounded-xl" 
+                  <img
+                    src={getUserProfileData(second.username, second.avatar_id).src}
+                    alt="2nd place"
+                    className="w-36 h-36 object-contain rounded-xl"
                   />
                 </div>
                 <div className="text-center">
@@ -1402,10 +1605,10 @@ const renderTournamentPodium = () => {
                   <span className="text-white text-3xl font-black">1</span>
                 </div>
                 <div className="w-52 h-52 bg-gradient-to-br from-yellow-100 to-yellow-300 rounded-2xl border-4 border-yellow-500 mb-6 flex items-center justify-center overflow-hidden shadow-xl">
-                  <img 
-                    src={getUserProfileData(first.username, first.avatar_id).src} 
-                    alt="1st place" 
-                    className="w-44 h-44 object-contain rounded-xl" 
+                  <img
+                    src={getUserProfileData(first.username, first.avatar_id).src}
+                    alt="1st place"
+                    className="w-44 h-44 object-contain rounded-xl"
                   />
                 </div>
                 <div className="text-center">
@@ -1436,10 +1639,10 @@ const renderTournamentPodium = () => {
                   <span className="text-white text-2xl font-black">3</span>
                 </div>
                 <div className="w-44 h-44 bg-gradient-to-br from-amber-100 to-amber-300 rounded-2xl border-4 border-amber-500 mb-6 flex items-center justify-center overflow-hidden shadow-lg">
-                  <img 
-                    src={getUserProfileData(third.username, third.avatar_id).src} 
-                    alt="3rd place" 
-                    className="w-36 h-36 object-contain rounded-xl" 
+                  <img
+                    src={getUserProfileData(third.username, third.avatar_id).src}
+                    alt="3rd place"
+                    className="w-36 h-36 object-contain rounded-xl"
                   />
                 </div>
                 <div className="text-center">
@@ -1463,7 +1666,7 @@ const renderTournamentPodium = () => {
           )}
         </div>
 
-        
+       
       </div>
     </div>
   );
@@ -1490,8 +1693,8 @@ const renderTournamentPodium = () => {
               </div>
             </div>
             <div className="flex flex-col items-center w-fit">
-              <QRCode 
-                value={`${window.location.origin}/join/details?code=${sessionCode}`} 
+              <QRCode
+                value={`${window.location.origin}/join/details?code=${sessionCode}`}
                 size={200}
                 className="w-fit"
               />
@@ -1543,7 +1746,7 @@ const renderTournamentPodium = () => {
        
         {/* Players Circle */}
         <div className="relative w-full h-full flex items-center justify-center z-10 pointer-events-none overflow-hidden">
-          
+         
           {/* VS Logo - Perfectly Centered */}
           <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-20 bg-black text-white w-10 h-10 rounded-full flex items-center justify-center text-base font-medium shadow-lg">
             V/S
@@ -1568,17 +1771,17 @@ const renderTournamentPodium = () => {
                   transform: `translate(calc(-50% + ${position.x * 0.6}px), calc(-50% + ${position.y * 0.6}px))`,
                 }}
               >
-                <div 
+                <div
                   className="bg-white w-8 h-8 rounded-full flex items-center justify-center mx-auto mb-1 shadow-lg border-2 border-white overflow-hidden transition-transform duration-300"
                   style={{
                     transform: circularPos ? `rotate(${circularPos.angle * 0.1}rad)` : "none",
                   }}
                 >
                   <div className="w-6 h-6 flex items-center justify-center">
-                    <img 
-                      src={getUserProfileData(p.username, p.avatar_id).src} 
-                      alt="avatar" 
-                      className="w-6 h-6 object-contain" 
+                    <img
+                      src={getUserProfileData(p.username, p.avatar_id).src}
+                      alt="avatar"
+                      className="w-6 h-6 object-contain"
                     />
                   </div>
                 </div>
@@ -1598,7 +1801,7 @@ const renderTournamentPodium = () => {
     <div className="h-screen flex items-center justify-center">
       <div className="w-3/4 h-screen">
         <div className="flex flex-col w-full p-5">
-          
+         
           {/* Question Phase */}
           {phase === "question" && currentQuestion && (
             <div className="h-fit">
@@ -1614,7 +1817,7 @@ const renderTournamentPodium = () => {
               </div>
               <div>
                 <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
-                <h3 className="mt-0 text-gray-800 font-bold text-3xl font-bold mb-5">
+                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
                   {currentQuestion.text}
                 </h3>
                 </div>
@@ -1641,7 +1844,7 @@ const renderTournamentPodium = () => {
               </h2>
               <div>
                 <div className="text-center mb-3 p-4 bg-white rounded-xl border border-gray-200">
-                <h3 className="mt-0 text-gray-800 font-bold text-3xl font-bold mb-5">
+                <h3 className="mt-0 text-gray-800 text-3xl font-bold mb-5">
                   {currentQuestion.text}
                 </h3>
                 </div>
@@ -1669,14 +1872,11 @@ const renderTournamentPodium = () => {
           )}
 
           {/* Leaderboard Phase */}
-          {phase === "leaderboard" && (
-            <div className="opacity-100 transform translate-y-0 transition-all duration-500 ease-in-out p-2">
-              <h2 className="m-0 text-white text-xl font-semibold mb-5">
-                Waiting for Next Question
-              </h2>
-              {renderLeaderboard()}
-            </div>
-          )}
+{phase === "leaderboard" && (
+  <div className="opacity-100 transform translate-y-0 transition-all duration-500 ease-in-out">
+    {renderLeaderboard()}
+  </div>
+)}
 
           {/* Fallback */}
           {phase !== "lobby" && phase !== "question" && phase !== "answers" && phase !== "correct" && phase !== "leaderboard" && phase !== "final" && (

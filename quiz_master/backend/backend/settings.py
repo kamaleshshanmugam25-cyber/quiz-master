@@ -136,9 +136,6 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'backend.wsgi.application'
-
-
 # Database
 # By default use SQLite for local development. To use MongoDB with the
 # Django ORM via djongo set the MONGO_URI (or DATABASE_URL) environment
@@ -236,7 +233,7 @@ CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '')
 # Allow an optional HOST_IP env var in development to include the LAN IP used for testing
 host_ip = os.getenv('HOST_IP')
 if DEBUG:
-    csrf_dev = {'http://localhost:3000', 'http://127.0.0.1:3000'}
+    csrf_dev = {'http://localhost:3000', 'http://172.19.15.28:3000'}
     if host_ip:
         csrf_dev.add(f'http://{host_ip}:3000')
     CSRF_TRUSTED_ORIGINS = list({*CSRF_TRUSTED_ORIGINS, *csrf_dev})

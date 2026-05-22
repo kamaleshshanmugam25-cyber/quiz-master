@@ -1,14 +1,30 @@
-const currentProtocol = typeof window !== "undefined" ? window.location.protocol : "http:";
-const currentHost = typeof window !== "undefined" ? window.location.hostname : "localhost";
-const apiPort = process.env.REACT_APP_API_PORT || "8000";
-const wsProtocol = currentProtocol === "https:" ? "wss" : "ws";
+const trimTrailingSlash = (value) => value.replace(/\/+$/, "");
 
-export const API_BASE = "https://quiz-master-5n65.onrender.com";
-export const WS_BASE = "wss://quiz-master-5n65.onrender.com";
+const inferApiBase = () => {
+  if (process.env.REACT_APP_API_BASE) {
+    return trimTrailingSlash(process.env.REACT_APP_API_BASE);
+  }
 
-// export const API_BASE = "http://localhost:8000";
-// export const WS_BASE = "wss://localhost:8000";
+  if (typeof window === "undefined") {
+    return "http://localhost:8000";
+  }
 
+  const { protocol, hostname, port } = window.location;
+  const apiPort = process.env.REACT_APP_API_PORT || (port === "3000" ? "8000" : port);
+  const portPart = apiPort ? `:${apiPort}` : "";
+  return `${protocol}//${hostname}${portPart}`;
+};
+
+const inferWsBase = (apiBase) => {
+  if (process.env.REACT_APP_WS_BASE) {
+    return trimTrailingSlash(process.env.REACT_APP_WS_BASE);
+  }
+
+  return apiBase.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
+};
+
+export const API_BASE = inferApiBase();
+export const WS_BASE = inferWsBase(API_BASE);
 
 export const apiUrl = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;

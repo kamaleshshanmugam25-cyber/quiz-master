@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import viewsets, status
 from rest_framework.authtoken.models import Token
@@ -28,6 +29,23 @@ from .serializers import (
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+
+def _participant_payload(participant):
+    return {
+        "id": participant.id,
+        "username": participant.username,
+        "score": participant.score or 0,
+        "total_response_time": participant.total_response_time or 0,
+        "avatar_id": participant.avatar_id or 0,
+    }
+
+
+def _session_participants_payload(session):
+    return [
+        _participant_payload(participant)
+        for participant in session.participants.all().order_by('joined_at', 'id')
+    ]
 
 
 # ----------------- Utility: Parse extracted PDF text into questions -----------------
@@ -312,9 +330,19 @@ def join_session(request, code):
 
         try:
             rs = _init_session(session.code)
-            rs["usernames"].add(username)
+            if username not in rs["usernames"]:
+                rs["usernames"].append(username)
             channel_layer = get_channel_layer()
-            payload = {"type": "lobby_update", "participants": sorted(list(rs["usernames"]))}
+            payload = {
+                "type": "participant_join",
+                "participant": _participant_payload(participant),
+            }
+            async_to_sync(channel_layer.group_send)(f"quiz_{session.code}", {"type": "send_json", "payload": payload})
+            payload = {
+                "type": "lobby_update",
+                "participants": _session_participants_payload(session),
+                "count": session.participants.count(),
+            }
             async_to_sync(channel_layer.group_send)(f"quiz_{session.code}", {"type": "send_json", "payload": payload})
         except Exception:
             pass
@@ -372,10 +400,18 @@ def leave_session(request, code):
             participant.delete()
             try:
                 if code in runtime_sessions:
-                    runtime_sessions[code]["usernames"].discard(username)
-                    channel_layer = get_channel_layer()
-                    payload = {"type": "lobby_update", "participants": sorted(list(runtime_sessions[code]["usernames"]))}
-                    async_to_sync(channel_layer.group_send)(f"quiz_{code}", {"type": "send_json", "payload": payload})
+                    usernames = runtime_sessions[code]["usernames"]
+                    if username in usernames:
+                        usernames.remove(username)
+                channel_layer = get_channel_layer()
+                payload = {"type": "participant_leave", "username": username}
+                async_to_sync(channel_layer.group_send)(f"quiz_{code}", {"type": "send_json", "payload": payload})
+                payload = {
+                    "type": "lobby_update",
+                    "participants": _session_participants_payload(session),
+                    "count": session.participants.count(),
+                }
+                async_to_sync(channel_layer.group_send)(f"quiz_{code}", {"type": "send_json", "payload": payload})
             except Exception:
                 pass
             return Response({"message": "Successfully left session"})
@@ -520,6 +556,7 @@ def next_question(request, code):
         return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
 
 
+@api_view(['POST'])
 @permission_classes([AllowAny])
 def admin_register(request):
     try:
@@ -542,7 +579,7 @@ def admin_register(request):
         if User.objects.filter(username__iexact=username).exists():
             return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
 
-        user = User.objects.create_user(username=username, email=email, password=password, is_staff=True)
+        user = User.objects.create_user(email, password, username=username, is_staff=True)
         token, created = Token.objects.get_or_create(user=user)
 
         return Response({

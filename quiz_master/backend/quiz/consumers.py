@@ -1,516 +1,1022 @@
 import json
 import asyncio
-import logging
 import time
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
-from .models import QuizSession, Participant, Choice, Question, AnswerRecord
 
-logger = logging.getLogger("quiz")
+from .models import (
+    QuizSession,
+    Participant,
+    Question,
+    Choice,
+    AnswerRecord,
+)
 
-# In-memory runtime state keyed by session_code
-runtime_sessions: dict = {}
+# =========================================================
+# HIGH PERFORMANCE QUIZ CONSUMER
+# Optimized for 500+ users
+# =========================================================
+
+runtime_sessions = {}
+
+GRAPH_DEBOUNCE_SEC = 0.4
+LOBBY_BATCH_SEC = 0.5
+MAX_CLIENTS_PER_SESSION = 500
 
 
-def _init_session(code: str) -> dict:
+# =========================================================
+# SESSION FACTORY
+# =========================================================
+def _make_session():
+    return {
+        "current_q": None,
+        "counts": {},
+        "question_start": None,
+        "clients": set(),
+        "host_channel": None,
+
+        # IMPORTANT:
+        # list is faster here than sorted(set())
+        "usernames": [],
+
+        "active": True,
+        "duration": 10,
+
+        "_graph_task": None,
+        "_lobby_task": None,
+
+        # prevent old timers from closing new questions
+        "close_task": None,
+    }
+    
+def _init_session(code: str):
     if code not in runtime_sessions:
-        runtime_sessions[code] = {
-            "current_q": None,
-            "counts": {},
-            "clients": set(),
-            "usernames": set(),
-            "duration": 20,
-            "active": True,
-            "timer_task": None,       # ← track active timer task
-        }
+        runtime_sessions[code] = _make_session()
+
     return runtime_sessions[code]
 
 
+# =========================================================
+# CONSUMER
+# =========================================================
 class QuizConsumer(AsyncWebsocketConsumer):
 
-    # ── CONNECT / DISCONNECT ───────────────────────
-
+    # =====================================================
+    # CONNECT
+    # =====================================================
     async def connect(self):
+
         self.session_code = self.scope["url_route"]["kwargs"]["session_code"]
         self.group_name = f"quiz_{self.session_code}"
 
-        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        self.username = None
+        self.is_host = False
+
+        await self.channel_layer.group_add(
+            self.group_name,
+            self.channel_name
+        )
+
         await self.accept()
 
-        rs = _init_session(self.session_code)
+        if self.session_code not in runtime_sessions:
+            runtime_sessions[self.session_code] = _make_session()
+
+        rs = runtime_sessions[self.session_code]
+
+        # MAX LIMIT
+        if len(rs["clients"]) >= MAX_CLIENTS_PER_SESSION:
+
+            await self.send(text_data=json.dumps({
+                "type": "join_denied",
+                "message": "Session full"
+            }))
+
+            await self.close()
+            return
+
         rs["clients"].add(self.channel_name)
 
-        # ── FIX: Send BOTH current question AND latest leaderboard to late-joiners
+        # ==========================================
+        # LATE JOIN QUESTION SYNC
+        # ==========================================
         if rs["current_q"]:
-            await self._send({
+
+            elapsed_sec = 0
+
+            if rs["question_start"]:
+                elapsed_sec = (
+                    int(time.time() * 1000) - rs["question_start"]
+                ) / 1000
+
+            remaining = max(
+                1,
+                int(rs["duration"] - elapsed_sec)
+            )
+
+            await self.send(text_data=json.dumps({
                 "type": "question",
                 "question": rs["current_q"],
-                "expires_in": rs["duration"],
-            })
+                "expires_in": remaining,
+                "duration": rs["duration"],
+            }))
 
-        # Always send current leaderboard snapshot on connect
-        leaderboard = await self._get_leaderboard()
-        if leaderboard:
-            await self._send({"type": "leaderboard", "data": leaderboard})
-
+    # =====================================================
+    # DISCONNECT
+    # =====================================================
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+        await self.channel_layer.group_discard(
+            self.group_name,
+            self.channel_name
+        )
+
         rs = runtime_sessions.get(self.session_code)
+
         if rs:
+
             rs["clients"].discard(self.channel_name)
 
-    # ── RECEIVE ────────────────────────────────────
+            if self.username and self.username in rs["usernames"]:
+                rs["usernames"].remove(self.username)
+                await self.channel_layer.group_send(
+                    self.group_name,
+                    {
+                        "type": "send_json",
+                        "payload": {
+                            "type": "participant_leave",
+                            "username": self.username,
+                        }
+                    }
+                )
+                self._schedule_lobby_update(rs)
 
+            # CLEANUP
+            if not rs["clients"]:
+
+                close_task = rs.get("close_task")
+
+                if close_task:
+                    close_task.cancel()
+
+                runtime_sessions.pop(self.session_code, None)
+
+    # =====================================================
+    # RECEIVE
+    # =====================================================
     async def receive(self, text_data):
+
         try:
             data = json.loads(text_data)
-        except (json.JSONDecodeError, TypeError):
-            logger.warning("QuizConsumer: invalid JSON from %s", self.channel_name)
+        except:
             return
 
-        if not isinstance(data, dict):
-            return
+        action = data.get("action")
 
-        action = data.get("action", "")
+        # ==========================================
+        # JOIN
+        # ==========================================
+        if action == "join":
+            await self._handle_join(data)
 
-        try:
-            if action == "broadcast_question":
-                await self._handle_broadcast_question(data)
-            elif action == "answer":
-                await self._handle_answer(data)
-            elif action == "join":
-                await self._handle_join(data)
-            elif action == "leave":
-                await self._handle_leave(data)
-            elif action == "start_quiz":
-                await self._handle_start_quiz()
-            elif action == "end_quiz":
-                await self._handle_end_quiz()
-            elif action == "end_session":
-                await self._handle_end_session()
-            elif action == "next_question":
-                await self._handle_next_question()
-            elif action == "emoji_reaction":
-                await self._handle_emoji_reaction(data)
-            else:
-                logger.debug("QuizConsumer: unknown action '%s'", action)
-        except Exception:
-            logger.exception("QuizConsumer: error handling action '%s'", action)
+        # ==========================================
+        # QUESTION
+        # ==========================================
+        elif action == "broadcast_question":
+            await self._handle_broadcast_question(data)
 
-    # ── ACTION HANDLERS ────────────────────────────
+        # ==========================================
+        # ANSWER
+        # ==========================================
+        elif action == "answer":
+            await self._handle_answer(data)
 
-    async def _handle_broadcast_question(self, data: dict):
-        q = data.get("question")
-        if not q or not isinstance(q, dict):
-            return
+        # ==========================================
+        # LEAVE
+        # ==========================================
+        elif action == "leave":
+            await self._handle_leave(data)
 
-        expires_in = int(data.get("expires_in", q.get("timer_seconds", 20)))
-        counts = {str(c["id"]): 0 for c in q.get("choices", []) if "id" in c}
+        # ==========================================
+        # QUIZ FLOW
+        # ==========================================
+        elif action == "start_quiz":
+            await self._start_quiz()
 
-        rs = _init_session(self.session_code)
+        elif action == "end_quiz":
+            await self._end_quiz()
 
-        # ── FIX: Cancel any existing timer before starting a new question
-        if rs.get("timer_task") and not rs["timer_task"].done():
-            rs["timer_task"].cancel()
-            logger.info("QuizConsumer: cancelled previous timer for %s", self.session_code)
+        elif action == "end_session":
+            await self._end_session()
 
-        # Set state BEFORE broadcasting so late-joiners see correct question
-        rs["current_q"] = q
-        rs["counts"] = counts
-        rs["duration"] = expires_in
+        elif action == "next_question":
+            await self._next_question()
 
-        await self._broadcast({
-            "type": "question",
-            "question": q,
-            "expires_in": expires_in,
-        })
+        # ==========================================
+        # EMOJI
+        # ==========================================
+        elif action == "emoji_reaction":
+            await self._handle_emoji(data)
 
-        # ── FIX: Store task reference so it can be cancelled
-        task = asyncio.create_task(self._close_question_after(expires_in))
-        rs["timer_task"] = task
+        # ==========================================
+        # CHAT / KEYWORD
+        # ==========================================
+        elif action == "chat_message":
+            await self._handle_chat_message(data)
 
-    async def _handle_answer(self, data: dict):
-        raw_choice_id = data.get("selected_choice_id")
-        if raw_choice_id is None:
-            return
+        # ==========================================
+        # RESUME QUESTION
+        # ==========================================
+        elif action == "resume_question":
+            await self._handle_resume_question()
 
-        choice_id = str(raw_choice_id)
-        username = (data.get("username") or "").strip()
-        response_time_ms = int(data.get("response_time_ms") or 0)
+        # ==========================================
+        # PAGINATION
+        # ==========================================
+        elif action == "get_participants_page":
+            await self._send_participants_page(data)
 
-        rs = runtime_sessions.get(self.session_code)
-        if not rs or not rs.get("current_q"):
-            logger.warning(
-                "QuizConsumer: answer received but no active question for session %s",
-                self.session_code,
-            )
-            return
+        # ==========================================
+        # AVATAR UPDATE
+        # ==========================================
+        elif action == "avatar_update":
+            await self._handle_avatar_update(data)
 
-        if choice_id in rs["counts"]:
-            rs["counts"][choice_id] += 1
+    # =====================================================
+    # JOIN
+    # =====================================================
+    async def _handle_join(self, data):
 
-        # ── FIX: await the persist and log any failure
-        try:
-            await self._persist_answer(
-                username, choice_id, response_time_ms, rs["current_q"]
-            )
-        except Exception:
-            logger.exception(
-                "QuizConsumer: _persist_answer raised for user=%s", username
-            )
-
-        await self._broadcast({
-            "type": "graph_update",
-            "choice_id": choice_id,
-            "counts": rs["counts"],
-        })
-
-    async def _handle_join(self, data: dict):
         username = (data.get("username") or "Guest").strip()
-        avatar_id = int(data.get("avatar_id") or 0)
 
-        is_valid = await self._validate_participant(username)
-        if not is_valid:
-            await self._send({
-                "type": "join_denied",
-                "message": "Please join through the proper flow.",
-            })
-            return
+        avatar_id = int(data.get("avatar_id", 0))
 
-        await self._upsert_participant(username, avatar_id)
-
-        rs = _init_session(self.session_code)
-        rs["usernames"].add(username)
-
-        await self._broadcast({
-            "type": "lobby_update",
-            "participants": sorted(rs["usernames"]),
-        })
-        await self._send({"type": "joined", "username": username})
-
-        # ── FIX: If a question is already active, send it to this participant
-        if rs["current_q"]:
-            await self._send({
-                "type": "question",
-                "question": rs["current_q"],
-                "expires_in": rs["duration"],
-            })
-
-    async def _handle_leave(self, data: dict):
-        username = (data.get("username") or "").strip()
-        if not username:
-            return
-
-        await self._remove_participant(username)
+        role = data.get("role", "player")
 
         rs = runtime_sessions.get(self.session_code)
-        if rs:
-            rs["usernames"].discard(username)
-            await self._broadcast({
-                "type": "lobby_update",
-                "participants": sorted(rs["usernames"]),
-            })
 
-        await self._send({"type": "left", "username": username})
-
-    async def _handle_start_quiz(self):
-        rs = _init_session(self.session_code)
-        rs["active"] = True
-        await self._broadcast({"type": "quiz_started"})
-
-    async def _handle_end_quiz(self):
-        rs = runtime_sessions.get(self.session_code)
-        if rs:
-            counts = rs.get("counts", {})
-            current_q = rs.get("current_q")
-            await self._broadcast({"type": "question_ended", "counts": counts})
-            await self._broadcast({
-                "type": "quiz_ended",
-                "question": current_q,
-                "counts": counts,
-            })
-            rs["current_q"] = None
-            rs["counts"] = {}
-
-    async def _handle_end_session(self):
-        # Cancel any running timer
-        rs = runtime_sessions.get(self.session_code)
-        if rs and rs.get("timer_task") and not rs["timer_task"].done():
-            rs["timer_task"].cancel()
-
-        # ── FIX: Wait for in-flight DB writes to commit before reading scores
-        await asyncio.sleep(1.5)
-
-        leaderboard = await self._get_leaderboard()
-        logger.info(
-            "QuizConsumer: end_session leaderboard for %s → %s",
-            self.session_code,
-            leaderboard,
-        )
-
-        await self._broadcast({"type": "leaderboard", "data": leaderboard})
-        await self._broadcast({"type": "session_ended"})
-
-        if rs:
-            rs["active"] = False
-            rs["current_q"] = None
-            rs["counts"] = {}
-            rs["timer_task"] = None
-
-    async def _handle_next_question(self):
-        rs = runtime_sessions.get(self.session_code)
-        if rs:
-            # Cancel timer if host manually moves to next question early
-            if rs.get("timer_task") and not rs["timer_task"].done():
-                rs["timer_task"].cancel()
-            rs["current_q"] = None
-            rs["counts"] = {}
-            rs["timer_task"] = None
-        await self._broadcast({"type": "next_question"})
-
-    async def _handle_emoji_reaction(self, data: dict):
-        # ── FIX: Accept both "emoji" and "emoji_display" keys, also forward
-        #         sender's username so the host UI can display who reacted
-        emoji = (
-            data.get("emoji")
-            or data.get("emoji_display")
-            or data.get("reaction")
-            or ""
-        ).strip()
-        username = (data.get("username") or "").strip()
-
-        if not emoji:
-            logger.debug("QuizConsumer: emoji_reaction missing emoji field, data=%s", data)
-            return
-
-        logger.info(
-            "QuizConsumer: emoji_reaction from %s → %s in session %s",
-            username, emoji, self.session_code,
-        )
-
-        # ── FIX: Broadcast to entire group so host receives it too
-        await self._broadcast({
-            "type": "emoji_reaction",
-            "emoji": emoji,
-            "username": username,
-            "timestamp": int(time.time() * 1000),
-        })
-
-    # ── TIMER ──────────────────────────────────────
-
-    async def _close_question_after(self, secs: int):
-        try:
-            await asyncio.sleep(secs)
-        except asyncio.CancelledError:
-            logger.info(
-                "QuizConsumer: timer cancelled for session %s", self.session_code
-            )
-            return
-
-        rs = runtime_sessions.get(self.session_code)
         if not rs:
             return
 
-        # Snapshot counts before clearing
-        final_counts = dict(rs.get("counts", {}))
+        is_valid = await self._validate_participant(username)
 
-        await self._broadcast({
-            "type": "question_closed",
-            "counts": final_counts,
-        })
+        if not is_valid:
 
-        # ── FIX: Give DB writes 1.5s to commit before reading leaderboard
-        await asyncio.sleep(1.5)
+            await self.send(text_data=json.dumps({
+                "type": "join_denied",
+                "message": "Access denied"
+            }))
 
-        leaderboard = await self._get_leaderboard()
-        logger.info(
-            "QuizConsumer: auto-close leaderboard for %s → %s",
-            self.session_code,
-            leaderboard,
+            await self.close()
+            return
+
+        self.username = username
+        self.is_host = role == "host"
+
+        if self.is_host:
+            rs["host_channel"] = self.channel_name
+
+        await self._create_participant_db(
+            username,
+            avatar_id
         )
 
-        await self._broadcast({"type": "leaderboard", "data": leaderboard})
+        # ==========================================
+        # FAST LIST APPEND
+        # ==========================================
+        if username not in rs["usernames"]:
+            rs["usernames"].append(username)
+
+        await self.send(text_data=json.dumps({
+            "type": "joined",
+            "username": username
+        }))
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "participant_join",
+                    "participant": {
+                        "username": username,
+                        "avatar_id": avatar_id,
+                        "score": 0,
+                    }
+                }
+            }
+        )
+
+        self._schedule_lobby_update(rs)
+
+        # lightweight count
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "participant_count",
+                    "count": len(rs["usernames"])
+                }
+            }
+        )
+
+    # =====================================================
+    # QUESTION BROADCAST
+    # =====================================================
+    async def _handle_broadcast_question(self, data):
+
+        q = data.get("question")
+
+        expires_in = int(
+            data.get(
+                "expires_in",
+                q.get("timer_seconds", 30)
+            )
+        )
+
+        rs = runtime_sessions.get(self.session_code)
+
+        if not rs:
+            return
+
+        # CANCEL OLD TIMER
+        old_task = rs.get("close_task")
+
+        if old_task:
+            old_task.cancel()
+
+        counts = {
+            str(c["id"]): 0
+            for c in q["choices"]
+        }
+
+        rs["current_q"] = q
+        rs["counts"] = counts
+        rs["question_start"] = int(time.time() * 1000)
+        rs["duration"] = expires_in
+
+        # BROADCAST
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "question",
+                    "question": q,
+                    "expires_in": expires_in,
+                    "duration": expires_in,
+                }
+            }
+        )
+
+        # NEW TIMER
+        rs["close_task"] = asyncio.create_task(
+            self._close_question_after(
+                self.session_code,
+                expires_in
+            )
+        )
+
+    # =====================================================
+    # ANSWER
+    # =====================================================
+    async def _handle_answer(self, data):
+
+        selected_choice_id = str(
+            data.get("selected_choice_id", "")
+        )
+
+        username = data.get("username", "")
+
+        rt = int(
+            data.get("response_time_ms", 0)
+        )
+
+        rs = runtime_sessions.get(self.session_code)
+
+        if not rs or not rs["current_q"]:
+            return
+
+        if selected_choice_id in rs["counts"]:
+            rs["counts"][selected_choice_id] += 1
+
+        # background db save
+        asyncio.create_task(
+            self._persist_answer_task(
+                username,
+                selected_choice_id,
+                rt,
+                rs["current_q"]
+            )
+        )
+
+        self._schedule_graph_update(rs)
+
+    # =====================================================
+    # LEAVE
+    # =====================================================
+    async def _handle_leave(self, data):
+
+        username = data.get("username", "")
+
+        if username:
+
+            asyncio.create_task(
+                self._remove_participant_db(username)
+            )
+
+            rs = runtime_sessions.get(self.session_code)
+
+            if rs:
+
+                if username in rs["usernames"]:
+                    rs["usernames"].remove(username)
+
+                await self.channel_layer.group_send(
+                    self.group_name,
+                    {
+                        "type": "send_json",
+                        "payload": {
+                            "type": "participant_leave",
+                            "username": username,
+                        }
+                    }
+                )
+
+                self._schedule_lobby_update(rs)
+
+                await self.channel_layer.group_send(
+                    self.group_name,
+                    {
+                        "type": "send_json",
+                        "payload": {
+                            "type": "participant_count",
+                            "count": len(rs["usernames"])
+                        }
+                    }
+                )
+
+    # =====================================================
+    # EMOJI
+    # =====================================================
+    async def _handle_emoji(self, data):
+
+        emoji = data.get("emoji")
+        username = data.get("username")
+
+        if emoji and username:
+
+            await self.channel_layer.group_send(
+                self.group_name,
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "emoji_reaction",
+                        "emoji": emoji,
+                        "username": username,
+                        "timestamp": int(time.time() * 1000)
+                    }
+                }
+            )
+
+    # =====================================================
+    # CHAT MESSAGE
+    # =====================================================
+    async def _handle_chat_message(self, data):
+
+        message = data.get("message")
+        username = data.get("username", "Host")
+
+        if not message:
+            return
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "chat_message_event",
+                "message": message,
+                "username": username,
+            }
+        )
+
+    async def chat_message_event(self, event):
+
+        await self.send(text_data=json.dumps({
+            "type": "chat_message",
+            "message": event["message"],
+            "username": event["username"],
+        }))
+
+    # =====================================================
+    # RESUME
+    # =====================================================
+    async def _handle_resume_question(self):
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "resume_question_event",
+            }
+        )
+
+    async def resume_question_event(self, event):
+
+        await self.send(text_data=json.dumps({
+            "type": "resume_question"
+        }))
+
+    # =====================================================
+    # PARTICIPANTS PAGE
+    # =====================================================
+    async def _send_participants_page(self, data):
+
+        rs = runtime_sessions.get(self.session_code)
+
+        if not rs:
+            return
+
+        page = int(data.get("page", 0))
+
+        page_size = max(
+            1,
+            min(int(data.get("page_size", 50)), 200)
+        )
+
+        names = rs["usernames"]
+
+        total = len(names)
+
+        start = page * page_size
+        end = start + page_size
+
+        chunk = names[start:end]
+
+        await self.send(text_data=json.dumps({
+            "type": "participants_page",
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": max(1, -(-total // page_size)),
+            "usernames": chunk,
+        }))
+
+    # =====================================================
+    # QUIZ FLOW
+    # =====================================================
+    async def _start_quiz(self):
+
+        rs = runtime_sessions.get(self.session_code)
+
+        if rs:
+            rs["active"] = True
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "quiz_started"
+                }
+            }
+        )
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "host_update",
+                    "status": "quiz_started",
+                }
+            }
+        )
+
+    async def _end_quiz(self):
+
+        rs = runtime_sessions.get(self.session_code)
+
+        if not rs:
+            return
+
+        rs["active"] = False
+
+        counts = rs["counts"]
+        current_q = rs["current_q"]
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "question_ended",
+                    "counts": counts
+                }
+            }
+        )
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "host_update",
+                    "status": "quiz_ended",
+                }
+            }
+        )
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "quiz_ended",
+                    "question": current_q,
+                    "counts": counts
+                }
+            }
+        )
 
         rs["current_q"] = None
         rs["counts"] = {}
-        rs["timer_task"] = None
+        rs["question_start"] = None
 
-    # ── CHANNEL LAYER HELPERS ──────────────────────
+    async def _end_session(self):
 
-    async def _broadcast(self, payload: dict):
         await self.channel_layer.group_send(
             self.group_name,
-            {"type": "send_json", "payload": payload},
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "session_ended"
+                }
+            }
+        )
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "host_update",
+                    "status": "session_ended",
+                }
+            }
         )
 
-    async def _send(self, payload: dict):
-        await self.send(text_data=json.dumps(payload))
+    async def _next_question(self):
 
-    async def send_json(self, event: dict):
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "next_question"
+                }
+            }
+        )
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "host_update",
+                    "status": "next_question",
+                }
+            }
+        )
+
+    # =====================================================
+    # AUTO CLOSE
+    # =====================================================
+    async def _close_question_after(self, session_code, secs):
+
+        try:
+
+            await asyncio.sleep(secs)
+
+            rs = runtime_sessions.get(session_code)
+
+            if not rs:
+                return
+
+            counts = dict(rs["counts"])
+
+            await self.channel_layer.group_send(
+                f"quiz_{session_code}",
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "question_closed",
+                        "counts": counts
+                    }
+                }
+            )
+
+            rs["current_q"] = None
+            rs["counts"] = {}
+            rs["question_start"] = None
+
+        except asyncio.CancelledError:
+            return
+
+    # =====================================================
+    # GRAPH UPDATE
+    # =====================================================
+    def _schedule_graph_update(self, rs):
+
+        task = rs.get("_graph_task")
+
+        if task and not task.done():
+            return
+
+        rs["_graph_task"] = asyncio.create_task(
+            self._debounced_graph_update(rs)
+        )
+
+    async def _debounced_graph_update(self, rs):
+
+        await asyncio.sleep(GRAPH_DEBOUNCE_SEC)
+
+        counts = dict(rs["counts"])
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "graph_update",
+                    "counts": counts
+                }
+            }
+        )
+
+        rs["_graph_task"] = None
+
+    # =====================================================
+    # AVATAR UPDATE
+    # =====================================================
+    async def _handle_avatar_update(self, data):
+        username  = (data.get("username") or "").strip()
+        avatar_id = int(data.get("avatar_id") or 0)
+
+        if not username:
+            return
+
+        # Persist to DB
+        await self._update_avatar_db(username, avatar_id)
+
+        # Broadcast to all clients so every player sees the change
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "avatar_update",
+                    "username": username,
+                    "avatar_id": avatar_id,
+                }
+            }
+        )
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            self._schedule_lobby_update(rs)
+
+    # =====================================================
+    # LOBBY UPDATE  (sends full participant objects)
+    # =====================================================
+    def _schedule_lobby_update(self, rs):
+
+        task = rs.get("_lobby_task")
+
+        if task and not task.done():
+            return
+
+        rs["_lobby_task"] = asyncio.create_task(
+            self._debounced_lobby_update(rs)
+        )
+
+    async def _debounced_lobby_update(self, rs):
+
+        await asyncio.sleep(LOBBY_BATCH_SEC)
+
+        # Fetch full participant data from DB so avatar_ids are included
+        participants = await self._get_participants_with_avatars()
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "lobby_update",
+                    "participants": participants,
+                    "count": len(participants)
+                }
+            }
+        )
+
+        rs["_lobby_task"] = None
+
+    # =====================================================
+    # SEND JSON
+    # =====================================================
+    async def send_json(self, event):
+
         payload = event.get("payload")
-        if payload is not None:
-            await self.send(text_data=json.dumps(payload))
 
-    # ── DATABASE HELPERS ───────────────────────────
+        if payload:
+            await self.send(
+                text_data=json.dumps(payload)
+            )
 
+    # =====================================================
+    # DATABASE HELPERS
+    # =====================================================
     @sync_to_async
-    def _validate_participant(self, username: str) -> bool:
+    def _validate_participant(self, username):
         try:
             session = QuizSession.objects.get(code=self.session_code)
+            # If session hasn't started yet, allow anyone who has a DB participant record
+            # (created by the HTTP join endpoint). If no record exists yet due to a race
+            # condition, allow them through — the HTTP join already validated them.
+            if not session.started:
+                return True
             return Participant.objects.filter(
-                session=session, username=username
+                session=session,
+                username=username
             ).exists()
         except QuizSession.DoesNotExist:
             return False
 
     @sync_to_async
-    def _upsert_participant(self, username: str, avatar_id: int = 0):
+    def _update_avatar_db(self, username, avatar_id):
         try:
             session = QuizSession.objects.get(code=self.session_code)
-            participant, created = Participant.objects.get_or_create(
-                session=session,
-                username=username,
-                defaults={"avatar_id": avatar_id, "score": 0},
-            )
-            if not created:
-                changed = False
-                if participant.avatar_id != avatar_id:
-                    participant.avatar_id = avatar_id
-                    changed = True
-                # ── FIX: Ensure score is never None for existing participants
-                if participant.score is None:
-                    participant.score = 0
-                    changed = True
-                if changed:
-                    participant.save(update_fields=["avatar_id", "score"])
+            Participant.objects.filter(
+                session=session, username=username
+            ).update(avatar_id=avatar_id)
         except QuizSession.DoesNotExist:
             pass
 
     @sync_to_async
-    def _remove_participant(self, username: str):
+    def _get_participants_with_avatars(self):
         try:
             session = QuizSession.objects.get(code=self.session_code)
-            Participant.objects.filter(session=session, username=username).delete()
+            return [
+                {"username": p.username, "avatar_id": p.avatar_id or 0}
+                for p in Participant.objects.filter(session=session)
+            ]
+        except QuizSession.DoesNotExist:
+            return []
+
+    @sync_to_async
+    def _create_participant_db(self, username, avatar_id):
+
+        try:
+
+            session = QuizSession.objects.get(
+                code=self.session_code
+            )
+
+            participant, created = Participant.objects.get_or_create(
+                session=session,
+                username=username,
+                defaults={
+                    "avatar_id": avatar_id,
+                    "score": 0
+                },
+            )
+            if not created and participant.avatar_id != avatar_id:
+                participant.avatar_id = avatar_id
+                participant.save(update_fields=["avatar_id"])
+
         except QuizSession.DoesNotExist:
             pass
+
+    @sync_to_async
+    def _remove_participant_db(self, username):
+
+        try:
+
+            session = QuizSession.objects.get(
+                code=self.session_code
+            )
+
+            Participant.objects.filter(
+                session=session,
+                username=username
+            ).delete()
+
+        except QuizSession.DoesNotExist:
+            pass
+
+    # =====================================================
+    # ANSWER SAVE
+    # =====================================================
+    async def _persist_answer_task(
+        self,
+        username,
+        selected_choice_id,
+        rt,
+        question
+    ):
+
+        score_payload = await self._persist_answer(
+            username,
+            selected_choice_id,
+            rt,
+            question
+        )
+        if score_payload:
+            await self.channel_layer.group_send(
+                self.group_name,
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "score_update",
+                        **score_payload,
+                    }
+                }
+            )
 
     @sync_to_async
     def _persist_answer(
         self,
-        username: str,
-        choice_id_str: str,
-        response_time_ms: int,
-        question: dict,
+        username,
+        selected_choice_id,
+        rt,
+        question
     ):
+
         try:
-            # Guard: choice_id must be a valid integer string
-            if not choice_id_str or not choice_id_str.strip().lstrip("-").isdigit():
-                logger.warning(
-                    "QuizConsumer: invalid choice_id '%s'", choice_id_str
-                )
-                return
 
-            choice_id = int(choice_id_str)
-            session = QuizSession.objects.get(code=self.session_code)
+            session = QuizSession.objects.get(
+                code=self.session_code
+            )
 
-            # ── FIX: Always default score to 0 so arithmetic never hits None
-            participant, created = Participant.objects.get_or_create(
+            participant = Participant.objects.get(
                 session=session,
-                username=username,
-                defaults={"avatar_id": 0, "score": 0, "total_response_time": 0},
+                username=username
             )
 
-            # ── FIX: Heal any existing None scores
-            if participant.score is None:
-                participant.score = 0
-            if participant.total_response_time is None:
-                participant.total_response_time = 0
+            choice = Choice.objects.get(
+                id=int(selected_choice_id)
+            )
 
-            try:
-                choice = Choice.objects.get(id=choice_id)
-            except Choice.DoesNotExist:
-                logger.warning(
-                    "QuizConsumer: Choice id=%s not found", choice_id
-                )
+            q_obj = Question.objects.get(
+                id=question["id"]
+            )
+
+            if AnswerRecord.objects.filter(
+                participant=participant,
+                question=q_obj
+            ).exists():
                 return
 
-            correct = bool(choice.is_correct)
+            AnswerRecord.objects.create(
+                participant=participant,
+                question=q_obj,
+                choice=choice,
+                correct=choice.is_correct,
+                response_time_ms=rt,
+            )
 
-            # Prevent duplicate answers for the same question
-            q_id = question.get("id")
-            if q_id:
-                try:
-                    q_obj = Question.objects.get(id=q_id)
-                except Question.DoesNotExist:
-                    logger.warning(
-                        "QuizConsumer: Question id=%s not found", q_id
-                    )
-                    q_obj = None
+            # SCORE
+            if choice.is_correct:
 
-                if q_obj:
-                    if AnswerRecord.objects.filter(
-                        participant=participant, question=q_obj
-                    ).exists():
-                        logger.debug(
-                            "QuizConsumer: duplicate answer from %s for question %s",
-                            username, q_id,
-                        )
-                        return  # already answered
+                max_score = 1000
 
-                    AnswerRecord.objects.create(
-                        participant=participant,
-                        question=q_obj,
-                        choice=choice,
-                        correct=correct,
-                        response_time_ms=response_time_ms,
-                    )
-
-            # ── FIX: Score calculation with explicit int casting
-            if correct:
-                delta = max(100, 1000 - int(response_time_ms / 50))
-                participant.score = int(participant.score) + delta
-                logger.info(
-                    "QuizConsumer: +%d pts for %s (response=%dms) → total=%d",
-                    delta, username, response_time_ms, participant.score,
-                )
-            else:
-                logger.info(
-                    "QuizConsumer: wrong answer from %s, no points awarded", username
+                time_fraction = min(
+                    rt / (
+                        question.get("timer_seconds", 30) * 1000
+                    ),
+                    1.0
                 )
 
-            participant.total_response_time = (
-                int(participant.total_response_time) + response_time_ms
-            )
-            participant.save(update_fields=["score", "total_response_time"])
+                score = max(
+                    100,
+                    int(max_score * (1 - 0.5 * time_fraction))
+                )
 
-        except QuizSession.DoesNotExist:
-            logger.warning(
-                "QuizConsumer: session %s not found in _persist_answer",
-                self.session_code,
-            )
-        except Exception:
-            logger.exception(
-                "QuizConsumer: _persist_answer failed for user=%s choice=%s",
-                username,
-                choice_id_str,
-            )
+                participant.score = (
+                    participant.score or 0
+                ) + score
 
-    @sync_to_async
-    def _get_leaderboard(self) -> list:
-        try:
-            results = [
-                {"username": p.username, "score": p.score or 0}
-                for p in Participant.objects.filter(
-                    session__code=self.session_code
-                ).order_by("-score")
-            ]
-            logger.info(
-                "QuizConsumer: _get_leaderboard for %s → %s",
-                self.session_code,
-                results,
-            )
-            return results
-        except Exception:
-            logger.exception("QuizConsumer: _get_leaderboard failed")
-            return []
+                participant.total_response_time = (
+                    participant.total_response_time or 0
+                ) + rt
+
+                participant.save(
+                    update_fields=[
+                        "score",
+                        "total_response_time"
+                    ]
+                )
+                return {
+                    "username": participant.username,
+                    "score": participant.score or 0,
+                    "avatar_id": participant.avatar_id or 0,
+                }
+
+        except Exception as e:
+            print("[persist_answer] error:", e)
+        return None

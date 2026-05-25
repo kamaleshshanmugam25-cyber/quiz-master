@@ -563,24 +563,41 @@ def admin_register(request):
         email = request.data.get('email', '').strip()
         password = request.data.get('password', '')
         username = request.data.get('username', '').strip()
+        logger.info(
+            "admin_register request received username=%s email=%s",
+            username or "<empty>",
+            email or "<empty>",
+        )
 
         if not email:
+            logger.warning("admin_register validation failed: missing email")
             return Response({'error': 'Email is required'}, status=status.HTTP_400_BAD_REQUEST)
         if not password:
+            logger.warning("admin_register validation failed: missing password for email=%s", email)
             return Response({'error': 'Password is required'}, status=status.HTTP_400_BAD_REQUEST)
         if '@' not in email or '.' not in email.split('@')[-1]:
+            logger.warning("admin_register validation failed: invalid email format email=%s", email)
             return Response({'error': 'Invalid email format'}, status=status.HTTP_400_BAD_REQUEST)
         if not username:
             username = email.split('@')[0]
         if len(username) < 3:
+            logger.warning("admin_register validation failed: short username username=%s", username)
             return Response({'error': 'Username must be at least 3 characters long'}, status=status.HTTP_400_BAD_REQUEST)
         if User.objects.filter(email__iexact=email).exists():
+            logger.warning("admin_register validation failed: duplicate email email=%s", email)
             return Response({'error': 'User with this email already exists'}, status=status.HTTP_400_BAD_REQUEST)
         if User.objects.filter(username__iexact=username).exists():
+            logger.warning("admin_register validation failed: duplicate username username=%s", username)
             return Response({'error': 'Username already taken'}, status=status.HTTP_400_BAD_REQUEST)
 
-        user = User.objects.create_user(email, password, username=username, is_staff=True)
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            is_staff=True
+        )
         token, created = Token.objects.get_or_create(user=user)
+        logger.info("admin_register succeeded user_id=%s username=%s email=%s", user.id, user.username, user.email)
 
         return Response({
             'token': token.key,
@@ -611,8 +628,10 @@ def admin_register(request):
 def admin_login(request):
     identifier = request.data.get('username') or request.data.get('email')
     password = request.data.get('password')
+    logger.info("admin_login request received identifier=%s", identifier or "<empty>")
 
     if not identifier or not password:
+        logger.warning("admin_login validation failed: missing identifier or password")
         return Response({'error': 'username/email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
@@ -625,14 +644,18 @@ def admin_login(request):
             None
         )
         if not user:
+            logger.warning("admin_login failed: user not found identifier=%s", identifier)
             return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
-    except Exception:
+    except Exception as e:
+        logger.error("admin_login lookup error identifier=%s error=%s\n%s", identifier, str(e), traceback.format_exc())
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
     if not user.check_password(password):
+        logger.warning("admin_login failed: bad password identifier=%s user_id=%s", identifier, user.id)
         return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
     token, _ = Token.objects.get_or_create(user=user)
+    logger.info("admin_login succeeded user_id=%s username=%s email=%s", user.id, user.username, user.email)
     return Response({
         'token': token.key,
         'email': user.email,

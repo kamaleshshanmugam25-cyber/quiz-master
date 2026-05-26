@@ -6,6 +6,48 @@ import { useProfile } from "../context/ProfileContext";
 import { AVATARS } from "../assets/Avatar";
 import rocketGif from "../assets/rocket.gif";
 
+const randomIndex = (maxExclusive) => {
+  if (
+    typeof window !== "undefined" &&
+    window.crypto &&
+    typeof window.crypto.getRandomValues === "function"
+  ) {
+    const values = new Uint32Array(1);
+    const limit = Math.floor(0xffffffff / maxExclusive) * maxExclusive;
+
+    do {
+      window.crypto.getRandomValues(values);
+    } while (values[0] >= limit);
+
+    return values[0] % maxExclusive;
+  }
+
+  return Math.floor(Math.random() * maxExclusive);
+};
+
+const shuffleChoices = (choices = []) => {
+  const seenChoiceIds = new Set();
+  const shuffled = choices.reduce((uniqueChoices, choice, originalIndex) => {
+    const choiceKey = choice?.id ?? `${choice?.text || ""}-${originalIndex}`;
+    if (seenChoiceIds.has(choiceKey)) return uniqueChoices;
+    seenChoiceIds.add(choiceKey);
+    uniqueChoices.push({ ...choice, originalIndex });
+    return uniqueChoices;
+  }, []);
+
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  const mapping = {};
+  shuffled.forEach((choice, shuffledIndex) => {
+    mapping[shuffledIndex] = choice.id;
+  });
+
+  return { shuffled, mapping };
+};
+
 export default function AnswerPage() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
@@ -53,40 +95,6 @@ export default function AnswerPage() {
     } catch (error) {
       console.error("Error fetching leaderboard data:", error);
     }
-  };
-
-  // Function to shuffle choices and create mapping
-  const shuffleChoices = (choices) => {
-    // Create a copy of choices with their original indices
-    const choicesWithIndex = choices.map((choice, index) => ({ ...choice, originalIndex: index }));
-
-    // Shuffle using Fisher-Yates algorithm with a seed based on player name and session code
-    const seed = (playerName + sessionCode).split('').reduce((a, b) => {
-      a = ((a << 5) - a) + b.charCodeAt(0);
-      return a & a;
-    }, 0);
-
-    // Simple seeded random number generator
-    let random = Math.abs(seed);
-    const seededRandom = () => {
-      random = (random * 9301 + 49297) % 233280;
-      return random / 233280;
-    };
-
-    // Shuffle the array
-    const shuffled = [...choicesWithIndex];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(seededRandom() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    // Create mapping from shuffled index to original choice ID
-    const mapping = {};
-    shuffled.forEach((choice, shuffledIndex) => {
-      mapping[shuffledIndex] = choice.id;
-    });
-
-    return { shuffled, mapping };
   };
 
   // Access control check
@@ -407,7 +415,7 @@ export default function AnswerPage() {
 
     // Map shuffled index back to original choice ID
     const originalChoiceId = choiceMapping[shuffledIndex];
-    if (!originalChoiceId) return;
+    if (originalChoiceId === undefined || originalChoiceId === null) return;
 
     setSelectedChoice(originalChoiceId);
     setAnswered(true);

@@ -253,13 +253,14 @@ class QuizConsumer(AsyncWebsocketConsumer):
         avatar_id = int(data.get("avatar_id", 0))
 
         role = data.get("role", "player")
+        is_host = role == "host"
 
         rs = runtime_sessions.get(self.session_code)
 
         if not rs:
             return
 
-        is_valid = await self._validate_participant(username)
+        is_valid = True if is_host else await self._validate_participant(username)
 
         if not is_valid:
 
@@ -272,10 +273,16 @@ class QuizConsumer(AsyncWebsocketConsumer):
             return
 
         self.username = username
-        self.is_host = role == "host"
+        self.is_host = is_host
 
         if self.is_host:
             rs["host_channel"] = self.channel_name
+            await self.send(text_data=json.dumps({
+                "type": "joined",
+                "username": username,
+                "role": "host"
+            }))
+            return
 
         await self._create_participant_db(
             username,

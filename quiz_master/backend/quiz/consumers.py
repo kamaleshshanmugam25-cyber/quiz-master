@@ -1,6 +1,7 @@
 import json
 import asyncio
 import time
+import random
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
@@ -33,6 +34,9 @@ def _make_session():
         "current_q": None,
         "counts": {},
         "question_start": None,
+        "status": "lobby",
+        "last_q": None,
+        "last_counts": {},
         "clients": set(),
         "host_channel": None,
 
@@ -138,20 +142,6 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
             rs["clients"].discard(self.channel_name)
 
-            if self.username and self.username in rs["usernames"]:
-                rs["usernames"].remove(self.username)
-                await self.channel_layer.group_send(
-                    self.group_name,
-                    {
-                        "type": "send_json",
-                        "payload": {
-                            "type": "participant_leave",
-                            "username": self.username,
-                        }
-                    }
-                )
-                self._schedule_lobby_update(rs)
-
             # CLEANUP
             if not rs["clients"]:
 
@@ -185,6 +175,9 @@ class QuizConsumer(AsyncWebsocketConsumer):
         # ==========================================
         elif action == "broadcast_question":
             await self._handle_broadcast_question(data)
+
+        elif action == "get_state":
+            await self._send_current_state(data.get("username"))
 
         # ==========================================
         # ANSWER
@@ -282,6 +275,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 "username": username,
                 "role": "host"
             }))
+            await self._send_current_state(username)
             return
 
         await self._create_participant_db(
@@ -299,6 +293,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
             "type": "joined",
             "username": username
         }))
+
+        await self._send_current_state(username)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -348,6 +344,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
         if not rs:
             return
 
+        q = self._shuffle_question_choices(q)
+
         # CANCEL OLD TIMER
         old_task = rs.get("close_task")
 
@@ -363,6 +361,9 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["counts"] = counts
         rs["question_start"] = int(time.time() * 1000)
         rs["duration"] = expires_in
+        rs["status"] = "question"
+        rs["last_q"] = q
+        rs["last_counts"] = counts
 
         # BROADCAST
         await self.channel_layer.group_send(
@@ -578,6 +579,10 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         if rs:
             rs["active"] = True
+            rs["status"] = "waiting"
+            rs["current_q"] = None
+            rs["counts"] = {}
+            rs["question_start"] = None
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -607,6 +612,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             return
 
         rs["active"] = False
+        rs["status"] = "ended"
 
         counts = rs["counts"]
         current_q = rs["current_q"]
@@ -649,6 +655,13 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["question_start"] = None
 
     async def _end_session(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs["active"] = False
+            rs["status"] = "ended"
+            rs["current_q"] = None
+            rs["counts"] = {}
+            rs["question_start"] = None
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -671,6 +684,12 @@ class QuizConsumer(AsyncWebsocketConsumer):
         )
 
     async def _next_question(self):
+        rs = runtime_sessions.get(self.session_code)
+        if rs:
+            rs["status"] = "waiting"
+            rs["current_q"] = None
+            rs["counts"] = {}
+            rs["question_start"] = None
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -722,9 +741,45 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["current_q"] = None
             rs["counts"] = {}
             rs["question_start"] = None
+            rs["status"] = "closed"
+            rs["last_counts"] = counts
 
         except asyncio.CancelledError:
             return
+
+    def _shuffle_question_choices(self, question):
+        q = dict(question)
+        choices = [dict(choice) for choice in q.get("choices", [])]
+        random.shuffle(choices)
+        q["choices"] = choices
+        return q
+
+    async def _send_current_state(self, username=None):
+        rs = runtime_sessions.get(self.session_code)
+        if not rs:
+            return
+
+        payload = {
+            "type": "current_state",
+            "status": rs.get("status", "lobby"),
+            "counts": rs.get("counts") or rs.get("last_counts") or {},
+        }
+
+        current_q = rs.get("current_q")
+        if current_q:
+            elapsed_sec = 0
+            if rs["question_start"]:
+                elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
+            remaining = max(1, int(rs["duration"] - elapsed_sec))
+            payload.update({
+                "status": "question",
+                "question": current_q,
+                "expires_in": remaining,
+                "duration": rs["duration"],
+                "answered": await self._has_answered(username, current_q.get("id")),
+            })
+
+        await self.send(text_data=json.dumps(payload))
 
     # =====================================================
     # GRAPH UPDATE
@@ -898,6 +953,20 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         except QuizSession.DoesNotExist:
             pass
+
+    @sync_to_async
+    def _has_answered(self, username, question_id):
+        if not username or not question_id:
+            return False
+        try:
+            session = QuizSession.objects.get(code=self.session_code)
+            participant = Participant.objects.get(session=session, username=username)
+            return AnswerRecord.objects.filter(
+                participant=participant,
+                question_id=question_id
+            ).exists()
+        except Exception:
+            return False
 
     @sync_to_async
     def _remove_participant_db(self, username):

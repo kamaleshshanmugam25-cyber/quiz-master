@@ -179,6 +179,12 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == "get_state":
             await self._send_current_state(data.get("username"))
 
+        elif action == "reveal_answer":
+            await self._handle_reveal_answer()
+
+        elif action == "show_leaderboard":
+            await self._handle_show_leaderboard()
+
         # ==========================================
         # ANSWER
         # ==========================================
@@ -404,7 +410,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         rs = runtime_sessions.get(self.session_code)
 
-        if not rs or not rs["current_q"]:
+        if not rs or not rs["current_q"] or rs.get("status") != "question":
             return
 
         if selected_choice_id in rs["counts"]:
@@ -534,6 +540,58 @@ class QuizConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps({
             "type": "resume_question"
         }))
+
+    async def _handle_reveal_answer(self):
+        rs = runtime_sessions.get(self.session_code)
+        if not rs:
+            return
+
+        q = rs.get("last_q") or rs.get("current_q")
+        counts = dict(rs.get("last_counts") or rs.get("counts") or {})
+        rs["status"] = "answer_reveal"
+        rs["current_q"] = q
+        rs["counts"] = counts
+        rs["question_start"] = None
+        rs["last_q"] = q
+        rs["last_counts"] = counts
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "correct_revealed",
+                    "question": q,
+                    "counts": counts,
+                }
+            }
+        )
+
+    async def _handle_show_leaderboard(self):
+        rs = runtime_sessions.get(self.session_code)
+        if not rs:
+            return
+
+        q = rs.get("last_q") or rs.get("current_q")
+        counts = dict(rs.get("last_counts") or rs.get("counts") or {})
+        rs["status"] = "leaderboard"
+        rs["current_q"] = q
+        rs["counts"] = counts
+        rs["question_start"] = None
+        rs["last_q"] = q
+        rs["last_counts"] = counts
+
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "leaderboard_shown",
+                    "question": q,
+                    "counts": counts,
+                }
+            }
+        )
 
     # =====================================================
     # PARTICIPANTS PAGE
@@ -738,11 +796,12 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 }
             )
 
-            rs["current_q"] = None
-            rs["counts"] = {}
+            rs["last_q"] = rs.get("current_q")
+            rs["last_counts"] = counts
+            rs["current_q"] = rs.get("current_q")
+            rs["counts"] = counts
             rs["question_start"] = None
             rs["status"] = "closed"
-            rs["last_counts"] = counts
 
         except asyncio.CancelledError:
             return
@@ -772,7 +831,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
             remaining = max(1, int(rs["duration"] - elapsed_sec))
             payload.update({
-                "status": "question",
+                "status": rs.get("status", "question"),
                 "question": current_q,
                 "expires_in": remaining,
                 "duration": rs["duration"],

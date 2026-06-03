@@ -12,6 +12,7 @@ class QuizSet(models.Model):
     title = models.CharField(max_length=255)
     created_by = models.ForeignKey('User', on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
+    session_only = models.BooleanField(default=False)  # True = live-added, never shown in Library
 
     class Meta:
         permissions = [
@@ -42,6 +43,21 @@ class Choice(models.Model):
         return self.text
 
 class QuizSession(models.Model):
+    STATE_WAITING = 'waiting'
+    STATE_QUESTION = 'question'
+    STATE_LEADERBOARD = 'leaderboard'
+    STATE_ENDED = 'ended'
+    STATE_ANSWER_REVEAL = 'answer_reveal'
+    STATE_CLOSED = 'closed'
+    STATE_CHOICES = [
+        (STATE_WAITING, 'Waiting'),
+        (STATE_QUESTION, 'Question'),
+        (STATE_LEADERBOARD, 'Leaderboard'),
+        (STATE_ENDED, 'Ended'),
+        (STATE_ANSWER_REVEAL, 'Answer reveal'),
+        (STATE_CLOSED, 'Closed'),
+    ]
+
     uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     code = models.CharField(max_length=8, db_index=True)
     host = models.ForeignKey('User', null=True, on_delete=models.SET_NULL)
@@ -50,6 +66,11 @@ class QuizSession(models.Model):
     finished = models.BooleanField(default=False)
     current_quiz_set = models.ForeignKey('QuizSet', null=True, blank=True, on_delete=models.SET_NULL, related_name='active_sessions')
     current_question_index = models.IntegerField(default=0)  # Track current question within quiz set
+    state = models.CharField(max_length=20, choices=STATE_CHOICES, default=STATE_WAITING, db_index=True)
+    current_question = models.ForeignKey('Question', null=True, blank=True, on_delete=models.SET_NULL, related_name='active_sessions')
+    timer_duration_seconds = models.IntegerField(default=0)
+    state_started_at = models.DateTimeField(null=True, blank=True)
+    session_active = models.BooleanField(default=False)
 
     def __str__(self):
         return f"Session {self.code}"

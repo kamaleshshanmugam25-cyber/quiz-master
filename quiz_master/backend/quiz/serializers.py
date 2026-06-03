@@ -90,5 +90,7 @@ class QuizSessionSerializer(serializers.ModelSerializer):
         model = QuizSession
         fields = [
             'id', 'code', 'host', 'created_at', 'started', 'finished',
-            'current_quiz_set', 'quiz_sets', 'participants',
+            'current_quiz_set', 'current_question_index', 'state',
+            'current_question', 'timer_duration_seconds', 'session_active',
+            'quiz_sets', 'participants',
         ]

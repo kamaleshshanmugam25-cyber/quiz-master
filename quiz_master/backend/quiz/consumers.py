@@ -5,6 +5,7 @@ import random
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 
 from .models import (
     QuizSession,
@@ -61,6 +62,27 @@ def _init_session(code: str):
     return runtime_sessions[code]
 
 
+def _question_payload(question):
+    if not question:
+        return None
+    return {
+        "id": question.id,
+        "text": question.text,
+        "timer_seconds": question.timer_seconds,
+        "order": question.order,
+        "image": question.image,
+        "choices": [
+            {
+                "id": choice.id,
+                "text": choice.text,
+                "is_correct": choice.is_correct,
+                "image": choice.image,
+            }
+            for choice in question.choices.all()
+        ],
+    }
+
+
 # =========================================================
 # CONSUMER
 # =========================================================
@@ -102,29 +124,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         rs["clients"].add(self.channel_name)
 
-        # ==========================================
-        # LATE JOIN QUESTION SYNC
-        # ==========================================
-        if rs["current_q"]:
-
-            elapsed_sec = 0
-
-            if rs["question_start"]:
-                elapsed_sec = (
-                    int(time.time() * 1000) - rs["question_start"]
-                ) / 1000
-
-            remaining = max(
-                1,
-                int(rs["duration"] - elapsed_sec)
-            )
-
-            await self.send(text_data=json.dumps({
-                "type": "question",
-                "question": rs["current_q"],
-                "expires_in": remaining,
-                "duration": rs["duration"],
-            }))
+        await self._hydrate_runtime_from_db()
+        await self._send_sync_state()
 
     # =====================================================
     # DISCONNECT
@@ -251,7 +252,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         avatar_id = int(data.get("avatar_id", 0))
 
-        role = data.get("role", "player")
+        role = data.get("role", "participant")
         is_host = role == "host"
 
         rs = runtime_sessions.get(self.session_code)
@@ -281,7 +282,15 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 "username": username,
                 "role": "host"
             }))
-            await self._send_current_state(username)
+            await self._send_sync_state(username)
+            return
+
+        if role not in ("participant", "player"):
+            await self.send(text_data=json.dumps({
+                "type": "join_denied",
+                "message": "Invalid participant role"
+            }))
+            await self.close()
             return
 
         await self._create_participant_db(
@@ -300,7 +309,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             "username": username
         }))
 
-        await self._send_current_state(username)
+        await self._send_sync_state(username)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -370,6 +379,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["status"] = "question"
         rs["last_q"] = q
         rs["last_counts"] = counts
+        await self._set_session_state("question", question_id=q.get("id"), question_index=data.get("question_index"), duration=expires_in)
 
         # BROADCAST
         await self.channel_layer.group_send(
@@ -554,6 +564,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["question_start"] = None
         rs["last_q"] = q
         rs["last_counts"] = counts
+        await self._set_session_state("answer_reveal", question_id=q.get("id") if q else None)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -580,6 +591,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["question_start"] = None
         rs["last_q"] = q
         rs["last_counts"] = counts
+        await self._set_session_state("leaderboard", question_id=q.get("id") if q else None)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -641,6 +653,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["current_q"] = None
             rs["counts"] = {}
             rs["question_start"] = None
+        await self._set_session_state("waiting", clear_question=True)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -671,6 +684,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         rs["active"] = False
         rs["status"] = "ended"
+        await self._set_session_state("ended", clear_question=True)
 
         counts = rs["counts"]
         current_q = rs["current_q"]
@@ -720,6 +734,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["current_q"] = None
             rs["counts"] = {}
             rs["question_start"] = None
+        await self._set_session_state("ended", clear_question=True)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -748,6 +763,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["current_q"] = None
             rs["counts"] = {}
             rs["question_start"] = None
+        await self._set_session_state("waiting", clear_question=True)
 
         await self.channel_layer.group_send(
             self.group_name,
@@ -802,6 +818,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["counts"] = counts
             rs["question_start"] = None
             rs["status"] = "closed"
+            current_q = rs.get("current_q")
+            await self._set_session_state("closed", question_id=current_q.get("id") if current_q else None)
 
         except asyncio.CancelledError:
             return
@@ -814,14 +832,22 @@ class QuizConsumer(AsyncWebsocketConsumer):
         return q
 
     async def _send_current_state(self, username=None):
+        await self._send_sync_state(username, legacy=True)
+
+    async def _send_sync_state(self, username=None, legacy=False):
+        await self._hydrate_runtime_from_db()
         rs = runtime_sessions.get(self.session_code)
         if not rs:
             return
 
         payload = {
-            "type": "current_state",
-            "status": rs.get("status", "lobby"),
+            "type": "current_state" if legacy else "sync_state",
+            "state": rs.get("status", "waiting"),
+            "status": rs.get("status", "waiting"),
             "counts": rs.get("counts") or rs.get("last_counts") or {},
+            "question_index": rs.get("question_index", 0),
+            "current_question_index": rs.get("question_index", 0),
+            "session_active": rs.get("active", False),
         }
 
         current_q = rs.get("current_q")
@@ -835,6 +861,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
                 "question": current_q,
                 "expires_in": remaining,
                 "duration": rs["duration"],
+                "timer_remaining": remaining,
                 "answered": await self._has_answered(username, current_q.get("id")),
             })
 
@@ -952,6 +979,81 @@ class QuizConsumer(AsyncWebsocketConsumer):
     # =====================================================
     # DATABASE HELPERS
     # =====================================================
+    @sync_to_async
+    def _set_session_state(self, state, question_id=None, question_index=None, duration=None, clear_question=False):
+        try:
+            session = QuizSession.objects.select_related("current_quiz_set").get(code=self.session_code)
+            session.state = state
+            session.session_active = state != "ended"
+            session.started = False if state == "ended" else (state != "waiting" or session.started)
+            session.finished = state == "ended"
+
+            if clear_question:
+                session.current_question = None
+                session.timer_duration_seconds = 0
+                session.state_started_at = None
+            elif question_id:
+                question = Question.objects.select_related("quiz").get(id=question_id)
+                session.current_question = question
+                session.current_quiz_set = question.quiz
+                if question_index is None:
+                    ids = list(
+                        question.quiz.questions.order_by("order", "id").values_list("id", flat=True)
+                    )
+                    question_index = ids.index(question.id) if question.id in ids else session.current_question_index
+                session.current_question_index = int(question_index)
+                if duration is not None:
+                    session.timer_duration_seconds = int(duration)
+                if state == "question":
+                    session.state_started_at = timezone.now()
+            elif state in ("answer_reveal", "leaderboard", "closed"):
+                session.state_started_at = None
+
+            session.save(update_fields=[
+                "state",
+                "session_active",
+                "started",
+                "finished",
+                "current_question",
+                "current_quiz_set",
+                "current_question_index",
+                "timer_duration_seconds",
+                "state_started_at",
+            ])
+        except Exception as exc:
+            print("[set_session_state] error:", exc)
+
+    @sync_to_async
+    def _hydrate_runtime_from_db(self):
+        try:
+            session = QuizSession.objects.select_related(
+                "current_question", "current_quiz_set"
+            ).prefetch_related("current_question__choices", "participants").get(code=self.session_code)
+        except QuizSession.DoesNotExist:
+            return
+
+        rs = _init_session(self.session_code)
+        current_q = _question_payload(session.current_question)
+        rs["status"] = session.state or "waiting"
+        rs["active"] = bool(session.session_active)
+        rs["current_q"] = current_q if session.state in ("question", "answer_reveal", "leaderboard", "closed") else None
+        if current_q:
+            rs["last_q"] = current_q
+        rs["duration"] = int(session.timer_duration_seconds or (current_q or {}).get("timer_seconds") or 20)
+        rs["question_index"] = int(session.current_question_index or 0)
+
+        if session.state == "question" and session.state_started_at:
+            rs["question_start"] = int(session.state_started_at.timestamp() * 1000)
+        elif session.state != "question":
+            rs["question_start"] = None
+
+        db_usernames = [
+            participant.username
+            for participant in session.participants.all().order_by("joined_at", "id")
+        ]
+        if db_usernames:
+            rs["usernames"] = db_usernames
+
     @sync_to_async
     def _validate_participant(self, username):
         try:

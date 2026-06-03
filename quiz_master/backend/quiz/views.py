@@ -138,7 +138,7 @@ class QuizSetViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return QuizSet.objects.filter(
-            created_by=self.request.user
+            created_by=self.request.user, session_only=False
         ).prefetch_related('questions__choices')
 
 
@@ -147,7 +147,7 @@ class QuizSetViewSet(viewsets.ModelViewSet):
 def quizsets(request):
     if request.method == 'GET':
         quizzes = QuizSet.objects.filter(
-            created_by=request.user
+            created_by=request.user, session_only=False
         ).prefetch_related('questions__choices')
         serializer = QuizSetSerializer(quizzes, many=True)
         return Response(serializer.data)
@@ -230,6 +230,17 @@ def create_session(request):
 
     if not quiz_set_ids:
         return Response({"error": "At least one quiz set is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Auto-close any session that is already ended/inactive in the WS layer
+    # but was never marked finished=True via the REST endpoint (e.g. browser was closed).
+    stale_sessions = QuizSession.objects.filter(
+        host=request.user,
+        finished=False
+    ).filter(
+        Q(state='ended') | Q(session_active=False, started=True)
+    )
+    if stale_sessions.exists():
+        stale_sessions.update(finished=True, session_active=False)
 
     existing = QuizSession.objects.filter(host=request.user, finished=False).first()
     if existing:
@@ -358,20 +369,23 @@ def join_session(request, code):
         traceback.print_exc()
         return Response({"error": f"Server error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def check_username_availability(request, code, username):
     try:
         session = QuizSession.objects.get(code=code, finished=False)
-        existing_participant = Participant.objects.filter(session=session, username=username).first()
+        # username__iexact = case-insensitive check
+        # so "AAA", "aaa", "Aaa" are all treated as the same name
+        existing_participant = Participant.objects.filter(
+            session=session,
+            username__iexact=username   # ✅ only this line changed
+        ).first()
         return Response({
             "available": existing_participant is None,
             "message": "Username is available" if existing_participant is None else "Username is already taken"
         })
     except QuizSession.DoesNotExist:
         return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
-
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
@@ -470,7 +484,9 @@ def end_session(request, code):
         session = QuizSession.objects.get(code=code, host=request.user)
         if not session.finished:
             session.finished = True
-            session.save()
+            session.session_active = False
+            session.state = 'ended'
+            session.save(update_fields=['finished', 'session_active', 'state'])
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)
     except QuizSession.DoesNotExist:
@@ -828,15 +844,16 @@ def add_questions_to_session(request, code):
     if not questions_data:
         return Response({"error": "No questions provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-    session_quiz = session.quiz_sets.first()
+    session_quiz = session.quiz_sets.filter(quiz_set__session_only=True).first()
     if session_quiz:
         quiz_set = session_quiz.quiz_set
     else:
         quiz_set = QuizSet.objects.create(
             created_by=request.user,
-            title=f"Live Questions - {code}"
+            title=f"Live Questions - {code}",
+            session_only=True
         )
-        SessionQuizSet.objects.create(session=session, quiz_set=quiz_set, order=0)
+        SessionQuizSet.objects.create(session=session, quiz_set=quiz_set, order=999)
 
     created = []
     current_order = quiz_set.questions.count() + 1

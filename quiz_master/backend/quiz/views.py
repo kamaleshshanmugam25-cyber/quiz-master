@@ -231,20 +231,11 @@ def create_session(request):
     if not quiz_set_ids:
         return Response({"error": "At least one quiz set is required"}, status=status.HTTP_400_BAD_REQUEST)
 
-    # Auto-close any session that is already ended/inactive in the WS layer
-    # but was never marked finished=True via the REST endpoint (e.g. browser was closed).
-    stale_sessions = QuizSession.objects.filter(
+    # Auto-close all stale unfinished sessions for this user (browser closed, server restarted, etc.)
+    QuizSession.objects.filter(
         host=request.user,
         finished=False
-    ).filter(
-        Q(state='ended') | Q(session_active=False, started=True)
-    )
-    if stale_sessions.exists():
-        stale_sessions.update(finished=True, session_active=False)
-
-    existing = QuizSession.objects.filter(host=request.user, finished=False).first()
-    if existing:
-        return Response({"error": "Active session already exists", "code": existing.code}, status=status.HTTP_409_CONFLICT)
+    ).update(finished=True, session_active=False, state='ended')
 
     while True:
         code = ''.join(random.choices(string.digits, k=6))

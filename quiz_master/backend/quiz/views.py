@@ -4,6 +4,7 @@ import random
 import string
 import re
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.db.models import Q
@@ -821,6 +822,23 @@ def auto_create_questions_from_pdf(request):
 
     except Exception as e:
         return Response({"error": f"Server error processing PDF: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@parser_classes([MultiPartParser, FormParser])
+def upload_avatar(request):
+    image = request.FILES.get('image')
+    if not image:
+        return Response({'error': 'No image provided'}, status=status.HTTP_400_BAD_REQUEST)
+    from django.core.files.storage import default_storage
+    from django.core.files.base import ContentFile
+    import uuid, os
+    ext = os.path.splitext(image.name)[1] or '.jpg'
+    filename = f'avatars/{uuid.uuid4().hex}{ext}'
+    path = default_storage.save(filename, ContentFile(image.read()))
+    url = request.build_absolute_uri(settings.MEDIA_URL + path)
+    return Response({'url': url})
 
 
 @api_view(['POST'])

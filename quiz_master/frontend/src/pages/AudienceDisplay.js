@@ -35,6 +35,7 @@ export default function AudienceDisplay() {
   const timeIntervalRef = useRef(null);
   const sessionStatusIntervalRef = useRef(null);
   const profileUpdatedRef = useRef(0);
+  const receivedProfileImagesRef = useRef({});
   const isConnectingRef = useRef(false);
   const previousParticipantsRef = useRef([]);
   const isFinalRef = useRef(false);
@@ -767,6 +768,11 @@ export default function AudienceDisplay() {
     const v = (typeof window !== "undefined" && localStorage.getItem("profile_version")) || "0";
     const session = String(sessionCode || "").trim();
 
+    // Check broadcast images first (works for all users on audience display)
+    if (receivedProfileImagesRef.current[username]) {
+      return { type: "image", src: receivedProfileImagesRef.current[username] };
+    }
+
     // Only attempt to read local custom image for the current device's user
     if (String(username) === String(current)) {
       const storageKeys = [
@@ -1044,6 +1050,11 @@ export default function AudienceDisplay() {
           setQuizEnded(false);
           fetchFinalResults();
           try { wsRef.current && wsRef.current.close(1000, "final"); } catch {}
+        } else if (data.type === "profile_image_update") {
+          if (data.username && data.image_data) {
+            receivedProfileImagesRef.current[data.username] = data.image_data;
+            setProfileRerenderTick((v) => v + 1);
+          }
         } else if (data.type === "emoji_reaction") {
           const newReaction = {
             id: Date.now() + Math.random(),

@@ -746,8 +746,18 @@ export default function Lobby() {
                   sessionStorage.setItem("profileImage", dataUrl);
                   sessionStorage.setItem(`profileImage_${normalizedSessionCode}`, dataUrl);
                 } catch {}
-                profile?.setProfilePicture?.({ type: "image", src: dataUrl }, { sessionCode: normalizedSessionCode });
+                profile?.setProfileImage?.(dataUrl, { sessionCode: normalizedSessionCode });
                 profile?.refreshProfile?.();
+                // Broadcast to AudienceDisplay via WebSocket
+                try {
+                  if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({
+                      action: 'profile_image_update',
+                      username: playerName,
+                      image_data: dataUrl
+                    }));
+                  }
+                } catch {}
               };
               reader.readAsDataURL(file);
             }}

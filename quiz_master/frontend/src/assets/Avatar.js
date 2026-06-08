@@ -6,8 +6,8 @@
 export const AVATARS = [
   "/Avatars/Aehhh.png",
   "/Avatars/Aesthetic.png",
-  "/Avatars/Avatar Boy.png",
-  "/Avatars/Avatar Girl.png",
+  "/Avatars/Avatar Boy.png",    // was "Avatar Boy.png"
+  "/Avatars/Avatar Girl.png",   // was "Avatar Girl.png"
   "/Avatars/Fashion.png",
   "/Avatars/Handsome.png",
   "/Avatars/Introvert.png",
@@ -15,7 +15,7 @@ export const AVATARS = [
   "/Avatars/Professional.png",
   "/Avatars/Smart.png",
   "/Avatars/Style.png"
-];
+]; 
 
 // You can edit the names below to customize how each avatar is labeled in the UI
 export const AVATAR_NAMES = [

@@ -7,7 +7,7 @@ from .views import (
     session_participants, start_quiz, end_quiz, end_session, next_quiz_set,
     next_question, active_session, reports_quiz, check_username_availability,
     leave_session, upload_pdf, auto_create_questions_from_pdf,
-    add_questions_to_session
+    add_questions_to_session, upload_avatar
 )
 
 router = DefaultRouter()
@@ -37,4 +37,5 @@ urlpatterns = [
     path('reports/<int:quiz_id>/', reports_quiz),
     path('quiz/upload-pdf/', upload_pdf),
     path('quiz/auto-create-questions/', auto_create_questions_from_pdf),
+    path('upload-avatar/', csrf_exempt(upload_avatar)),
 ]

@@ -243,6 +243,18 @@ class QuizConsumer(AsyncWebsocketConsumer):
         elif action == "avatar_update":
             await self._handle_avatar_update(data)
 
+        # ==========================================
+        # PROFILE IMAGE UPDATE
+        # ==========================================
+        elif action == "profile_image_update":
+            await self._handle_profile_image_update(data)
+
+        # ==========================================
+        # AVATAR IMAGE URL (server URL, not base64)
+        # ==========================================
+        elif action == "avatar_image_url":
+            await self._handle_avatar_image_url(data)
+
     # =====================================================
     # JOIN
     # =====================================================
@@ -928,6 +940,46 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs = runtime_sessions.get(self.session_code)
         if rs:
             self._schedule_lobby_update(rs)
+
+    # =====================================================
+    # PROFILE IMAGE UPDATE
+    # =====================================================
+    async def _handle_profile_image_update(self, data):
+        username = (data.get("username") or "").strip()
+        image_data = data.get("image_data") or ""
+        if not username or not image_data:
+            return
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "profile_image_update",
+                    "username": username,
+                    "image_data": image_data,
+                }
+            }
+        )
+
+    # =====================================================
+    # AVATAR IMAGE URL (server URL broadcast)
+    # =====================================================
+    async def _handle_avatar_image_url(self, data):
+        username = (data.get("username") or "").strip()
+        image_url = (data.get("image_url") or "").strip()
+        if not username or not image_url:
+            return
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "avatar_image_url",
+                    "username": username,
+                    "image_url": image_url,
+                }
+            }
+        )
 
     # =====================================================
     # LOBBY UPDATE  (sends full participant objects)

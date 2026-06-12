@@ -96,6 +96,7 @@ class Participant(models.Model):
     score = models.IntegerField(default=0)
     total_response_time = models.IntegerField(default=0)  # ms for tie-break
     avatar_id = models.IntegerField(default=0)  # Store selected avatar ID
+    avatar_url = models.URLField(blank=True, null=True, max_length=500)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)
 

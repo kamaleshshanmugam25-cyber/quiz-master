@@ -969,6 +969,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
         image_url = (data.get("image_url") or "").strip()
         if not username or not image_url:
             return
+        await self._update_avatar_url_db(username, image_url)
         await self.channel_layer.group_send(
             self.group_name,
             {
@@ -1131,13 +1132,22 @@ class QuizConsumer(AsyncWebsocketConsumer):
             ).update(avatar_id=avatar_id)
         except QuizSession.DoesNotExist:
             pass
-
+    @sync_to_async 
+    def _update_avatar_url_db(self, username, image_url):  # ← add here
+        try:
+           session = QuizSession.objects.get(code=self.session_code)
+           Participant.objects.filter(
+               session=session, username=username
+           ).update(avatar_url=image_url)
+        except QuizSession.DoesNotExist:
+            pass
+    
     @sync_to_async
     def _get_participants_with_avatars(self):
         try:
             session = QuizSession.objects.get(code=self.session_code)
             return [
-                {"username": p.username, "avatar_id": p.avatar_id or 0}
+                {"username": p.username, "avatar_id": p.avatar_id or 0, "avatar_url": p.avatar_url or "",}
                 for p in Participant.objects.filter(session=session)
             ]
         except QuizSession.DoesNotExist:

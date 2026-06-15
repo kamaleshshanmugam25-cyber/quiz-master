@@ -75,7 +75,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
         ]
 
     def get_avatar_url(self, obj):
-        return None
+        return obj.avatar_url or None
 
     def get_avatar_svg(self, obj):
         return None

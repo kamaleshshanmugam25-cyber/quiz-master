@@ -39,6 +39,7 @@ def _participant_payload(participant):
         "score": participant.score or 0,
         "total_response_time": participant.total_response_time or 0,
         "avatar_id": participant.avatar_id or 0,
+        "avatar_url": participant.avatar_url or None,
     }
 
 

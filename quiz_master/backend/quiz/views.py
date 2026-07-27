@@ -842,6 +842,54 @@ def upload_avatar(request):
     return Response({'url': url})
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def my_answers(request, code):
+    username = request.query_params.get('username', '').strip()
+    if not username:
+        return Response({"error": "username is required"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        session = QuizSession.objects.get(code=code.strip().upper())
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+        participant = Participant.objects.get(session=session, username__iexact=username)
+    except Participant.DoesNotExist:
+        return Response({"error": "Participant not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    answer_map = {
+        ar.question_id: ar
+        for ar in participant.answers.select_related('choice').all()
+    }
+
+    # Build ordered question list safely: iterate SessionQuizSets in order,
+    # then each quiz's questions ordered by (order, id). Deduplicate by question id.
+    seen_ids = set()
+    questions = []
+    for sqs in SessionQuizSet.objects.filter(session=session).order_by('order').select_related('quiz_set'):
+        for q in sqs.quiz_set.questions.prefetch_related('choices').order_by('order', 'id'):
+            if q.id not in seen_ids:
+                seen_ids.add(q.id)
+                questions.append(q)
+
+    result = []
+    for i, q in enumerate(questions):
+        correct_choice = next((c for c in q.choices.all() if c.is_correct), None)
+        ar = answer_map.get(q.id)
+        result.append({
+            "question_number": i + 1,
+            "question_text": q.text,
+            "selected_choice_id": ar.choice_id if ar else None,
+            "selected_choice_text": ar.choice.text if ar and ar.choice_id else None,
+            "correct_choice_id": correct_choice.id if correct_choice else None,
+            "correct_choice_text": correct_choice.text if correct_choice else None,
+            "is_correct": ar.correct if ar else False,
+        })
+
+    return Response(result)
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def add_questions_to_session(request, code):

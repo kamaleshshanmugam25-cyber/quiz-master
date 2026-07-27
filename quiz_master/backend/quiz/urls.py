@@ -7,7 +7,7 @@ from .views import (
     session_participants, start_quiz, end_quiz, end_session, next_quiz_set,
     next_question, active_session, reports_quiz, check_username_availability,
     leave_session, upload_pdf, auto_create_questions_from_pdf,
-    add_questions_to_session, upload_avatar
+    add_questions_to_session, upload_avatar, my_answers
 )
 
 router = DefaultRouter()
@@ -32,6 +32,7 @@ urlpatterns = [
     path('session/<str:code>/next/', next_quiz_set),
     path('session/<str:code>/next-question/', next_question),
     path('session/<str:code>/add-questions/', add_questions_to_session),
+    path('session/<str:code>/my-answers/', my_answers),
     path('session/<str:code>/', session_quiz),   # ← MUST be last
     path('active_session/', active_session),
     path('reports/<int:quiz_id>/', reports_quiz),

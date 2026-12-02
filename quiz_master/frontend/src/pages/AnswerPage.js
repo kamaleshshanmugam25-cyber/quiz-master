@@ -1,62 +1,150 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
 import { useProfile } from "../context/ProfileContext";
 import { AVATARS } from "../assets/Avatar";
-import rocketGif from "../assets/rocket.gif";
+import { mergeParticipants } from "../realtimeParticipants";
+import { Trophy, Zap, Target, Clock } from "lucide-react";
+import VideoLoader from "../components/VideoLoader";
 
-const randomIndex = (maxExclusive) => {
-  if (
-    typeof window !== "undefined" &&
-    window.crypto &&
-    typeof window.crypto.getRandomValues === "function"
-  ) {
-    const values = new Uint32Array(1);
-    const limit = Math.floor(0xffffffff / maxExclusive) * maxExclusive;
 
-    do {
-      window.crypto.getRandomValues(values);
-    } while (values[0] >= limit);
+/* ─── Playful Floating Arcade Orbs (Matches Audience Lobby) ─── */
+function FloatingOrbs() {
+  const dots = [
+    { top: "10%", left: "12%", size: 8, tx: "10px", ty: "-14px", dur: "7s", delay: "0s", color: "#0194B4" },
+    { top: "18%", left: "84%", size: 10, tx: "-12px", ty: "10px", dur: "8.5s", delay: "1s", color: "#facc15" },
+    { top: "65%", left: "10%", size: 8, tx: "8px", ty: "12px", dur: "6.8s", delay: "0.5s", color: "#06b6d4" },
+    { top: "75%", left: "88%", size: 8, tx: "-10px", ty: "-12px", dur: "9s", delay: "2s", color: "#01738D" },
+    { top: "42%", left: "6%", size: 7, tx: "6px", ty: "-8px", dur: "7.5s", delay: "1.8s", color: "#f59e0b" },
+    { top: "50%", left: "92%", size: 9, tx: "-8px", ty: "10px", dur: "8s", delay: "0.8s", color: "#3b82f6" },
+    { top: "85%", left: "40%", size: 7, tx: "12px", ty: "-10px", dur: "7.2s", delay: "1.5s", color: "#10b981" },
+    { top: "12%", left: "50%", size: 7, tx: "-10px", ty: "8px", dur: "6.5s", delay: "2.2s", color: "#F4BE38" },
+  ];
+  return (
+    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0, overflow: "hidden" }}>
+      {dots.map((d, i) => (
+        <div
+          key={i}
+          style={{
+            position: "absolute",
+            top: d.top,
+            left: d.left,
+            width: d.size,
+            height: d.size,
+            borderRadius: "50%",
+            background: d.color,
+            boxShadow: `0 0 14px ${d.color}`,
+            opacity: 0.45,
+            animation: `floatOrb_${i} ${d.dur} ${d.delay} ease-in-out infinite alternate`,
+          }}
+        />
+      ))}
+      <style>{`
+        ${dots.map((d, i) => `
+          @keyframes floatOrb_${i} {
+            0% { transform: translate(0, 0) scale(0.9); }
+            100% { transform: translate(${d.tx}, ${d.ty}) scale(1.15); }
+          }
+        `).join("")}
+      `}</style>
+    </div>
+  );
+}
 
-    return values[0] % maxExclusive;
-  }
+/* ─── Starfield background (matches ResultPage) ─── */
+const StarField = () => (
+  <style>{`
+    @keyframes pulseRing {
+      0%{transform:scale(1);opacity:0.8}
+      100%{transform:scale(1.6);opacity:0}
+    }
+    @keyframes slideUp {
+      from{transform:translateY(16px);opacity:0}
+      to{transform:translateY(0);opacity:1}
+    }
+    @keyframes floatEmoji {
+      0% { transform: translateY(0) scale(0.7); opacity: 1; }
+      50% { transform: translateY(-35px) scale(1.25) rotate(5deg); opacity: 0.95; }
+      100% { transform: translateY(-75px) scale(1.4) rotate(-5deg); opacity: 0; }
+    }
+    @keyframes avatarBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px) scale(1.02); }
+    }
+    @keyframes avatarUrgent {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-6deg); }
+      75% { transform: rotate(6deg); }
+    }
+    @keyframes cardPop {
+      0% { transform: scale(0.97); }
+      60% { transform: scale(1.02); }
+      100% { transform: scale(1.0); }
+    }
+    @media (max-width: 540px) {
+      .ans-page-inner { padding: 14px 12px 28px !important; }
+      .ans-dock { padding: 12px 14px !important; gap: 10px !important; }
+      .ans-dock-stats {
+        width: 100% !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        padding-top: 8px !important;
+        border-top: 1px solid rgba(1, 148, 180, 0.14) !important;
+      }
+      .ans-q-card { padding: 20px 16px !important; }
+      .ans-emoji-pad { padding: 10px 12px !important; }
+    }
+  `}</style>
+);
 
-  return Math.floor(Math.random() * maxExclusive);
-};
+/* ─── Shared page wrapper ─── */
+const PageWrap = ({ children, style }) => (
+  <div
+    style={{
+      minHeight: "100vh",
+      background: "radial-gradient(circle at 12% 18%, rgba(1, 148, 180, 0.10) 0%, transparent 44%), radial-gradient(circle at 88% 14%, rgba(244, 190, 56, 0.14) 0%, transparent 42%), linear-gradient(160deg, #F8FAFC 0%, #E6F7FA 55%, #FFF8E6 100%)",
+      position: "relative",
+      fontFamily: "'DM Sans', 'Inter', -apple-system, sans-serif",
+      color: "#172B3A",
+      overflowX: "hidden",
+      ...style,
+    }}
+  >
+    <FloatingOrbs />
+    <StarField />
+    <div className="ans-page-inner" style={{ position: "relative", zIndex: 1, padding: "18px 16px 36px", maxWidth: 660, margin: "0 auto" }}>
+      {children}
+    </div>
+  </div>
+);
 
-const shuffleChoices = (choices = []) => {
-  const seenChoiceIds = new Set();
-  const shuffled = choices.reduce((uniqueChoices, choice, originalIndex) => {
-    const choiceKey = choice?.id ?? `${choice?.text || ""}-${originalIndex}`;
-    if (seenChoiceIds.has(choiceKey)) return uniqueChoices;
-    seenChoiceIds.add(choiceKey);
-    uniqueChoices.push({ ...choice, originalIndex });
-    return uniqueChoices;
-  }, []);
-
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = randomIndex(i + 1);
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-
-  const mapping = {};
-  shuffled.forEach((choice, shuffledIndex) => {
-    mapping[shuffledIndex] = choice.id;
-  });
-
-  return { shuffled, mapping };
-};
+/* ─── Glass card ─── */
+const GlassCard = ({ children, style }) => (
+  <div
+    style={{
+      background: "rgba(255, 255, 255, 0.94)",
+      backdropFilter: "blur(12px)",
+      border: "2px solid #c7d2fe",
+      borderRadius: 22,
+      boxShadow: "0 10px 32px rgba(99, 102, 241, 0.08)",
+      ...style,
+    }}
+  >
+    {children}
+  </div>
+);
 
 export default function AnswerPage() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [shuffledChoices, setShuffledChoices] = useState([]);
-  const [choiceMapping, setChoiceMapping] = useState({}); // Maps shuffled index to original choice ID
+  const [choiceMapping, setChoiceMapping] = useState({});
   const [selectedChoice, setSelectedChoice] = useState(null);
   const [timeLeft, setTimeLeft] = useState(0);
-  const [phase, setPhase] = useState("waiting"); // waiting, question, reveal, scoreboard
+  const [phase, setPhase] = useState("waiting");
   const [counts, setCounts] = useState({});
   const [participants, setParticipants] = useState([]);
   const [ws, setWs] = useState(null);
@@ -66,80 +154,184 @@ export default function AnswerPage() {
   const [accessDenied, setAccessDenied] = useState(false);
   const [accessMessage, setAccessMessage] = useState("");
   const [sessionInfo, setSessionInfo] = useState(null);
-  const [leaderboardData, setLeaderboardData] = useState([]);
   const [quizStarted, setQuizStarted] = useState(false);
+  const [hasStartedRound, setHasStartedRound] = useState(false);
+  const [floatingEmojis, setFloatingEmojis] = useState([]);
+  const [lastReaction, setLastReaction] = useState(null);
+  const [lockedBonus, setLockedBonus] = useState(0);
+  const [lockedResponseTime, setLockedResponseTime] = useState(null);
+  const [questionEpoch, setQuestionEpoch] = useState(0);
+  const [leaderboard, setLeaderboard] = useState([]);
   const timerRef = useRef(null);
+  const timedLeaderboardRefreshRef = useRef(null);
+  const phaseRef = useRef("waiting");
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
-  const playerName = sessionStorage.getItem("playerName");
+
+  const setPhaseSafe = (nextPhase) => {
+    phaseRef.current = nextPhase;
+    setPhase(nextPhase);
+  };
+
+  const clearTimedLeaderboard = () => {
+    if (timedLeaderboardRefreshRef.current) {
+      clearTimeout(timedLeaderboardRefreshRef.current);
+      timedLeaderboardRefreshRef.current = null;
+    }
+  };
+  const getStoredPlayerName = () => {
+    try {
+      const scopedKey = `playerName_${String(sessionCode || "").trim()}`;
+      return (
+        sessionStorage.getItem(scopedKey) ||
+        localStorage.getItem(scopedKey) ||
+        sessionStorage.getItem("playerName") ||
+        localStorage.getItem("playerName") ||
+        ""
+      ).trim();
+    } catch {
+      return "";
+    }
+  };
+
+  const getParticipantShuffleIdentity = () => {
+    try {
+      const normalizedSessionCode = String(sessionCode || "").trim();
+      const shuffleIdentityKey = `shuffle_identity_${normalizedSessionCode}`;
+      let shuffleIdentity = localStorage.getItem(shuffleIdentityKey);
+
+      if (!shuffleIdentity) {
+        shuffleIdentity =
+          (window.crypto?.randomUUID && window.crypto.randomUUID()) ||
+          `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        localStorage.setItem(shuffleIdentityKey, shuffleIdentity);
+      }
+
+      return [
+        getStoredPlayerName().toLowerCase(),
+        localStorage.getItem(`joined_token_${normalizedSessionCode}`) || "",
+        sessionStorage.getItem(`selectedAvatar_${normalizedSessionCode}`) ||
+          sessionStorage.getItem("selectedAvatar") ||
+          "",
+        shuffleIdentity,
+      ].join("::");
+    } catch {
+      return `${getStoredPlayerName().toLowerCase()}::${playerName || "anonymous"}`;
+    }
+  };
+
+  const playerName = getStoredPlayerName();
   const profile = useProfile();
   const [profileRerenderTick, setProfileRerenderTick] = useState(0);
   const [currentUsername, setCurrentUsername] = useState("");
 
-  // Function to fetch leaderboard data
-  const fetchLeaderboardData = async () => {
-    try {
-      const response = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
-      const participants = response.data;
-      
-      // Sort participants by score (descending) and then by total_response_time (ascending for tie-break)
-      const sortedParticipants = participants.sort((a, b) => {
-        if (b.score !== a.score) {
-          return b.score - a.score;
-        }
-        return a.total_response_time - b.total_response_time;
-      });
-      
-      setLeaderboardData(sortedParticipants);
-    } catch (error) {
-      console.error("Error fetching leaderboard data:", error);
-    }
+// fetchLeaderboardData removed as participant doesn't see leaderboard
+
+  const hashString = (value) => {
+    let hash = 2166136261;
+    String(value).split("").forEach((char) => {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    });
+    return hash >>> 0;
   };
 
-  // Access control check
+  const getQuestionShuffleKey = (question) => {
+    if (!question) return "";
+    const choiceFingerprint = (question.choices || [])
+      .map((choice, index) => [
+        index,
+        choice.id ?? "",
+        choice.text ?? "",
+        choice.image ?? "",
+        choice.is_correct ? "1" : "0",
+      ].join(":"))
+      .join("|");
+
+    return [
+      question.id ?? "",
+      question.text ?? "",
+      question.image ?? "",
+      question.timer_seconds ?? question.time_limit ?? "",
+      choiceFingerprint,
+    ].join("::");
+  };
+
+  const shuffleChoices = (choices = [], question) => {
+    const choicesWithIndex = choices.map((choice, index) => ({ ...choice, originalIndex: index }));
+    const seedInput = [
+      "participant-choice-order",
+      String(sessionCode || "").trim(),
+      getParticipantShuffleIdentity(),
+      getQuestionShuffleKey(question),
+    ].join("::");
+    let random = hashString(seedInput) || 1;
+    const seededRandom = () => {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      return random / 4294967296;
+    };
+    const shuffled = [...choicesWithIndex];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(seededRandom() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    if (shuffled.length > 2 && shuffled.every((choice, index) => choice.originalIndex === index)) {
+      const offset = 1 + (hashString(`${seedInput}::offset`) % (shuffled.length - 1));
+      shuffled.push(...shuffled.splice(0, offset));
+    }
+
+    const mapping = {};
+    shuffled.forEach((choice, shuffledIndex) => {
+      mapping[shuffledIndex] = choice.id;
+    });
+    return { shuffled, mapping };
+  };
+
   useEffect(() => {
     const checkAccess = async () => {
-      // Check if required session data exists
       const sessionId = sessionStorage.getItem("sessionId");
       const playerName = sessionStorage.getItem("playerName");
       const selectedAvatar = sessionStorage.getItem("selectedAvatar");
-
       if (!sessionId || !playerName || selectedAvatar === null) {
         setAccessDenied(true);
         setAccessMessage("Missing session information. Please join the session first.");
         return;
       }
-
-      // Check if session code matches stored session ID
       if (sessionId !== sessionCode) {
         setAccessDenied(true);
         setAccessMessage("Session mismatch. Please join the correct session.");
         return;
       }
-
-      // Check if user has already joined this session
       const joinedToken = localStorage.getItem(`joined_token_${sessionCode}`);
       if (!joinedToken) {
         setAccessDenied(true);
         setAccessMessage("You haven't joined this session. Please join first.");
         return;
       }
-
-      // Check if quiz has already started and if user is allowed to join
+      if (sessionStorage.getItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`)) {
+        setAccessDenied(true);
+        setAccessMessage("__SESSION_ENDED__");
+        return;
+      }
       try {
         const response = await axios.get(apiUrl(`api/session/${sessionCode}/`));
         const sessionData = response.data;
         setSessionInfo(sessionData);
-
+        if (sessionData.ended || sessionData.status === "ended") {
+          setAccessDenied(true);
+          setAccessMessage("__SESSION_ENDED__");
+          return;
+        }
         if (sessionData.started) {
-          // Check if user is already a participant
-          const isParticipant = sessionData.participants &&
-            sessionData.participants.some(p => p.username === playerName);
-
-          if (!isParticipant) {
+          const hasToken = localStorage.getItem(`joined_token_${sessionCode}`);
+          const isParticipant =
+            sessionData.participants &&
+            sessionData.participants.some((p) => p.username?.trim().toLowerCase() === playerName?.trim().toLowerCase());
+          if (!isParticipant && !hasToken) {
             setAccessDenied(true);
-            setAccessMessage("The quiz has already started. New participants cannot join.");
+            setAccessMessage("The quiz session is in progress. Please enter your name to join.");
             return;
           }
         }
@@ -150,37 +342,27 @@ export default function AnswerPage() {
         return;
       }
     };
-
     checkAccess();
   }, [sessionCode]);
 
   useEffect(() => {
-    // Don't proceed if access is denied or if we haven't completed access validation yet
-    if (accessDenied || sessionInfo === null) {
-      return;
-    }
-
+    if (accessDenied) return;
     const token = localStorage.getItem("authToken");
 
     const connectWebSocket = () => {
-      if (isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) {
-        return;
-      }
-
+      if (isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) return;
       const wsAddress = wsUrl(`ws/quiz/${sessionCode}/`);
       const websocket = new WebSocket(wsAddress);
       isConnectingRef.current = true;
 
       websocket.onopen = () => {
-        console.log("WebSocket connected in AnswerPage");
         setWsConnected(true);
-        // Join the session
-        const selectedAvatar = parseInt(sessionStorage.getItem(`selectedAvatar_${sessionCode}`) || sessionStorage.getItem("selectedAvatar") || "0");
-        websocket.send(JSON.stringify({
-          action: 'join',
-          username: playerName,
-          avatar_id: selectedAvatar
-        }));
+        const selectedAvatar = parseInt(
+          sessionStorage.getItem(`selectedAvatar_${sessionCode}`) ||
+          sessionStorage.getItem("selectedAvatar") || "0"
+        );
+        websocket.send(JSON.stringify({ action: "join", username: playerName, avatar_id: selectedAvatar }));
+        websocket.send(JSON.stringify({ action: "get_state", username: playerName }));
       };
 
       websocket.onmessage = (event) => {
@@ -192,78 +374,139 @@ export default function AnswerPage() {
             data = event.data;
           }
         } catch (e) {
-          console.warn("Received non-JSON WebSocket message in AnswerPage:", event?.data);
-          return; // Ignore malformed payloads safely
+          return;
         }
-        if (!data || typeof data !== "object") {
-          return; // Ignore null/empty messages
-        }
-        console.log("WebSocket message received in AnswerPage:", data);
+        if (!data || typeof data !== "object") return;
 
-        if (data.type === 'question') {
-          console.log("Question received:", data.question);
-          setCurrentQuestion(data.question);
-          setQuizStarted(true); // Mark quiz as started when first question arrives
+        const refreshStandings = () => {
+          clearTimedLeaderboard();
+          fetchLeaderboard();
+          timedLeaderboardRefreshRef.current = setTimeout(() => {
+            fetchLeaderboard();
+          }, 400);
+        };
 
-          // Shuffle choices for this participant
-          const { shuffled, mapping } = shuffleChoices(data.question.choices);
+        const applyLiveQuestion = (questionObj, remainingSec, { isAnswered = false } = {}) => {
+          clearTimedLeaderboard();
+          setCurrentQuestion(questionObj);
+          setQuizStarted(true);
+          setHasStartedRound(true);
+          const { shuffled, mapping } = shuffleChoices(questionObj.choices, questionObj);
           setShuffledChoices(shuffled);
           setChoiceMapping(mapping);
-
-          setTimeLeft(data.expires_in);
-          setPhase("question");
+          setTimeLeft(Math.max(0, Number(remainingSec) || 0));
+          setQuestionEpoch((prev) => prev + 1);
           setSelectedChoice(null);
-          setAnswered(false);
+          setAnswered(Boolean(isAnswered));
           setStartTime(Date.now());
           setCounts({});
-        } else if (data.type === 'question_closed') {
-          console.log("Question closed, showing reveal");
-          // Do not reveal yet; wait for audience to confirm reveal
-          setPhase("waiting");
-          setCounts(data.counts);
-        } else if (data.type === 'correct_revealed') {
-          // Audience has shown the correct answer; reveal simultaneously on players
-          setPhase('reveal');
-          // After 5 seconds, we expect leaderboard next
-          setTimeout(() => {
-            // If leaderboard_shown comes, that will reset to waiting; otherwise keep state until next event
-          }, 5000);
-        } else if (data.type === 'graph_update') {
-          setCounts(data.counts);
-        } else if (data.type === 'next_question') {
-          setPhase("waiting");
-          setCurrentQuestion(null);
-          // Fetch updated leaderboard data when moving to next question
-          fetchLeaderboardData();
-        } else if (data.type === 'leaderboard_shown') {
-          // Leaderboard is visible on audience; transition player back to waiting for next question
-          setPhase('waiting');
-          // Fetch updated leaderboard data when leaderboard is shown
-          fetchLeaderboardData();
-        } else if (data.type === 'quiz_ended') {
-          navigate(`/result/${sessionCode}`);
-        } else if (data.type === 'session_ended' || data.type === 'session_finished') {
-          if (wsRef.current) {
-            try { wsRef.current.close(1000, 'final'); } catch { }
+          setLockedBonus(0);
+          setLockedResponseTime(null);
+          setLastReaction(null);
+          setPhaseSafe("question");
+        };
+
+        if (data.type === "question" && data.question) {
+          const durationSec = Number(data.expires_in) || Number(data.question?.timer_seconds) || Number(data.question?.time_limit) || 20;
+          applyLiveQuestion(data.question, durationSec);
+        } else if (data.type === "sync_state" || data.type === "current_state") {
+          const serverStatus = data.status || data.state || "";
+          if (serverStatus === "ended") {
+            sessionStorage.setItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`, "true");
+            if (wsRef.current) { try { wsRef.current.close(1000, "final"); } catch {} }
+            navigate(`/result/${sessionCode}`);
+            return;
           }
+          if (serverStatus === "question" && data.question) {
+            const remaining = Number(data.expires_in) || Number(data.timer_remaining) || Number(data.question?.timer_seconds) || 20;
+            applyLiveQuestion(data.question, remaining, { isAnswered: Boolean(data.answered) });
+          } else if (serverStatus === "answer_reveal" || serverStatus === "closed") {
+            if (data.question) {
+              setCurrentQuestion(data.question);
+              const { shuffled, mapping } = shuffleChoices(data.question.choices, data.question);
+              setShuffledChoices(shuffled);
+              setChoiceMapping(mapping);
+            }
+            setQuizStarted(true);
+            setHasStartedRound(true);
+            setTimeLeft(0);
+            if (data.counts) setCounts(data.counts);
+            if (data.answered) setAnswered(true);
+            setPhaseSafe(serverStatus === "answer_reveal" ? "reveal" : "closed");
+            refreshStandings();
+          } else if (serverStatus === "leaderboard") {
+            setQuizStarted(true);
+            setHasStartedRound(true);
+            setTimeLeft(0);
+            setPhaseSafe("leaderboard");
+            refreshStandings();
+          } else if (data.session_active || serverStatus === "active") {
+            setQuizStarted(true);
+          }
+          fetchLeaderboard();
+        } else if (data.type === "quiz_started") {
+          setQuizStarted(true);
+          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ action: "get_state", username: playerName }));
+          }
+        } else if (data.type === "participant_join" || data.type === "participant_joined" || data.type === "lobby_update" || data.type === "participant_count" || data.type === "score_update") {
+          fetchLeaderboard();
+        } else if (data.type === "question_closed") {
+          setTimeLeft(0);
+          setHasStartedRound(true);
+          if (data.counts) setCounts(data.counts);
+          setPhaseSafe("closed");
+          refreshStandings();
+        } else if (data.type === "correct_revealed") {
+          setTimeLeft(0);
+          setHasStartedRound(true);
+          if (data.question) setCurrentQuestion(data.question);
+          if (data.counts) setCounts(data.counts);
+          setPhaseSafe("reveal");
+          refreshStandings();
+        } else if (data.type === "graph_update") {
+          setCounts(data.counts);
+        } else if (data.type === "next_question") {
+          setTimeLeft(0);
+          setQuizStarted(true);
+          setHasStartedRound(true);
+          setPhaseSafe("waiting");
+          setCurrentQuestion(null);
+          setSelectedChoice(null);
+          setAnswered(false);
+          setLockedBonus(0);
+          setLockedResponseTime(null);
+          setLastReaction(null);
+          refreshStandings();
+        } else if (data.type === "leaderboard_shown") {
+          setTimeLeft(0);
+          setQuizStarted(true);
+          setHasStartedRound(true);
+          setPhaseSafe("leaderboard");
+          refreshStandings();
+        } else if (
+          data.type === "quiz_ended" ||
+          data.type === "session_ended" ||
+          data.type === "session_finished" ||
+          data.type === "end_session" ||
+          data.type === "end_quiz" ||
+          data.action === "end_session" ||
+          data.action === "end_quiz" ||
+          (data.type === "host_update" && (data.status === "session_ended" || data.status === "quiz_ended" || data.status === "ended"))
+        ) {
+          sessionStorage.setItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`, "true");
+          if (wsRef.current) { try { wsRef.current.close(1000, "final"); } catch {} }
           navigate(`/result/${sessionCode}`);
-        } else if (data.type === 'join_denied') {
-          console.log("Join denied:", data.message);
+        } else if (data.type === "join_denied") {
           setAccessDenied(true);
           setAccessMessage(data.message || "Access denied. Please join through the proper flow.");
-          if (wsRef.current) {
-            wsRef.current.close();
-          }
+          if (wsRef.current) wsRef.current.close();
         }
       };
 
-      websocket.onerror = (error) => {
-        console.error("WebSocket error in AnswerPage:", error);
-        setWsConnected(false);
-      };
+      websocket.onerror = () => setWsConnected(false);
 
       websocket.onclose = (event) => {
-        console.log("WebSocket disconnected in AnswerPage");
         setWsConnected(false);
         isConnectingRef.current = false;
         if (event.code !== 1000) {
@@ -291,13 +534,12 @@ export default function AnswerPage() {
           const validate = await axios.get(apiUrl(`api/validate-pin/${sessionCode}/`));
           session = validate?.data?.valid ? { started: true } : { started: false };
         }
-
-        if (session.started && session.current_quiz_set) {
-          console.log("Session is already started, setting up for questions");
-          setPhase("waiting");
-        } else if (!session.started) {
-          console.log("Session not started yet, waiting...");
-          setPhase("waiting");
+        if (session?.ended || session?.status === "ended" || session?.state === "ended") {
+          sessionStorage.setItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`, "true");
+          if (wsRef.current) { try { wsRef.current.close(1000, "final"); } catch {} }
+          navigate(`/result/${sessionCode}`);
+        } else if (session?.started && phaseRef.current === "waiting") {
+          setQuizStarted(true);
         }
       } catch (error) {
         console.error("Failed to check session status:", error);
@@ -307,699 +549,1138 @@ export default function AnswerPage() {
     connectWebSocket();
     checkSessionStatus();
 
-    return () => {
-      if (wsRef.current) {
-        wsRef.current.close(1000, "Leaving page");
-        wsRef.current = null;
-      }
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
+    let bc = null;
+    const normCode = String(sessionCode || "").trim().toUpperCase();
+    try {
+      bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || "")}`);
+      bc.onmessage = (ev) => {
+        try {
+          const data = ev?.data;
+          if (!data) return;
+          if (
+            data.type === "session_ended" ||
+            data.type === "quiz_ended" ||
+            data.type === "end_session" ||
+            data.type === "end_quiz" ||
+            data.action === "end_session" ||
+            data.action === "end_quiz" ||
+            data.status === "ended"
+          ) {
+            sessionStorage.setItem(`session_ended_${normCode}`, "true");
+            if (wsRef.current) { try { wsRef.current.close(1000, "final"); } catch {} }
+            navigate(`/result/${sessionCode}`);
+          }
+        } catch {}
+      };
+    } catch {}
+
+    const onStorage = (e) => {
+      try {
+        if (
+          (e.key === "session_ended_code" && String(e.newValue || "").trim().toUpperCase() === normCode) ||
+          (e.key === `session_ended_${normCode}` && e.newValue === "true") ||
+          (e.key === `active_ended_${sessionCode}` && e.newValue === "true")
+        ) {
+          sessionStorage.setItem(`session_ended_${normCode}`, "true");
+          if (wsRef.current) { try { wsRef.current.close(1000, "final"); } catch {} }
+          navigate(`/result/${sessionCode}`);
+        }
+      } catch {}
     };
-  }, [sessionCode, playerName, navigate, accessDenied, sessionInfo]);
+    window.addEventListener("storage", onStorage);
 
-  // Effect to fetch leaderboard data when phase changes to waiting (only after quiz has started)
-  useEffect(() => {
-    if (phase === "waiting" && quizStarted) {
-      fetchLeaderboardData();
-    }
-  }, [phase, quizStarted]);
+    return () => {
+      if (bc) try { bc.close(); } catch {}
+      window.removeEventListener("storage", onStorage);
+      clearTimedLeaderboard();
+      if (wsRef.current) { wsRef.current.close(1000, "Leaving page"); wsRef.current = null; }
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [sessionCode, playerName, navigate, accessDenied]);
 
-  // Get current username helper
+  // Removed fetchLeaderboardData effect
+
   const getCurrentUsername = () => {
     try {
       const key = `playerName_${String(sessionCode || "").trim()}`;
-      const fromScopedLocal = localStorage.getItem(key);
-      const fromScopedSession = sessionStorage.getItem(key);
-      const fromGenericLocal = localStorage.getItem("playerName");
-      const fromGenericSession = sessionStorage.getItem("playerName");
-      return (fromScopedLocal || fromScopedSession || fromGenericLocal || fromGenericSession || "").trim();
-    } catch {
-      return "";
-    }
+      return (
+        localStorage.getItem(key) ||
+        sessionStorage.getItem(key) ||
+        localStorage.getItem("playerName") ||
+        sessionStorage.getItem("playerName") || ""
+      ).trim();
+    } catch { return ""; }
   };
 
-  // Get user profile data helper (matches pattern from ResultPage and AudienceDisplay)
-  const getUserProfileData = (username, avatarId = 0) => {
-    const current = getCurrentUsername();
-    const v = (typeof window !== "undefined" && localStorage.getItem("profile_version")) || "0";
-    const session = String(sessionCode || "").trim();
-
-    // Only attempt to read local custom image for the current device's user
-    if (String(username) === String(current)) {
-      // First check ProfileContext state (most up-to-date)
-      if (profile?.profileImage) {
-        return { type: "image", src: profile.profileImage };
-      }
-
-      // Then check storage keys (in order of specificity)
-      const storageKeys = [
-        `profileImage_${session}_${current}`,
-        `profileImage_${session}`,
-        "profileImage"
-      ];
-
-      for (const key of storageKeys) {
-        try {
-          const dataUrl = sessionStorage.getItem(key) || localStorage.getItem(key);
-          if (dataUrl) return { type: "image", src: dataUrl };
-        } catch {}
-      }
-
-      // If no image, use avatar from context or provided avatarId
-      const finalAvatarId = profile?.selectedAvatar ?? avatarId ?? 0;
-      return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(finalAvatarId || 0) % AVATARS.length]}?v=${v}` };
+const getUserProfileData = (username, avatarId = 0, avatarUrl = null) => {
+  // Always prefer server-side avatar_url first (gallery uploads)
+  if (avatarUrl && typeof avatarUrl === "string") {
+    return { type: "image", src: avatarUrl };
+  }
+  const current = getCurrentUsername();
+  const v = (typeof window !== "undefined" && localStorage.getItem("profile_version")) || "0";
+  const session = String(sessionCode || "").trim();
+  if (String(username) === String(current)) {
+    if (profile?.profileImage) return { type: "image", src: profile.profileImage };
+    const storageKeys = [`profileImage_${session}_${current}`, `profileImage_${session}`, "profileImage"];
+    for (const key of storageKeys) {
+      try {
+        const dataUrl = sessionStorage.getItem(key) || localStorage.getItem(key);
+        if (dataUrl) return { type: "image", src: dataUrl };
+      } catch {}
     }
+    const finalAvatarId = profile?.selectedAvatar ?? avatarId ?? 0;
+    return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(finalAvatarId || 0) % AVATARS.length]}?v=${v}` };
+  }
+  return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(avatarId || 0) % AVATARS.length]}?v=${v}` };
+};
 
-    // For other users, use their avatar_id
-    return { type: "avatar", src: `${process.env.PUBLIC_URL}${AVATARS[(avatarId || 0) % AVATARS.length]}?v=${v}` };
-  };
+  useEffect(() => { setCurrentUsername(getCurrentUsername()); }, [sessionCode]);
 
-  // Initialize current username
   useEffect(() => {
-    const username = getCurrentUsername();
-    setCurrentUsername(username);
-  }, [sessionCode]);
-
-  // Listen for profile updates
-  useEffect(() => {
-    const handleProfileUpdated = () => {
-      setProfileRerenderTick((v) => v + 1);
-    };
+    const handleProfileUpdated = () => setProfileRerenderTick((v) => v + 1);
     window.addEventListener("profile:updated", handleProfileUpdated);
     return () => window.removeEventListener("profile:updated", handleProfileUpdated);
   }, []);
 
   useEffect(() => {
-    if (phase === "question" && timeLeft > 0) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timerRef.current);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (phase !== "question") return;
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+  }, [phase, currentQuestion?.id, questionEpoch]);
 
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+  // Fetch Leaderboard participants
+  const fetchLeaderboard = useCallback(async () => {
+    if (!sessionCode) return;
+    try {
+      const res = await axios.get(apiUrl(`api/session/${sessionCode}/participants/`));
+      if (res.data && Array.isArray(res.data)) {
+        const sorted = res.data.slice().sort(
+          (a, b) => (b.score || 0) - (a.score || 0) || (a.total_response_time || 0) - (b.total_response_time || 0)
+        );
+        setLeaderboard(sorted);
       }
-    };
-  }, [phase, timeLeft]);
+    } catch (e) {
+      // ignore
+    }
+  }, [sessionCode]);
+
+  useEffect(() => {
+    fetchLeaderboard();
+    // Throttle polling: WebSocket provides real-time score updates, gentle fallback sync
+    const interval = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        return; // WebSocket delivers instant live score updates
+      }
+      fetchLeaderboard();
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [fetchLeaderboard]);
+
+  const handleSendReaction = (emojiChar) => {
+    const id = Date.now() + Math.random();
+    setFloatingEmojis((prev) => [...prev, { id, emoji: emojiChar, x: (Math.random() - 0.5) * 60 }]);
+    setLastReaction(emojiChar);
+    setTimeout(() => {
+      setFloatingEmojis((prev) => prev.filter((item) => item.id !== id));
+    }, 1500);
+
+    const activeWs = wsRef.current;
+    if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+      activeWs.send(JSON.stringify({
+        action: "emoji_reaction",
+        username: (playerName || "").trim() || "Player",
+        emoji: emojiChar,
+      }));
+    }
+  };
 
   const handleAnswer = (shuffledIndex) => {
-    if (answered || phase !== "question") return;
-
-    // Map shuffled index back to original choice ID
+    if (answered || phaseRef.current !== "question") return;
     const originalChoiceId = choiceMapping[shuffledIndex];
-    if (originalChoiceId === undefined || originalChoiceId === null) return;
-
+    if (!originalChoiceId) return;
+    const responseTime = Math.max(0, Date.now() - (startTime || Date.now()));
     setSelectedChoice(originalChoiceId);
+    setLockedResponseTime(Number((responseTime / 1000).toFixed(1)));
     setAnswered(true);
-
-    const responseTime = Date.now() - startTime;
-
-    if (ws && wsConnected) {
-      ws.send(JSON.stringify({
-        action: 'answer',
+    const activeWs = wsRef.current;
+    if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+      activeWs.send(JSON.stringify({
+        action: "answer",
         username: playerName,
         question_id: currentQuestion.id,
         selected_choice_id: originalChoiceId,
-        response_time_ms: responseTime
+        response_time_ms: responseTime,
       }));
     }
   };
 
   const handleAnswerClick = (idx) => handleAnswer(idx);
   const handleAnswerTouch = (idx, e) => {
-    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
     handleAnswer(idx);
   };
 
   const getCorrectChoice = () => {
     if (!currentQuestion) return null;
-    return currentQuestion.choices.find(choice => choice.is_correct);
+    return currentQuestion.choices.find((c) => c.is_correct);
   };
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
-  // Show quiz-in-progress UI if access is denied (unauthorized access to answer page)
-  if (accessDenied) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-        <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 w-full max-w-md">
-          <div className="w-20 h-20 mx-auto mb-4 bg-red-100 rounded-full flex items-center justify-center">
-            <span className="text-2xl">🔒</span>
-          </div>
-          <h2 className="text-2xl font-bold text-gray-800 mb-3">
-            Access Restricted
-          </h2>
-          <p className="text-gray-600 mb-6 leading-relaxed">
-            {accessMessage}
-          </p>
-          <button
-            onClick={() => navigate("/")}
-            className="w-full py-4 px-6 bg-gradient-to-r from-purple-500 to-blue-500 text-white font-semibold rounded-2xl shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200"
+  /* ─── Executive Choice Card Themes ─── */
+  const PLAYFUL_CHOICE_THEMES = [
+    {
+      label: "A",
+      glyph: "▲",
+      badgeBg: "linear-gradient(135deg, #ef4444 0%, #DC2626 100%)",
+      border: "#fca5a5",
+      borderSelected: "#ef4444",
+      bgHover: "#fef2f2",
+      bgSelected: "#fee2e2",
+      glow: "rgba(239, 68, 68, 0.35)",
+      checkBg: "#ef4444"
+    },
+    {
+      label: "B",
+      glyph: "◆",
+      badgeBg: "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
+      border: "#bfdbfe",
+      borderSelected: "#3b82f6",
+      bgHover: "#eff6ff",
+      bgSelected: "#dbeafe",
+      glow: "rgba(59, 130, 246, 0.35)",
+      checkBg: "#2563eb"
+    },
+    {
+      label: "C",
+      glyph: "●",
+      badgeBg: "linear-gradient(135deg, #facc15 0%, #eab308 100%)",
+      border: "#0194B4",
+      borderSelected: "#ca8a04",
+      bgHover: "#fefce8",
+      bgSelected: "#fef9c3",
+      glow: "rgba(250, 204, 21, 0.40)",
+      checkBg: "#ca8a04"
+    },
+    {
+      label: "D",
+      glyph: "■",
+      badgeBg: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+      border: "#a7f3d0",
+      borderSelected: "#10b981",
+      bgHover: "#ecfdf5",
+      bgSelected: "#d1fae5",
+      glow: "rgba(16, 185, 129, 0.35)",
+      checkBg: "#059669"
+    }
+  ];
+
+  /* ─── Avatar bubble ─── */
+const AvatarBubble = ({ username, avatarId = 0, avatarUrl = null, size = 40 }) => {
+  // Use server avatar_url first, fall back to local profile, then preset avatar
+  let src;
+  if (avatarUrl && typeof avatarUrl === "string") {
+    src = avatarUrl;
+  } else {
+    const pd = getUserProfileData(username, avatarId);
+    src = pd.src;
+  }
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: "50%", overflow: "hidden",
+      border: "2px solid rgba(255,255,255,0.3)",
+      background: "rgba(255,255,255,0.1)", flexShrink: 0,
+      display: "flex", alignItems: "center", justifyContent: "center",
+    }}>
+      <img src={src} alt="avatar" key={profileRerenderTick}
+        style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+    </div>
+  );
+};
+    
+  /* ─── Playful Gaming Top Bar Helper (Audience Style, no outer container) ─── */
+  const renderEmojiPad = () => (
+    <div className="ans-emoji-pad" style={{
+      marginTop: 16,
+      padding: "10px 18px",
+      background: "#ffffff",
+      border: "1px solid rgba(15, 23, 42, 0.08)",
+      borderRadius: 18,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      boxShadow: "0 2px 10px rgba(15, 23, 42, 0.03)",
+      position: "relative",
+    }}>
+      <div style={{ position: "absolute", top: -10, left: "50%", transform: "translateX(-50%)", pointerEvents: "none", zIndex: 30 }}>
+        {floatingEmojis.map((item) => (
+          <span
+            key={item.id}
+            style={{
+              position: "absolute",
+              fontSize: 26,
+              left: item.x,
+              bottom: 0,
+              animation: "floatEmoji 1.5s ease-out forwards",
+              filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.2))",
+            }}
           >
-            Return to Home
+            {item.emoji}
+          </span>
+        ))}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+        {["🔥", "👏", "💡", "🚀", "🤯", "🎯"].map((emoji) => (
+          <button
+            key={emoji}
+            onClick={() => handleSendReaction(emoji)}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 12,
+              border: "1px solid #e2e8f0",
+              background: "#f8fafc",
+              fontSize: 19,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transition: "transform 0.15s, background 0.15s",
+              outline: "none",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = "scale(1.2)";
+              e.currentTarget.style.background = "#F7FAFC";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = "scale(1)";
+              e.currentTarget.style.background = "#f8fafc";
+            }}
+          >
+            {emoji}
           </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderTopBar = () => (
+    <div style={{
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: "4px 4px",
+      background: "transparent",
+      marginBottom: 14,
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{
+          width: 8, height: 8, borderRadius: "50%",
+          background: wsConnected ? "#10b981" : "#f59e0b",
+          boxShadow: wsConnected ? "0 0 8px #10b981" : "none"
+        }} />
+        <div style={{
+          background: "linear-gradient(135deg, #E6F7FA 0%, #F4BE38 100%)",
+          border: "2px solid #0194B4",
+          borderRadius: 10,
+          padding: "4px 12px",
+          boxShadow: "0 2px 8px rgba(1, 148, 180, 0.20)"
+        }}>
+          <span style={{ fontFamily: "'DM Mono', monospace", fontSize: 13, fontWeight: 900, color: "#172B3A", letterSpacing: 1.5 }}>
+            #{sessionCode}
+          </span>
         </div>
       </div>
-    );
-  }
-
-  if (phase === "waiting") {
-    // Show initial waiting screen only before quiz starts
-    if (!quizStarted) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 max-w-md w-full">
-            <div className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${wsConnected ? "bg-green-100" : "bg-orange-100 animate-pulse"}`}>
-              <span className="text-2xl">{wsConnected ? "📡" : "⏳"}</span>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-800 mb-3">
-              {wsConnected ? "Ready to Play!" : "Connecting..."}
-            </h2>
-            <p className="text-gray-600 mb-2">
-              {wsConnected 
-                ? "Waiting for the host to start the quiz..." 
-                : "Establishing connection to the game..."}
-            </p>
-            <div className="mt-6">
-              <div className="flex space-x-2 justify-center">
-                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce"></div>
-                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}}></div>
-                <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-              </div>
-            </div>
-          </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 13.5, fontWeight: 800, color: "#172B3A", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {playerName || "Participant"}
+        </span>
+        <div style={{
+          padding: 2,
+          borderRadius: "50%",
+          background: "linear-gradient(135deg, #F4BE38 0%, #facc15 100%)",
+          boxShadow: "0 2px 8px rgba(250, 204, 21, 0.5)"
+        }}>
+          <AvatarBubble username={playerName} avatarId={sessionStorage.getItem("selectedAvatar") || 0} size={32} />
         </div>
+      </div>
+    </div>
+  );
+
+  /* ══════════════════════════════════════════════════
+      ACCESS DENIED
+  ══════════════════════════════════════════════════ */
+  if (accessDenied) {
+    if (accessMessage === "__SESSION_ENDED__") {
+      return (
+        <PageWrap>
+          <div style={{ minHeight:"calc(100vh - 40px)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+            <GlassCard style={{ padding: 40, textAlign: "center", maxWidth: 420, width: "100%" }}>
+              <div style={{
+                width: 64, height: 64, borderRadius: "50%",
+                background: "rgba(99,102,241,0.15)",
+                border: "1.5px solid rgba(99,102,241,0.4)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                margin: "0 auto 20px",
+              }}>
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              </div>
+              <h2 style={{ color: "#172B3A", margin: "0 0 8px", fontSize: 22, fontWeight: 700 }}>Session Concluded</h2>
+              <p style={{ color: "#475569", margin: "0 0 24px", fontSize: 14, lineHeight: 1.6 }}>This presentation session has already ended.</p>
+              <button onClick={() => navigate("/")} style={{ width: "100%", padding: "14px 20px", borderRadius: 12, border: "none", background: "#172B3A", color: "#ffffff", fontWeight: 700, fontSize: 14, cursor: "pointer", boxShadow: "0 4px 16px rgba(234, 88, 12, 0.35)" }}>Return to Home</button>
+            </GlassCard>
+          </div>
+        </PageWrap>
       );
     }
-
-    // Show leaderboard for all subsequent waiting states after quiz has started
     return (
-      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-        <div className="max-w-4xl mx-auto">
-          {/* Leaderboard */}
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 shadow-2xl border border-white/20">
-            <div className="text-center mb-8">
-              <h2 className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent mb-2">
-                🏆 LEADERBOARD
-              </h2>
-              <div className="w-24 h-1 bg-gradient-to-r from-purple-500 to-blue-500 rounded-full mx-auto"></div>
+      <PageWrap>
+        <div style={{ minHeight: "calc(100vh - 40px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <GlassCard style={{ padding: 40, textAlign: "center", maxWidth: 420, width: "100%" }}>
+            <div style={{
+              width: 64, height: 64, borderRadius: "50%",
+              background: "rgba(244,63,94,0.15)", border: "1.5px solid rgba(244,63,94,0.4)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              margin: "0 auto 20px",
+            }}>
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#F4BE38" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
-
-            {leaderboardData.length > 0 ? (
-              <div className="space-y-4">
-                {/* Top 3 Podium */}
-                {leaderboardData.slice(0, 3).map((participant, index) => {
-                  const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
-                  return (
-                    <div 
-                      key={participant.id} 
-                      className={`relative p-6 rounded-2xl border-2 transform transition-all duration-300 ${
-                        index === 0 ? "bg-gradient-to-r from-yellow-500 to-yellow-400 border-yellow-300 shadow-2xl" :
-                        index === 1 ? "bg-gradient-to-r from-gray-500 to-gray-400 border-gray-300 shadow-xl" :
-                        "bg-gradient-to-r from-orange-500 to-orange-400 border-orange-300 shadow-lg"
-                      } ${participant.username === playerName ? "ring-4 ring-blue-600 ring-opacity-50" : ""}`}
-                    >
-                      {/* Rank Badge */}
-                      <div className={`absolute -top-3 -left-3 w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shadow-lg ${
-                        index === 0 ? "bg-yellow-500" :
-                        index === 1 ? "bg-gray-500" :
-                        "bg-orange-500"
-                      }`}>
-                        {index === 0 ? "1" : index === 1 ? "2" : "3"}
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-4">
-                          {/* Profile Image - Placed BEFORE username */}
-                          <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-white/50 shadow-lg flex-shrink-0">
-                            {profileData.type === "image" ? (
-                              <img 
-                                src={profileData.src} 
-                                alt="Profile" 
-                                className="w-full h-full object-cover"
-                                key={profileRerenderTick}
-                              />
-                            ) : (
-                              <div className="w-10 h-10 flex items-center justify-center">
-                                <img 
-                                  src={profileData.src} 
-                                  alt="Avatar" 
-                                  className="w-full h-full object-contain"
-                                  key={profileRerenderTick}
-                                />
-                              </div>
-                            )}
-                          </div>
-                          
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className={`font-bold text-lg ${
-                                index === 0 ? "text-white" :
-                                index === 1 ? "text-white" :
-                                "text-white"
-                              }`}>
-                                {participant.username}
-                              </span>
-                              {participant.username === playerName && (
-                                <span className="bg-white/30 text-white text-xs px-2 py-1 rounded-full">You</span>
-                              )}
-                            </div>
-                            <div className={`text-sm ${
-                              index === 0 ? "text-yellow-100" :
-                              index === 1 ? "text-gray-100" :
-                              "text-orange-100"
-                            }`}>
-                              Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className={`text-2xl font-bold ${
-                            index === 0 ? "text-white" :
-                            index === 1 ? "text-white" :
-                            "text-white"
-                          }`}>
-                            {participant.score}
-                          </div>
-                          <div className={`text-sm ${
-                            index === 0 ? "text-yellow-100" :
-                            index === 1 ? "text-gray-100" :
-                            "text-orange-100"
-                          }`}>
-                            Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {/* Rest of participants */}
-                {leaderboardData.slice(3).map((participant, index) => {
-                  const profileData = getUserProfileData(participant.username, participant.avatar_id || 0);
-                  return (
-                    <div 
-                      key={participant.id} 
-                      className={`p-4 rounded-xl border-2 transition-all duration-300 ${
-                        participant.username === playerName 
-                          ? "bg-gradient-to-r from-purple-100 to-blue-100 border-purple-300 ring-2 ring-purple-400" 
-                          : "bg-gray-50 border-gray-200"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-4">
-                          {/* Profile Image - Placed BEFORE username */}
-                          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-gray-200 shadow-md flex-shrink-0">
-                            {profileData.type === "image" ? (
-                              <img 
-                                src={profileData.src} 
-                                alt="Profile" 
-                                className="w-full h-full object-cover"
-                                key={profileRerenderTick}
-                              />
-                            ) : (
-                              <div className="w-8 h-8 flex items-center justify-center">
-                                <img 
-                                  src={profileData.src} 
-                                  alt="Avatar" 
-                                  className="w-full h-full object-contain"
-                                  key={profileRerenderTick}
-                                />
-                              </div>
-                            )}
-                          </div>
-                          
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-blue-500 flex items-center justify-center text-white font-bold text-sm">
-                            {index + 4}
-                          </div>
-                          
-                          <div>
-                            <div className="font-semibold text-gray-800 flex items-center gap-2">
-                              {participant.username}
-                              {participant.username === playerName && (
-                                <span className="bg-purple-500 text-white text-xs px-2 py-1 rounded-full">You</span>
-                              )}
-                            </div>
-                            <div className="text-sm text-gray-500">
-                              Joined: {participant.joined_at ? new Date(participant.joined_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) : 'N/A'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="font-bold text-gray-800 text-lg">
-                            {participant.score}
-                          </div>
-                          <div className="text-sm text-gray-500">
-                            Avg response: {participant.total_response_time > 0 ? Math.round(participant.total_response_time / 1000) : 0}s
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="text-center py-12">
-                <div className="w-20 h-20 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
-                  <span className="text-2xl">👥</span>
-                </div>
-                <p className="text-gray-500 text-lg">No participants found</p>
-              </div>
-            )}
-          </div>
+            <h2 style={{ color: "#172B3A", margin: "0 0 8px", fontSize: 22, fontWeight: 700 }}>Access Restricted</h2>
+            <p style={{ color: "#475569", margin: "0 0 24px", fontSize: 14, lineHeight: 1.6 }}>{accessMessage}</p>
+            <button
+              onClick={() => navigate("/")}
+              style={{
+                width: "100%", padding: "14px 20px", borderRadius: 12, border: "none",
+                background: "#172B3A",
+                color: "#ffffff", fontWeight: 700, fontSize: 14, cursor: "pointer",
+                boxShadow: "0 4px 12px rgba(15, 23, 42, 0.15)",
+              }}
+            >
+              Return to Home
+            </button>
+          </GlassCard>
         </div>
-
-        {/* New Rocket Progress Animation */}
-        <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50">
-          <div className="bg-white/90 backdrop-blur-sm rounded-2xl p-4 shadow-2xl border border-white/20">
-            <div className="flex items-center gap-4">
-              {/* Circular Progress with Rocket */}
-              <div className="relative">
-                <svg className="w-10 h-10 transform -rotate-90" viewBox="0 0 36 36">
-                  {/* Background circle */}
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15.9155"
-                    fill="none"
-                    stroke="#e6e6e6"
-                    strokeWidth="2"
-                  />
-                  {/* Progress circle */}
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="15.9155"
-                    fill="none"
-                    stroke="url(#progressGradient)"
-                    strokeWidth="2"
-                    strokeDasharray="100"
-                    strokeDashoffset="0"
-                    strokeLinecap="round"
-                  >
-                    <animate
-                      attributeName="stroke-dashoffset"
-                      values="100;0"
-                      dur="2s"
-                      repeatCount="indefinite"
-                    />
-                  </circle>
-                  {/* Gradient definition */}
-                  <defs>
-                    <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#8B5CF6" />
-                      <stop offset="100%" stopColor="#3B82F6" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-                
-                {/* Rocket in center */}
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="w-8 h-8 transform rotate-15 animate-float">
-                    <img
-                      src={rocketGif}
-                      alt="Rocket loading"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Text */}
-              <div className="text-left">
-                <p className="text-sm font-semibold text-gray-700 mb-1">
-                  Ready for next question
-                </p>
-                <p className="text-xs text-gray-500">
-                  Waiting for host to continue...
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      </PageWrap>
     );
   }
 
-  if (phase === "question" && currentQuestion) {
+  /* ══════════════════════════════════════════════════
+      WAITING / STANDBY BEFORE FIRST QUESTION
+  ══════════════════════════════════════════════════ */
+  if (phase === "waiting" && !hasStartedRound) {
+    const playerAvatarData = getUserProfileData(playerName, sessionStorage.getItem("selectedAvatar") || 0);
+    const playerAvatarSrc = playerAvatarData?.src || `${process.env.PUBLIC_URL}/Avatars/Professional.png`;
+
     return (
-      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-        <div className="max-w-4xl mx-auto">
-          {/* Header Section */}
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-6 mb-6 shadow-2xl border border-white/20">
-            <div className="flex justify-between items-center">
-              <div>
-                <h1 className="text-2xl font-bold text-gray-800 mb-1">Question Time</h1>
-                <p className="text-gray-600">Choose your answer carefully!</p>
+      <PageWrap>
+        {renderTopBar()}
+        <div style={{ maxWidth: 640, margin: "0 auto", padding: "12px 4px 40px" }}>
+          {/* Player Ready Banner */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.96)",
+            border: "1.5px solid #CFE6EE",
+            borderRadius: 20,
+            padding: "16px 20px",
+            marginBottom: 18,
+            boxShadow: "0 8px 24px rgba(1, 148, 180, 0.08)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <div style={{
+                width: 50, height: 50, borderRadius: "50%",
+                border: "2.5px solid #0194B4", overflow: "hidden",
+                background: "#ffffff", flexShrink: 0,
+              }}>
+                <img src={playerAvatarSrc} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               </div>
-              <div className={`text-white py-3 px-6 rounded-2xl font-bold text-xl shadow-lg ${
-                timeLeft <= 10 
-                  ? "bg-gradient-to-r from-red-500 to-red-600 animate-pulse" 
-                  : "bg-gradient-to-r from-green-500 to-blue-500"
-              }`}>
-                ⏱ {formatTime(timeLeft)}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 17, fontWeight: 800, color: "#172B3A" }}>
+                    {playerName || "Participant"}
+                  </span>
+                  <span style={{
+                    fontSize: 10, fontFamily: "'DM Mono', monospace", fontWeight: 800,
+                    background: "#172B3A", color: "#ffffff",
+                    padding: "2px 7px", borderRadius: 99,
+                  }}>
+                    YOU
+                  </span>
+                </div>
+                <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 2, fontWeight: 600 }}>
+                  {wsConnected ? "Connected & Ready" : "Connecting to session..."}
+                </div>
               </div>
+            </div>
+
+            <div style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              background: wsConnected ? "#ECFDF5" : "#FFFBEB",
+              border: `1.5px solid ${wsConnected ? "#A7F3D0" : "#FDE68A"}`,
+              borderRadius: 99, padding: "5px 12px",
+              fontSize: 11.5, fontFamily: "'DM Mono', monospace", fontWeight: 800,
+              color: wsConnected ? "#059669" : "#B45309",
+            }}>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: wsConnected ? "#10b981" : "#f59e0b" }} />
+              <span>{wsConnected ? "LIVE READY" : "SYNCING"}</span>
+            </div>
+          </div>
+
+          {/* Waiting for Host / First Question Screen (No Leaderboard) */}
+          <div style={{
+            background: "rgba(255, 255, 255, 0.96)",
+            border: "1.5px solid #0194B4",
+            borderRadius: 24,
+            padding: "28px 24px",
+            textAlign: "center",
+            boxShadow: "0 12px 32px rgba(1, 148, 180, 0.10)",
+          }}>
+            <VideoLoader
+              title={quizStarted ? "Quiz Started · Waiting for Host Request..." : "Waiting for Host to Start..."}
+              subtitle="Question 1 will appear automatically once the presenter broadcasts it."
+              fullScreen={false}
+              size={112}
+            />
+          </div>
+        </div>
+      </PageWrap>
+    );
+  }
+
+  /* ══════════════════════════════════════════════════
+      QUESTION PHASE
+  ══════════════════════════════════════════════════ */
+  if (phase === "question" && currentQuestion) {
+    const urgent = timeLeft <= 5 && timeLeft > 0;
+    const maxTimer = Number(currentQuestion?.timer_seconds || currentQuestion?.time_limit || 20);
+    const speedRatio = Math.max(0, Math.min(1, timeLeft / maxTimer));
+    const liveSpeedBonus = Math.max(10, Math.round(speedRatio * 500));
+
+    // Player Persona Avatar and Mood Bubble
+    const playerAvatarData = getUserProfileData(playerName, sessionStorage.getItem("selectedAvatar") || 0);
+    const playerAvatarSrc = playerAvatarData?.src || `${process.env.PUBLIC_URL}/Avatars/Professional.png`;
+
+    const myIndex = leaderboard.findIndex((p) => String(p.username).toLowerCase() === String(playerName).toLowerCase());
+    const myRank = myIndex >= 0 ? myIndex + 1 : 1;
+    const myScore = myIndex >= 0 ? Number(leaderboard[myIndex].score || 0) : 0;
+
+    const getPersonaMessage = () => {
+      if (lastReaction) {
+        return `${playerName || "You"} reacted!`;
+      }
+      if (answered) {
+        const choiceIdx = shuffledChoices.findIndex((c) => c.id === selectedChoice);
+        const symbol = choiceIdx >= 0 ? PLAYFUL_CHOICE_THEMES[choiceIdx % PLAYFUL_CHOICE_THEMES.length].glyph : "✓";
+        const timeSec =
+          lockedResponseTime !== null
+            ? lockedResponseTime.toFixed(1)
+            : ((Date.now() - (startTime || Date.now())) / 1000).toFixed(1);
+        return `Option ${symbol} locked in! Response: ${timeSec}s`;
+      }
+      if (urgent) {
+        return `Final seconds, ${playerName || "player"}! Lock in your choice!`;
+      }
+      if (timeLeft <= 10) {
+        return `Clock is rolling... trust your gut!`;
+      }
+      return `${playerName || "Player"}, analyze the options and take your shot!`;
+    };
+
+    return (
+      <PageWrap>
+        {renderTopBar()}
+        <div style={{ maxWidth: 1040, margin: "0 auto", display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap", justifyContent: "center" }}>
+          {/* Main Question Column */}
+          <div style={{ flex: "1 1 100%", maxWidth: 660, width: "100%", minWidth: 0 }}>
+
+          {/* 🌟 Playful Player Persona Companion Dock */}
+          <div className="ans-dock" style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+            background: "rgba(255, 255, 255, 0.94)",
+            backdropFilter: "blur(12px)",
+            border: answered ? "2px solid #10b981" : urgent ? "2px solid #F4BE38" : "2px solid #c7d2fe",
+            borderRadius: 22,
+            padding: "14px 20px",
+            marginBottom: 16,
+            boxShadow: "0 8px 24px rgba(99, 102, 241, 0.08)",
+            position: "relative",
+            overflow: "hidden",
+            transition: "all 0.3s ease"
+          }}>
+            {/* Left: Persona Avatar & Mood */}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 200px" }}>
+              <div style={{
+                position: "relative",
+                width: 48,
+                height: 48,
+                borderRadius: "50%",
+                border: answered ? "2.5px solid #10b981" : urgent ? "2.5px solid #F4BE38" : "2.5px solid #172B3A",
+                overflow: "hidden",
+                boxShadow: answered ? "0 0 14px rgba(16,185,129,0.35)" : urgent ? "0 0 14px rgba(244,63,94,0.35)" : "0 3px 10px rgba(234,88,12,0.18)",
+                background: "#ffffff",
+                flexShrink: 0,
+                animation: urgent && !answered ? "avatarUrgent 0.6s infinite" : "avatarBounce 3s ease-in-out infinite"
+              }}>
+                <img src={playerAvatarSrc} alt={playerName} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                {/* Persona Mood Emoji Badge */}
+                <span style={{
+                  position: "absolute", bottom: -1, right: -1, fontSize: 13,
+                  filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.3))"
+                }}>
+                  {answered ? <Target size={18} color="#0194B4" /> : urgent ? <Zap size={18} color="#F4BE38" /> : <Clock size={18} color="#0194B4" />}
+                </span>
+              </div>
+
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ color: "#172B3A", fontWeight: 800, fontSize: 14.5 }}>
+                    {playerName || "Participant"}
+                  </span>
+                  <span style={{
+                    fontSize: 9.5, fontFamily: "'DM Mono', monospace", fontWeight: 800,
+                    background: answered ? "#ecfdf5" : urgent ? "#fff1f2" : "#F7FAFC",
+                    color: answered ? "#059669" : urgent ? "#DC2626" : "#172B3A",
+                    border: `1px solid ${answered ? "#a7f3d0" : urgent ? "#fecdd3" : "#0194B4"}`,
+                    borderRadius: 99, padding: "1px 7px", letterSpacing: 0.5
+                  }}>
+                    {answered ? "LOCKED IN" : urgent ? "HURRY!" : "PLAYING"}
+                  </span>
+                </div>
+
+                {/* Persona Thought Bubble */}
+                <div style={{
+                  color: answered ? "#065f46" : urgent ? "#DC2626" : "#64748b",
+                  fontSize: 12, fontWeight: 600, marginTop: 2,
+                  display: "flex", alignItems: "center", gap: 5
+                }}>
+                  <span>{getPersonaMessage()}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Rank Badge & Speed Bonus */}
+            <div className="ans-dock-stats" style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+              {/* Live Rank Pill */}
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  background: "#F4BE38",
+                  border: "1.5px solid #0194B4",
+                  borderRadius: 99,
+                  padding: "3px 10px",
+                  fontSize: 11,
+                  fontFamily: "'DM Mono', monospace",
+                  fontWeight: 800,
+                  color: "#172B3A",
+                  boxShadow: "0 2px 8px rgba(234, 88, 12, 0.10)",
+                }}
+              >
+                <Trophy size={14} color="#172B3A" />
+                <span>Rank #{myRank || 1}</span>
+                <span style={{ color: "#172B3A", opacity: 0.75, fontWeight: 700 }}>· {myScore} pts</span>
+              </div>
+
+              {/* Speed Bonus */}
+              <div style={{
+                fontSize: 13, fontFamily: "'DM Mono', monospace", fontWeight: 800,
+                color: answered ? "#059669" : "#ca8a04",
+                display: "flex", alignItems: "center", gap: 3
+              }}>
+                <Zap size={14} color="#F4BE38" />
+                <span>+{answered ? lockedBonus : liveSpeedBonus} pts</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Precision Timer Bar */}
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <div style={{ width: 7, height: 7, borderRadius: "50%", background: urgent ? "#DC2626" : "#059669", boxShadow: `0 0 8px ${urgent ? "rgba(225,29,72,0.5)" : "rgba(5,150,105,0.4)"}` }} />
+                <span style={{ color: urgent ? "#DC2626" : "#64748b", fontSize: 11, fontFamily: "'DM Mono', monospace", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase" }}>
+                  {urgent ? "TIME CRITICAL" : "LIVE QUESTION"}
+                </span>
+              </div>
+              <span style={{
+                color: urgent ? "#DC2626" : "#172B3A",
+                fontWeight: 800, fontSize: 17,
+                fontFamily: "'DM Mono', monospace",
+              }}>
+                {timeLeft}s
+              </span>
+            </div>
+            {/* Progress bar */}
+            <div style={{ height: 5, background: "rgba(15,23,42,0.08)", borderRadius: 99, overflow: "hidden" }}>
+              <div style={{
+                height: "100%",
+                background: urgent ? "#DC2626" : "#172B3A",
+                borderRadius: 99,
+                transition: "width 1s linear, background 0.5s ease",
+                width: `${(timeLeft / maxTimer) * 100}%`,
+              }} />
             </div>
           </div>
 
           {/* Question Card */}
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 shadow-2xl border border-white/20 mb-6">
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-bold text-gray-800 leading-tight">
-                {currentQuestion.text}
-              </h2>
-            </div>
+          <div
+            className="ans-q-card"
+            style={{
+              background: "#ffffff",
+              border: "1px solid rgba(15, 23, 42, 0.08)",
+              borderRadius: 20,
+              padding: "26px 24px",
+              marginBottom: 16,
+              textAlign: "center",
+              boxShadow: "0 4px 20px -2px rgba(15, 23, 42, 0.04)",
+              position: "relative",
+              overflow: "hidden",
+            }}
+          >
+            <p style={{
+              color: "#172B3A", fontWeight: 800,
+              fontSize: "clamp(18px, 4.4vw, 22px)",
+              textAlign: "center", margin: 0, lineHeight: 1.45,
+              letterSpacing: "-0.015em",
+            }}>
+              {currentQuestion.text}
+            </p>
 
-            {/* Question image (if present) */}
             {currentQuestion.image && (
-              <div className="text-center mb-8 p-6 bg-gray-50 rounded-2xl border-2 border-gray-200">
+              <div style={{ marginTop: 14, textAlign: "center" }}>
                 <img
                   src={currentQuestion.image}
                   alt="Question"
-                  className="max-w-full max-h-80 rounded-xl shadow-lg mx-auto"
+                  style={{ maxWidth: "100%", maxHeight: 200, borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", boxShadow: "0 8px 24px rgba(0,0,0,0.5)" }}
                 />
               </div>
             )}
-
-            {/* Choices Grid */}
-            <div className="grid gap-4">
-              {shuffledChoices.map((choice, idx) => {
-                const isSelected = selectedChoice === choice.id;
-                return (
-                  <button
-                    key={choice.id}
-                    onClick={() => handleAnswerClick(idx)}
-                    onTouchStart={(e) => handleAnswerTouch(idx, e)}
-                    disabled={answered}
-                    className={`p-6 rounded-2xl border-2 text-left transition-all duration-300 transform hover:scale-[1.02] active:scale-[0.98] ${
-                      answered && isSelected
-                        ? "bg-gradient-to-r from-purple-500 to-blue-500 text-white border-transparent shadow-xl"
-                        : "bg-white text-gray-800 border-gray-200 hover:border-purple-300 hover:shadow-lg"
-                    } ${answered ? "cursor-default" : "cursor-pointer"}`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                      {choice.image && (
-                        <div className="sm:w-32 sm:flex-shrink-0">
-                          <img
-                            src={choice.image}
-                            alt={`Choice ${idx + 1}`}
-                            className="w-full h-24 object-cover rounded-lg border border-gray-200"
-                          />
-                        </div>
-                      )}
-                      <div className="flex items-center gap-4 flex-1">
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-lg ${
-                          answered && isSelected
-                            ? "bg-white/20 text-white border border-white/30"
-                            : "bg-gray-100 text-gray-700 border border-gray-300"
-                        }`}>
-                          {String.fromCharCode(65 + idx)}
-                        </div>
-                        <span className="text-lg font-semibold leading-relaxed">
-                          {choice.text}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
-          {/* Answer Status */}
-          {answered && (
-            <div className="bg-[#f1f8e9] border-2 border-[#4caf50] rounded-lg p-[clamp(0.75rem,2vw,1rem)] text-center">
-              <p className="m-0 text-[#4caf50] font-semibold text-[clamp(0.95rem,2.4vw,1.05rem)]">
-                Answer submitted! Waiting for other participants...
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (phase === "reveal" && currentQuestion) {
-    const correctChoice = getCorrectChoice();
-    const isCorrect = selectedChoice === correctChoice?.id;
-
-    return (
-      <div className="min-h-[125vh] bg-gradient-to-br from-[#6a11cb] to-[#2575fc] p-[4vw] font-['Inter','Poppins',sans-serif]">
-        <div className="responsive-container responsive-card p-[clamp(1rem,2.5vw,1.5rem)]">
-          <h1 className="m-0 mb-6 text-[#333] text-center">
-            Correct Answer
-          </h1>
-
-          <div className={`border-2 rounded-xl p-6 text-center ${isCorrect
-            ? "bg-[#f1f8e9] border-[#4caf50]"
-            : "bg-[#ffe5e5] border-[#ff4d4d]"
-            }`}>
-            <h2 className="m-0 mb-4 text-[#333] text-[clamp(1rem,2.8vw,1.25rem)]">
-              {currentQuestion.text}
-            </h2>
-
-          {/* Question image (if present) */}
-          {currentQuestion.image && (
-            <div style={{
-              textAlign: "center",
-              marginBottom: 20,
-              padding: 20,
-              backgroundColor: "#f8f9fa",
-              borderRadius: 16,
-              border: "2px solid #e9ecef"
-            }}>
-              <img
-                src={currentQuestion.image}
-                alt="Question"
-                style={{
-                  maxWidth: "100%",
-                  maxHeight: 320,
-                  borderRadius: 12,
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)"
-                }}
-              />
-            </div>
-          )}
-
-          <div className="grid gap-4">
+          {/* Playful Gamified Choice Cards */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
+            gap: 12,
+            marginBottom: 16,
+          }}>
             {shuffledChoices.map((choice, idx) => {
-              const isThisCorrect = choice.is_correct;
-              const wasSelected = selectedChoice === choice.id;
+              const theme = PLAYFUL_CHOICE_THEMES[idx % PLAYFUL_CHOICE_THEMES.length];
+              const isSelected = selectedChoice === choice.id;
 
               return (
-                <div
+                <button
                   key={choice.id}
-                  className={`p-6 rounded-2xl border-2 text-left ${
-                    isThisCorrect
-                      ? "bg-gradient-to-r from-green-500 to-emerald-500 text-white border-transparent shadow-xl"
-                      : wasSelected
-                      ? "bg-gradient-to-r from-red-500 to-pink-500 text-white border-transparent shadow-xl"
-                      : "bg-white text-gray-800 border-gray-200"
-                  }`}
+                  onClick={() => {
+                    if (!answered) {
+                      setLockedBonus(liveSpeedBonus);
+                      handleAnswerClick(idx);
+                    }
+                  }}
+                  onTouchStart={(e) => {
+                    if (!answered) {
+                      setLockedBonus(liveSpeedBonus);
+                      handleAnswerTouch(idx, e);
+                    }
+                  }}
+                  disabled={answered}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    padding: "16px 18px",
+                    borderRadius: 18,
+                    border: isSelected
+                      ? `2.5px solid ${theme.borderSelected}`
+                      : `1.5px solid ${theme.border}`,
+                    background: isSelected ? theme.bgSelected : "#ffffff",
+                    cursor: answered ? "default" : "pointer",
+                    opacity: answered && !isSelected ? 0.42 : 1,
+                    transition: "all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)",
+                    textAlign: "left",
+                    width: "100%",
+                    boxShadow: isSelected
+                      ? `0 10px 26px -4px ${theme.glow}`
+                      : "0 2px 8px rgba(15, 23, 42, 0.03)",
+                    transform: isSelected ? "scale(1.02)" : "scale(1)",
+                    outline: "none",
+                    position: "relative",
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!answered) {
+                      e.currentTarget.style.transform = "scale(1.015)";
+                      e.currentTarget.style.background = theme.bgHover;
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!answered && !isSelected) {
+                      e.currentTarget.style.transform = "scale(1)";
+                      e.currentTarget.style.background = "#ffffff";
+                    }
+                  }}
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                    {choice.image && (
-                      <div className="sm:w-32 sm:flex-shrink-0">
-                        <img
-                          src={choice.image}
-                          alt={`Choice ${idx + 1}`}
-                          className="w-full h-24 object-cover rounded-lg border border-white/30"
-                        />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 flex-1">
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-lg ${
-                        isThisCorrect
-                          ? "bg-white/20 text-white border border-white/30"
-                          : wasSelected
-                          ? "bg-white/20 text-white border border-white/30"
-                          : "bg-white/20 text-white border border-white/30"
-                      }`}>
-                        {String.fromCharCode(65 + idx)}
-                      </div>
-                      <span className="text-lg font-semibold leading-relaxed">
-                        {choice.text}
-                      </span>
-                    </div>
-                    {isThisCorrect && (
-                      <div className="text-2xl">✅</div>
-                    )}
-                    {wasSelected && !isThisCorrect && (
-                      <div className="text-2xl">❌</div>
-                    )}
+                  {/* Playful Colored Symbol Badge */}
+                  <div style={{
+                    width: 40, height: 40, borderRadius: 12,
+                    background: theme.badgeBg,
+                    border: `1.5px solid ${theme.badgeBg}`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: "#ffffff",
+                    fontWeight: 800, fontSize: 20,
+                    lineHeight: 1,
+                    fontFamily: "'DM Mono', monospace",
+                    flexShrink: 0,
+                    boxShadow: `0 4px 12px ${theme.glow}`,
+                  }}>
+                    {theme.glyph}
                   </div>
-                </div>
+
+                  <div style={{ flex: 1 }}>
+                    {choice.image && (
+                      <img
+                        src={choice.image}
+                        alt={`Choice ${idx + 1}`}
+                        style={{ width: "100%", maxHeight: 90, objectFit: "cover", borderRadius: 8, marginBottom: 8 }}
+                      />
+                    )}
+                    <span style={{ color: "#172B3A", fontWeight: 700, fontSize: "clamp(15px, 3.8vw, 17px)", lineHeight: 1.35, display: "block" }}>
+                      {choice.text}
+                    </span>
+                  </div>
+
+                  {/* Locked Checkmark Pill */}
+                  {isSelected && (
+                    <div style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "4px 8px",
+                      borderRadius: 99,
+                      background: theme.checkBg,
+                      color: "#ffffff",
+                      fontSize: 10,
+                      fontWeight: 800,
+                      fontFamily: "'DM Mono', monospace",
+                      boxShadow: `0 2px 8px ${theme.glow}`
+                    }}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                      <span>LOCKED</span>
+                    </div>
+                  )}
+                </button>
               );
             })}
           </div>
 
-          <div className={`mt-6 p-4 rounded-xl text-center ${
-            isCorrect ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-          }`}>
-            <p className="m-0 font-semibold text-lg">
-              {isCorrect ? "🎉 Correct! Well done!" : "❌ Incorrect. Better luck next time!"}
-            </p>
+          {renderEmojiPad()}
+
           </div>
         </div>
-      </div>
-    </div>
+      </PageWrap>
     );
   }
 
+  /* ══════════════════════════════════════════════════
+      FALLBACK / BETWEEN QUESTIONS / REVEAL STAGE
+  ══════════════════════════════════════════════════ */
+  const myIndexFallback = leaderboard.findIndex(
+    (p) => String(p.username || "").toLowerCase().trim() === String(playerName || "").toLowerCase().trim()
+  );
+  const myRankFallback = myIndexFallback >= 0 ? myIndexFallback + 1 : 1;
+  const myScoreFallback = myIndexFallback >= 0 ? Number(leaderboard[myIndexFallback].score || 0) : 0;
+  const rankedPlayers = leaderboard.length > 0
+    ? leaderboard
+    : [{ username: playerName || "Player", score: myScoreFallback, avatar_id: Number(sessionStorage.getItem("selectedAvatar") || 0) }];
+
+  const myPlayerEntry =
+    myIndexFallback >= 0
+      ? { ...rankedPlayers[myIndexFallback], rank: myRankFallback }
+      : {
+          username: playerName || "Player",
+          score: myScoreFallback,
+          avatar_id: Number(sessionStorage.getItem("selectedAvatar") || 0),
+          rank: myRankFallback,
+        };
+
+  const otherTopFive = rankedPlayers
+    .map((p, idx) => ({ ...p, rank: idx + 1 }))
+    .filter((_, idx) => (myIndexFallback >= 0 ? idx !== myIndexFallback : true))
+    .slice(0, 5);
+
+  const formatPlaceLabel = (rank) => {
+    const mod100 = rank % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${rank}th Place`;
+    const mod10 = rank % 10;
+    if (mod10 === 1) return `${rank}st Place`;
+    if (mod10 === 2) return `${rank}nd Place`;
+    if (mod10 === 3) return `${rank}rd Place`;
+    return `${rank}th Place`;
+  };
+
+  const getPlaceTheme = (rank) => {
+    if (rank === 1) {
+      return {
+        cardBg: "linear-gradient(135deg, #FEF9E7 0%, #E6F7FA 100%)",
+        rowBg: "linear-gradient(90deg, #FEF9E7 0%, #E6F7FA 100%)",
+        border: "#F4BE38",
+        badgeBg: "#FEF3C7",
+        badgeColor: "#92400E",
+        ring: "#F4BE38",
+        pillBg: "#0194B4",
+      };
+    }
+    if (rank === 2) {
+      return {
+        cardBg: "linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%)",
+        rowBg: "#F8FAFC",
+        border: "#94A3B8",
+        badgeBg: "#E2E8F0",
+        badgeColor: "#334155",
+        ring: "#94A3B8",
+        pillBg: "#102A3A",
+      };
+    }
+    if (rank === 3) {
+      return {
+        cardBg: "linear-gradient(180deg, #FFFFFF 0%, #FFF7ED 100%)",
+        rowBg: "#FFF7ED",
+        border: "#FDBA74",
+        badgeBg: "#FFEDD5",
+        badgeColor: "#C2410C",
+        ring: "#D97706",
+        pillBg: "#102A3A",
+      };
+    }
+    return {
+      cardBg: "linear-gradient(180deg, #FFFFFF 0%, #F2FBFC 100%)",
+      rowBg: "#F8FAFC",
+      border: "#0194B4",
+      badgeBg: "#E6F7FA",
+      badgeColor: "#01738D",
+      ring: "#0194B4",
+      pillBg: "#0194B4",
+    };
+  };
+
+  const myTheme = getPlaceTheme(myPlayerEntry.rank);
+  const myPlayerAvatar = getUserProfileData(
+    myPlayerEntry.username,
+    myPlayerEntry.avatar_id || 0,
+    myPlayerEntry.avatar_url || null
+  );
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-4">
-      <div className="bg-white/95 backdrop-blur-sm rounded-3xl p-8 text-center shadow-2xl border border-white/20 max-w-md w-full">
-        <div className="w-16 h-16 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
-          <span className="text-2xl">⏳</span>
+    <PageWrap>
+      {renderTopBar()}
+      <div style={{ maxWidth: 640, margin: "0 auto", paddingBottom: 24 }}>
+        {/* Leaderboard: Centered Playing Player Container + Top 5 Others List */}
+        <div style={{
+          background: "#ffffff",
+          border: "1.5px solid #CFE6EE",
+          borderRadius: 22,
+          padding: "20px 20px 22px",
+          boxShadow: "0 10px 28px rgba(1, 148, 180, 0.10)",
+        }}>
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 18,
+            paddingBottom: 10,
+            borderBottom: "1px solid #EEF5F8",
+          }}>
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11,
+              fontFamily: "'DM Mono', monospace",
+              fontWeight: 900,
+              letterSpacing: 1.5,
+              textTransform: "uppercase",
+              color: "#172B3A",
+            }}>
+              <Trophy size={14} color="#D99A12" /> Current Standings
+            </span>
+            <span style={{ fontSize: 11, fontFamily: "'DM Mono', monospace", color: "#01738D", fontWeight: 700 }}>
+              Next question soon...
+            </span>
+          </div>
+
+          {/* Centered Active Player Container */}
+          <div style={{
+            maxWidth: 260,
+            margin: otherTopFive.length > 0 ? "0 auto 18px" : "0 auto",
+            background: myTheme.cardBg,
+            border: `2px solid ${myTheme.border}`,
+            borderRadius: 20,
+            padding: "18px 16px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            textAlign: "center",
+            boxShadow: myPlayerEntry.rank === 1
+              ? "0 8px 24px rgba(244, 190, 56, 0.22)"
+              : "0 6px 18px rgba(1, 148, 180, 0.12)",
+          }}>
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              fontSize: 11,
+              fontWeight: 900,
+              fontFamily: "'DM Mono', monospace",
+              color: myTheme.badgeColor,
+              background: myTheme.badgeBg,
+              border: `1px solid ${myTheme.border}`,
+              borderRadius: 99,
+              padding: "3px 12px",
+              marginBottom: 10,
+            }}>
+              <Trophy size={12} color={myPlayerEntry.rank <= 3 ? myTheme.ring : "#0194B4"} />
+              {formatPlaceLabel(myPlayerEntry.rank)}
+            </span>
+
+            <div style={{
+              width: 58,
+              height: 58,
+              borderRadius: "50%",
+              border: `3px solid ${myTheme.ring}`,
+              overflow: "hidden",
+              background: "#ffffff",
+              marginBottom: 10,
+              boxShadow: "0 4px 12px rgba(16, 42, 58, 0.12)",
+            }}>
+              <img src={myPlayerAvatar.src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </div>
+
+            <div style={{
+              fontWeight: 900,
+              fontSize: 16,
+              color: "#102A3A",
+              maxWidth: "100%",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              marginBottom: 8,
+            }}>
+              {myPlayerEntry.username} (You)
+            </div>
+
+            <div style={{
+              background: myTheme.pillBg,
+              color: "#ffffff",
+              fontFamily: "'DM Mono', monospace",
+              fontSize: 13,
+              fontWeight: 800,
+              padding: "4px 16px",
+              borderRadius: 99,
+            }}>
+              {Number(myPlayerEntry.score ?? 0).toLocaleString()} pts
+            </div>
+          </div>
+
+          {/* Other Top 5 Players in Highlighted List */}
+          {otherTopFive.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {otherTopFive.map((p) => {
+                const pTheme = getPlaceTheme(p.rank);
+                const pAvatar = getUserProfileData(p.username, p.avatar_id || 0, p.avatar_url || null);
+                const isTopThree = p.rank <= 3;
+
+                return (
+                  <div
+                    key={p.id || p.username || p.rank}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 14px",
+                      borderRadius: 14,
+                      background: pTheme.rowBg,
+                      border: isTopThree ? `1.5px solid ${pTheme.border}` : "1px solid #E2E8F0",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      <span style={{
+                        fontFamily: "'DM Mono', monospace",
+                        fontSize: 11,
+                        fontWeight: 900,
+                        color: pTheme.badgeColor,
+                        background: pTheme.badgeBg,
+                        border: isTopThree ? `1px solid ${pTheme.border}` : "1px solid #E2E8F0",
+                        borderRadius: 99,
+                        padding: "2px 10px",
+                        flexShrink: 0,
+                      }}>
+                        {formatPlaceLabel(p.rank)}
+                      </span>
+                      <div style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: "50%",
+                        border: `2px solid ${isTopThree ? pTheme.ring : "#CBD5E1"}`,
+                        overflow: "hidden",
+                        background: "#ffffff",
+                        flexShrink: 0,
+                      }}>
+                        <img src={pAvatar.src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      </div>
+                      <span style={{
+                        fontSize: 13.5,
+                        fontWeight: isTopThree ? 800 : 700,
+                        color: "#172B3A",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}>
+                        {p.username}
+                      </span>
+                    </div>
+                    <span style={{
+                      fontFamily: "'DM Mono', monospace",
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: "#102A3A",
+                      flexShrink: 0,
+                    }}>
+                      {Number(p.score ?? 0).toLocaleString()} pts
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-        <h2 className="text-2xl font-bold text-gray-800 mb-3">
-          Waiting for Next Question
-        </h2>
-        <p className="text-gray-600 mb-6">
-          Please wait while the host prepares the next question...
-        </p>
-        <div className="flex space-x-2 justify-center">
-          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce"></div>
-          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}}></div>
-          <div className="w-2 h-2 bg-purple-500 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-        </div>
+        {renderEmojiPad()}
       </div>
-      <style>{`/* Add these styles to your global CSS */
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0) rotate(45deg);
-  }
-  50% {
-    transform: translateY(-10px) rotate(45deg);
-  }
-}
-
-.animate-float {
-  animation: float 2s ease-in-out infinite;
-}
-
-/* Progress animation styles */
-.progress-ring {
-  transform: rotate(-90deg);
-}
-
-.progress-ring__circle {
-  transition: stroke-dashoffset 0.35s;
-  transform: rotate(90deg);
-  transform-origin: 50% 50%;
-}`}</style>
-    </div>
+    </PageWrap>
   );
 }

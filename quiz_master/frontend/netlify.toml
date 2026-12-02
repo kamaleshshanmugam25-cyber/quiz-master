@@ -1,3 +1,17 @@
+# Netlify proxies this server-side — browser never sees the HTTP call, no mixed-content error
+[[redirects]]
+  from = "/api/*"
+  to = "http://122.187.65.117:8282/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/media/*"
+  to = "http://122.187.65.117:8282/media/:splat"
+  status = 200
+  force = true
+
+# React SPA fallback — must be last
 [[redirects]]
   from = "/*"
   to = "/index.html"

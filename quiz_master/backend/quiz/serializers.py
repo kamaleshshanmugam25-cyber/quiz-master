@@ -63,15 +63,30 @@ class SessionQuizSetSerializer(serializers.ModelSerializer):
         fields = ['id', 'quiz_set', 'quiz_set_id', 'order', 'completed', 'added_at']
 
 
+def _session_total_questions(session):
+    if not session:
+        return 0
+    if session.current_quiz_set_id:
+        return session.current_quiz_set.questions.count()
+    total = 0
+    for sqs in session.quiz_sets.select_related('quiz_set').all():
+        total += sqs.quiz_set.questions.count()
+    return total
+
+
 class ParticipantSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     avatar_svg = serializers.SerializerMethodField()
+    correct_answers = serializers.SerializerMethodField()
+    answered_count = serializers.SerializerMethodField()
+    total_questions = serializers.SerializerMethodField()
 
     class Meta:
         model = Participant
         fields = [
             'id', 'username', 'joined_at', 'score', 'total_response_time',
             'avatar_id', 'avatar_url', 'avatar_svg',
+            'correct_answers', 'answered_count', 'total_questions',
         ]
 
     def get_avatar_url(self, obj):
@@ -79,6 +94,15 @@ class ParticipantSerializer(serializers.ModelSerializer):
 
     def get_avatar_svg(self, obj):
         return None
+
+    def get_correct_answers(self, obj):
+        return obj.answers.filter(correct=True).count()
+
+    def get_answered_count(self, obj):
+        return obj.answers.count()
+
+    def get_total_questions(self, obj):
+        return _session_total_questions(obj.session)
 
 
 class QuizSessionSerializer(serializers.ModelSerializer):

@@ -1,301 +1,146 @@
-import React, { useState, useEffect } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
-import axios from "axios";
-import { apiUrl } from "../config";
+import React from "react";
+import { useNavigate } from "react-router-dom";
+import logo from "../assets/VDlogo.png";
 
 export default function AlreadyJoined() {
-  const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [sessionInfo, setSessionInfo] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [canRejoin, setCanRejoin] = useState(false);
-  const [rejoining, setRejoining] = useState(false);
-  const code = (params.get("code") || "").trim();
-
-  // Helper function to find session pair data for a given session code
-  const findSessionPairData = (sessionCode) => {
-    try {
-      const allKeys = Object.keys(localStorage);
-      const sessionKeys = allKeys.filter(key => 
-        key.startsWith(`joined_session_${sessionCode}_`) && key.includes('_')
-      );
-      
-      if (sessionKeys.length > 0) {
-        // Return the first valid session pair found
-        const sessionData = localStorage.getItem(sessionKeys[0]);
-        if (sessionData) {
-          return JSON.parse(sessionData);
-        }
-      }
-      
-      // Fallback: check sessionStorage for active sessions
-      const sessionStorageKeys = Object.keys(sessionStorage);
-      const activeSessionKeys = sessionStorageKeys.filter(key => 
-        key.startsWith(`playerName_${sessionCode}`)
-      );
-      
-      if (activeSessionKeys.length > 0) {
-        const username = sessionStorage.getItem(activeSessionKeys[0]);
-        if (username) {
-          return { username, sessionCode };
-        }
-      }
-      
-      return null;
-    } catch {
-      return null;
-    }
-  };
-
-  useEffect(() => {
-    const checkSessionStatus = async () => {
-      if (!code) {
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const response = await axios.get(apiUrl(`api/session/${code}/`));
-        setSessionInfo(response.data);
-        
-        // Find the username+session pair for this session
-        const sessionPairData = findSessionPairData(code);
-        
-        if (!sessionPairData) {
-          // No valid session pair found - redirect to join page
-          console.log("No session pair data found, redirecting to join page");
-          navigate(`/join/details?code=${code}`);
-          return;
-        }
-        
-        const { username: storedUsername } = sessionPairData;
-        
-        // Check for active session tracking (indicates multiple tabs) with heartbeat freshness
-        const sessionKey = `active_session_${code}_${storedUsername}`;
-        const raw = localStorage.getItem(sessionKey);
-        let isMultipleTabs = false;
-        if (raw) {
-          try {
-            const parsed = JSON.parse(raw);
-            const lastSeen = Number(parsed?.lastSeen || 0);
-            // Consider tab active only if heartbeat is fresh (<5s)
-            isMultipleTabs = lastSeen > 0 && (Date.now() - lastSeen) < 5000;
-          } catch {
-            // Legacy values (string tabId) - treat as not fresh
-            isMultipleTabs = false;
-          }
-        }
-        
-        if (isMultipleTabs) {
-          // Multiple tabs detected - show restriction without rejoin button
-          console.log("Multiple tabs detected, showing restriction");
-          setCanRejoin(false);
-        } else {
-          // Legitimate rejoin scenario - check session status
-          if (!response.data.started) {
-            // Session not started - allow rejoin to lobby
-            setCanRejoin(true);
-          } else {
-            // Quiz has started - check if user is still a participant
-            const isParticipant = response.data.participants && 
-              response.data.participants.some(p => p.username === storedUsername);
-            
-            if (isParticipant) {
-              // Allow rejoin to active quiz
-              setCanRejoin(true);
-            } else {
-              setCanRejoin(false);
-            }
-          }
-        }
-      } catch (error) {
-        console.error("Error checking session status:", error);
-        setCanRejoin(false);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    checkSessionStatus();
-  }, [code, navigate]);
-
-  const handleRejoin = async () => {
-    setRejoining(true);
-    console.log("=== REJOIN ATTEMPT STARTED ===");
-    console.log("Session code:", code);
-    
-    // Get session pair data for this session
-    const sessionPairData = findSessionPairData(code);
-    
-    if (!sessionPairData) {
-      console.log("❌ No valid session pair found, redirecting to join page");
-      navigate(`/join/details?code=${code}`);
-      return;
-    }
-    
-    const { username: playerName, avatarId, profileImage } = sessionPairData;
-    
-    console.log("Rejoin - Using session pair data:", {
-      playerName,
-      sessionCode: code,
-      avatarId,
-      hasProfileImage: !!profileImage
-      });
-      
-      if (sessionInfo?.started) {
-        // Check if user is still a participant in the active quiz
-        const isParticipant = sessionInfo.participants && 
-          sessionInfo.participants.some(p => p.username === playerName);
-        
-        console.log("Quiz started, checking participant status:", {
-          isParticipant,
-          participants: sessionInfo.participants
-        });
-        
-        if (isParticipant) {
-          console.log("✅ Rejoin - Direct navigation to active quiz with:", { playerName, code });
-          // Ensure essential session data exists for AnswerPage access guards
-          try {
-            sessionStorage.setItem("sessionId", code);
-            sessionStorage.setItem(`playerName_${code}`, playerName);
-            sessionStorage.setItem("playerName", playerName);
-            // Restore selected avatar if available
-            const avatarIdToUse = avatarId || 0;
-            sessionStorage.setItem('selectedAvatar', String(avatarIdToUse));
-            sessionStorage.setItem(`selectedAvatar_${code}`, String(avatarIdToUse));
-            // Restore profile image if available
-            if (profileImage) {
-              sessionStorage.setItem("profileImage", profileImage);
-              sessionStorage.setItem(`profileImage_${code}`, profileImage);
-            }
-          } catch {}
-          navigate(`/answer/${code}`);
-        } else {
-          console.log("❌ Rejoin - User not in active quiz, redirecting to join page");
-          navigate(`/join/details?code=${code}&rejoin=true&username=${encodeURIComponent(playerName)}`);
-        }
-      } else {
-        console.log("✅ Rejoin - Preparing to rejoin lobby:", { playerName, code });
-        
-        // Ensure session data is properly set before navigation and re-register with backend
-        try {
-          sessionStorage.setItem("sessionId", code);
-          sessionStorage.setItem(`playerName_${code}`, playerName);
-          sessionStorage.setItem("playerName", playerName);
-          // Restore selected avatar if available
-          const avatarIdToUse = avatarId || 0;
-          sessionStorage.setItem('selectedAvatar', String(avatarIdToUse));
-          sessionStorage.setItem(`selectedAvatar_${code}`, String(avatarIdToUse));
-          // Restore profile image if available
-          if (profileImage) {
-            sessionStorage.setItem("profileImage", profileImage);
-            sessionStorage.setItem(`profileImage_${code}`, profileImage);
-          }
-          console.log("✅ Session data restored before navigation");
-
-          // Before going to lobby, ensure the player is re-registered server-side
-          try {
-            await axios.post(apiUrl(`api/join/${encodeURIComponent(code)}/`), {
-              username: playerName,
-              avatar_id: parseInt(avatarIdToUse, 10) || 0,
-              is_rejoin: true
-            });
-            console.log("✅ Re-register join successful (is_rejoin)");
-          } catch (joinError) {
-            console.warn("Re-register join failed:", joinError?.response || joinError);
-            const status = joinError?.response?.status;
-            // If conflict (already registered), treat as okay and proceed to lobby
-            if (status === 409) {
-              console.log("409 Conflict on rejoin: treating as already registered, proceeding to lobby");
-            } else if (status === 404) {
-              // Session not found; send to details to re-validate flow
-              navigate(`/join/details?code=${code}&rejoin=true&username=${encodeURIComponent(playerName)}`);
-              return;
-            } else {
-              // On other errors, still try to proceed to lobby; WS may handle denial
-              console.log("Non-409 rejoin error; proceeding to lobby anyway");
-            }
-          }
-        } catch (error) {
-          console.warn("Error restoring session data:", error);
-        }
-        
-      navigate(`/lobby/${code}`);
-      }
-    
-      setRejoining(false);
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#6a11cb] to-[#2575fc] font-['Inter','Poppins',sans-serif] p-4">
-        <div className="bg-white p-8 rounded-[20px] text-center shadow-[0_10px_30px_rgba(0,0,0,0.15)] w-full max-w-[420px]">
-          <h2 className="m-0 mb-4 text-[#6a11cb] text-[clamp(1.1rem,4.2vw,1.5rem)]">
-            Checking Session...
-          </h2>
-          <p className="m-0 text-[#666] leading-[1.5] text-[clamp(1rem,3.6vw,1.05rem)]">
-            Verifying your session status...
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#6a11cb] to-[#2575fc] font-['Inter','Poppins',sans-serif] p-4">
-      <div className="bg-white p-8 rounded-[20px] text-center shadow-[0_10px_30px_rgba(0,0,0,0.15)] w-full max-w-[420px]">
-        <h2 className="m-0 mb-4 text-[#6a11cb] text-[clamp(1.1rem,4.2vw,1.5rem)]">
-          Already Joined
-        </h2>
-        
-        {sessionInfo && (
-          <div className="mb-6">
-            <p className="m-0 mb-2 text-[#666] text-[clamp(1rem,3.6vw,1.05rem)]">
-              Session: <strong>{code}</strong>
-            </p>
-            <p className="m-0 text-[#666] text-[clamp(1rem,3.6vw,1.05rem)]">
-              Status: {sessionInfo.started ? "Quiz in Progress" : "Waiting to Start"}
-            </p>
-          </div>
-        )}
+    <div style={{
+      minHeight: "100vh",
+      background: "#ffffff",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontFamily: "'DM Sans', sans-serif",
+      position: "relative",
+      overflow: "hidden",
+      padding: "16px",
+    }}>
+      {/* Subtle warm yellow ambient light */}
+      <div style={{
+        position: "fixed", width: 450, height: 450, borderRadius: "50%",
+        top: "-10%", right: "-5%", pointerEvents: "none", zIndex: 0,
+        background: "radial-gradient(circle, rgba(249,115,22,0.06) 0%, transparent 70%)",
+      }} />
+      <div style={{
+        position: "fixed", width: 400, height: 400, borderRadius: "50%",
+        bottom: "-5%", left: "-5%", pointerEvents: "none", zIndex: 0,
+        background: "radial-gradient(circle, rgba(251,146,60,0.04) 0%, transparent 70%)",
+      }} />
 
-        {canRejoin ? (
-          <div>
-            <p className="m-0 mb-6 text-[#666] leading-[1.5] text-[clamp(1rem,3.6vw,1.05rem)]">
-              You can rejoin this session. Click below to continue where you left off.
-            </p>
-            <div className="flex gap-3 flex-col">
+      <div style={{ position: "relative", zIndex: 1, width: "100%", maxWidth: 400 }}>
+        {/* Main Card */}
+        <div style={{
+          background: "#ffffff",
+          border: "1.5px solid #fed7aa",
+          borderRadius: 28,
+          padding: "clamp(28px, 6vw, 44px)",
+          boxShadow: "0 20px 60px -10px rgba(234, 88, 12, 0.08), 0 4px 16px rgba(15, 23, 42, 0.03)",
+          textAlign: "center",
+        }}>
+          {/* Logo */}
+          <div style={{
+            width: 68, height: 68,
+            background: "#fff7ed",
+            border: "1.5px solid #fed7aa",
+            borderRadius: 20,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            margin: "0 auto 22px",
+            boxShadow: "0 4px 14px rgba(234, 88, 12, 0.12)",
+          }}>
+            <img src={logo} alt="Logo" style={{ height: 40, objectFit: "contain" }} />
+          </div>
+
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 99, padding: "4px 14px", marginBottom: 12 }}>
+            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#F4BE38", border: "1px solid #0194B4", color: "#172B3A" }} />
+            <span style={{ fontSize: 10, fontFamily: "'DM Mono', monospace", fontWeight: 700, letterSpacing: 1.5, color: "#0194B4", textTransform: "uppercase" }}>
+              SESSION ACTIVE
+            </span>
+          </div>
+
+          <h1 style={{
+            margin: "0 0 6px",
+            color: "#172B3A",
+            fontSize: "clamp(1.6rem, 5vw, 2rem)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+          }}>
+            Quiz <span style={{ color: "#0194B4" }}>Master</span>
+          </h1>
+          <p style={{
+            margin: "0 0 28px",
+            color: "#64748b",
+            fontSize: "0.9rem",
+          }}>
+            You have an active quiz session in progress
+          </p>
+
+          {/* Action buttons */}
           <button
-            onClick={handleRejoin}
-            disabled={rejoining}
-                className="w-full py-[14px] px-6 rounded-2xl border-none bg-gradient-to-r from-[#8b5cf6] to-[#ec4899] text-white font-bold cursor-pointer text-base disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {rejoining ? "Rejoining..." : "Rejoin Session"}
+            onClick={() => navigate("/join")}
+            className="qm-btn-teal"
+            style={{
+              width: "100%",
+              minHeight: 44,
+              padding: "0 24px",
+              marginBottom: 12,
+              fontWeight: 600,
+              fontSize: "0.95rem",
+              fontFamily: "'DM Sans', sans-serif",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            Resume or Join Session
           </button>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <p className="m-0 mb-6 text-[#666] leading-[1.5] text-[clamp(1rem,3.6vw,1.05rem)]">
-              You may have this session open in another tab, or the session may have ended. 
-              Please check your other tabs or join a new session.
-            </p>
-            <div className="flex gap-3 flex-col">
-        <button
-                onClick={() => navigate(`/join/details?code=${code}`)}
-                className="w-full py-[14px] px-6 rounded-2xl border-none bg-gradient-to-r from-[#8b5cf6] to-[#ec4899] text-white font-bold cursor-pointer text-base"
-        >
-                Try Joining Again
-        </button>
-              <button 
-                onClick={() => navigate("/")}
-                className="w-full py-[12px] px-6 rounded-2xl border-2 border-[#8b5cf6] bg-white text-[#8b5cf6] font-semibold cursor-pointer text-base"
-              >
-                Back to Home
-              </button>
-            </div>
-          </div>
-        )}
+
+          <button
+            onClick={() => navigate("/admin-login")}
+            style={{
+              width: "100%",
+              padding: "15px 24px",
+              background: "#ffffff",
+              border: "1.5px solid #fed7aa",
+              borderRadius: 14,
+              color: "#172B3A",
+              fontWeight: 700,
+              fontSize: "0.95rem",
+              fontFamily: "'DM Sans', sans-serif",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
+              transition: "all 0.2s",
+            }}
+            onMouseEnter={e => {
+              e.currentTarget.style.background = "#fff7ed";
+              e.currentTarget.style.borderColor = "#0194B4";
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.background = "#ffffff";
+              e.currentTarget.style.borderColor = "#fed7aa";
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0194B4" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              <path d="M4.93 4.93a10 10 0 0 0 0 14.14" />
+            </svg>
+            Host a Presentation
+          </button>
+        </div>
       </div>
     </div>
   );

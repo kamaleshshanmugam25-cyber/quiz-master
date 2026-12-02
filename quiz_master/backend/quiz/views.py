@@ -25,7 +25,7 @@ from .consumers import runtime_sessions, _init_session
 from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice
 from .serializers import (
     QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer,
-    ParticipantSerializer, QuestionSerializer,
+    ParticipantSerializer, QuestionSerializer, _session_total_questions,
 )
 
 User = get_user_model()
@@ -40,6 +40,9 @@ def _participant_payload(participant):
         "total_response_time": participant.total_response_time or 0,
         "avatar_id": participant.avatar_id or 0,
         "avatar_url": participant.avatar_url or None,
+        "correct_answers": participant.answers.filter(correct=True).count(),
+        "answered_count": participant.answers.count(),
+        "total_questions": _session_total_questions(participant.session),
     }
 
 
@@ -448,7 +451,23 @@ def start_quiz(request, code):
         session.current_quiz_set = first_quiz_set.quiz_set
         session.current_question_index = 0
         session.started = True
-        session.save()
+        session.session_active = True
+        session.state = 'question'
+        session.save(update_fields=['current_quiz_set', 'current_question_index', 'started', 'session_active', 'state', 'finished'])
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            try:
+                async_to_sync(channel_layer.group_send)(
+                    f"quiz_{code}",
+                    {"type": "send_json", "payload": {"type": "quiz_started", "status": "started"}}
+                )
+                async_to_sync(channel_layer.group_send)(
+                    f"quiz_{code}",
+                    {"type": "send_json", "payload": {"type": "host_update", "status": "quiz_started"}}
+                )
+            except Exception as e:
+                print(f"[start_quiz group_send]: {e}")
 
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)
@@ -461,9 +480,28 @@ def start_quiz(request, code):
 def end_quiz(request, code):
     try:
         session = QuizSession.objects.get(code=code, host=request.user)
-        if not session.finished:
-            session.started = False
-            session.save()
+        session.finished = True
+        session.session_active = False
+        session.state = 'ended'
+        session.started = False
+        session.current_question = None
+        session.save(update_fields=['finished', 'session_active', 'state', 'started', 'current_question'])
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            try:
+                for payload_data in [
+                    {"type": "session_ended", "action": "end_session", "status": "ended"},
+                    {"type": "quiz_ended", "action": "end_quiz", "status": "ended"},
+                    {"type": "host_update", "status": "session_ended"},
+                ]:
+                    async_to_sync(channel_layer.group_send)(
+                        f"quiz_{code}",
+                        {"type": "send_json", "payload": payload_data}
+                    )
+            except Exception as e:
+                print(f"[end_quiz group_send]: {e}")
+
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)
     except QuizSession.DoesNotExist:
@@ -475,11 +513,28 @@ def end_quiz(request, code):
 def end_session(request, code):
     try:
         session = QuizSession.objects.get(code=code, host=request.user)
-        if not session.finished:
-            session.finished = True
-            session.session_active = False
-            session.state = 'ended'
-            session.save(update_fields=['finished', 'session_active', 'state'])
+        session.finished = True
+        session.session_active = False
+        session.state = 'ended'
+        session.started = False
+        session.current_question = None
+        session.save(update_fields=['finished', 'session_active', 'state', 'started', 'current_question'])
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            try:
+                for payload_data in [
+                    {"type": "session_ended", "action": "end_session", "status": "ended"},
+                    {"type": "quiz_ended", "action": "end_quiz", "status": "ended"},
+                    {"type": "host_update", "status": "session_ended"},
+                ]:
+                    async_to_sync(channel_layer.group_send)(
+                        f"quiz_{code}",
+                        {"type": "send_json", "payload": payload_data}
+                    )
+            except Exception as e:
+                print(f"[end_session group_send]: {e}")
+
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)
     except QuizSession.DoesNotExist:

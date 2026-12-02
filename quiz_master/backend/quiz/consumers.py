@@ -741,6 +741,10 @@ class QuizConsumer(AsyncWebsocketConsumer):
     async def _end_session(self):
         rs = runtime_sessions.get(self.session_code)
         if rs:
+            close_task = rs.get("close_task")
+            if close_task and not close_task.done():
+                close_task.cancel()
+                rs["close_task"] = None
             rs["active"] = False
             rs["status"] = "ended"
             rs["current_q"] = None
@@ -753,7 +757,20 @@ class QuizConsumer(AsyncWebsocketConsumer):
             {
                 "type": "send_json",
                 "payload": {
-                    "type": "session_ended"
+                    "type": "session_ended",
+                    "action": "end_session",
+                    "status": "ended",
+                }
+            }
+        )
+        await self.channel_layer.group_send(
+            self.group_name,
+            {
+                "type": "send_json",
+                "payload": {
+                    "type": "quiz_ended",
+                    "action": "end_quiz",
+                    "status": "ended",
                 }
             }
         )
@@ -862,17 +879,20 @@ class QuizConsumer(AsyncWebsocketConsumer):
             "session_active": rs.get("active", False),
         }
 
+        status = rs.get("status", "waiting")
         current_q = rs.get("current_q")
         if current_q:
-            elapsed_sec = 0
-            if rs["question_start"]:
-                elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
-            remaining = max(1, int(rs["duration"] - elapsed_sec))
+            remaining = 0
+            if status == "question":
+                elapsed_sec = 0
+                if rs.get("question_start"):
+                    elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
+                remaining = max(1, int(rs.get("duration", 20) - elapsed_sec))
             payload.update({
-                "status": rs.get("status", "question"),
+                "status": status,
                 "question": current_q,
                 "expires_in": remaining,
-                "duration": rs["duration"],
+                "duration": rs.get("duration", 20),
                 "timer_remaining": remaining,
                 "answered": await self._has_answered(username, current_q.get("id")),
             })

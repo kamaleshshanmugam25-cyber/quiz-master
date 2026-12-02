@@ -1,174 +1,384 @@
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { AnimatePresence } from "framer-motion";
 import { apiUrl } from "../config";
-import AdminSidebar from "../components/AdminSidebar";
+import { Page, Header } from "./AdminPanel";
+import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
+import logo from "../assets/VDlogo.png";
+
+// Material UI Icons
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import LibraryBooksIcon from "@mui/icons-material/LibraryBooks";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import SearchIcon from "@mui/icons-material/Search";
+import AddIcon from "@mui/icons-material/Add";
+import QuizIcon from "@mui/icons-material/Quiz";
+import LayersIcon from "@mui/icons-material/Layers";
+import TimerIcon from "@mui/icons-material/Timer";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 
 export default function Library() {
   const navigate = useNavigate();
-  const { quizSetId } = useParams();
-  const [savedSets, setSavedSets] = useState([]);
-  const [selectedSets, setSelectedSets] = useState([]);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
+  const [sets, setSets] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [confirm, setConfirm] = useState(null);
+  const [alert, setAlert] = useState(null);
+  const [search, setSearch] = useState("");
+  const [filterTab, setFilterTab] = useState("all"); // 'all' | 'large' | 'short'
 
   useEffect(() => {
-    const load = async () => {
+    if (!token) return navigate("/admin-login");
+
+    const cached = localStorage.getItem("quizsets_cache");
+    if (cached) {
       try {
-        const quizSetsResponse = await axios.get(apiUrl("api/quizsets/"), {
-          headers: { Authorization: `Token ${token}` },
-        });
-        setSavedSets(quizSetsResponse.data || []);
-      } catch (e) {
-        console.error(e);
-        if (e.response?.status === 401 || e.response?.status === 403) navigate("/admin-login");
-      }
-    };
-    load();
+        setSets(JSON.parse(cached));
+        setLoading(false);
+      } catch {}
+    }
+
+    axios
+      .get(apiUrl("api/quizsets/"), { headers: { Authorization: `Token ${token}` } })
+      .then((r) => {
+        setSets(r.data || []);
+        localStorage.setItem("quizsets_cache", JSON.stringify(r.data || []));
+      })
+      .catch((e) => {
+        if (e.response?.status === 401) navigate("/admin-login");
+      })
+      .finally(() => setLoading(false));
   }, [token, navigate]);
 
-  const addToStart = (quizSet) => {
-    if (selectedSets.find((s) => s.id === quizSet.id)) return;
-    setSelectedSets((prev) => [...prev, quizSet]);
-  };
-
-  const removeFromStart = (id) => setSelectedSets((prev) => prev.filter((s) => s.id !== id));
-
-  const deleteQuizSet = async (quizSetId) => {
-    if (!window.confirm("Are you sure you want to delete this quiz set? This action cannot be undone.")) {
-      return;
-    }
+  const del = async () => {
     try {
-      await axios.delete(apiUrl(`api/quizsets/${quizSetId}/`), { 
-        headers: { Authorization: `Token ${token}` } 
+      await axios.delete(apiUrl(`api/quizsets/${confirm.id}/`), {
+        headers: { Authorization: `Token ${token}` },
       });
-      setSavedSets(prev => prev.filter(set => set.id !== quizSetId));
-      setSelectedSets(prev => prev.filter(set => set.id !== quizSetId));
-      alert("Quiz set deleted successfully!");
-    } catch (error) {
-      console.error("Failed to delete quiz set:", error);
-      alert("Failed to delete quiz set");
+      setSets((prev) => prev.filter((s) => s.id !== confirm.id));
+      const cached = JSON.parse(localStorage.getItem("quizsets_cache") || "[]");
+      localStorage.setItem(
+        "quizsets_cache",
+        JSON.stringify(cached.filter((s) => s.id !== confirm.id))
+      );
+      setConfirm(null);
+      setAlert({ ok: true, msg: "Quiz set deleted successfully" });
+    } catch {
+      setAlert({ ok: false, msg: "Could not delete this quiz set" });
     }
   };
+
+  const totalQuestions = sets.reduce(
+    (acc, s) => acc + (s.questions?.length || Number(s.question_count) || 10),
+    0
+  );
+
+  const filteredSets = sets.filter((s) => {
+    const qCount = s.questions?.length || Number(s.question_count) || 10;
+    const matchesSearch =
+      !search ||
+      String(s.title || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(s.id).includes(search);
+
+    if (!matchesSearch) return false;
+
+    if (filterTab === "large") return qCount >= 5;
+    if (filterTab === "short") return qCount < 5;
+    return true;
+  });
 
   return (
-<div className="font-['Montserrat'] min-h-screen bg-[var(--admin-bg)] relative overflow-hidden flex">
-  {/* Fixed Sidebar */}
-  <div className="fixed left-0 top-0 h-screen z-[1000] max-md:-translate-x-full max-md:transition-transform max-md:duration-300">
-    <AdminSidebar />
-  </div>
-
-  {/* Main Content Area */}
-  <div className="ml-0 md:ml-[260px] w-full md:w-[calc(100%-260px)] min-h-screen max-h-screen overflow-y-auto overflow-x-hidden relative transition-[margin-left] duration-300">
-    {/* Content Container */}
-    <div className="max-w-7xl mx-auto py-4 sm:py-6 md:py-8 px-4 sm:px-6 md:px-8 relative z-10">
-      <div className="bg-white rounded-lg md:rounded-2xl p-4 sm:p-6 md:p-8 shadow-xl">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 md:mb-6 border-b-2 border-gray-100 pb-4 gap-4">
-          <h1 className="m-0 text-[var(--admin-heading)] text-2xl sm:text-3xl md:text-4xl font-bold">
-            Library
-          </h1>
-          <div className="flex gap-3 w-full sm:w-auto">
-            <button
-              onClick={() => navigate("/admin")}
-              className="px-4 py-2.5 rounded-lg border-2 border-[var(--admin-link)] bg-white text-[var(--admin-link)] font-semibold cursor-pointer transition-all duration-300 w-full text-sm hover:-translate-y-0.5 hover:shadow-md active:scale-95"
-            >
-              Back to Dashboard
-            </button>
-          </div>
-        </div>
-
-        {/* Saved Quiz Sets Section - List View */}
-        <div className="mb-4 md:mb-6">
-          <h2 className="text-gray-800 mb-4 text-xl sm:text-2xl md:text-3xl font-bold">
-            Saved Quiz Sets
-          </h2>
-          {savedSets.length === 0 && (
-            <div className="text-center py-8 md:py-12 text-gray-500 text-sm md:text-base">
-              No saved quiz sets found. Create quiz sets in the Admin Panel first.
+    <Page>
+      {/* ─── Header ─── */}
+      <Header logo={logo} title="Quiz Library">
+        <div className="flex items-center gap-3">
+          {!loading && sets.length > 0 && (
+            <div className="hidden sm:flex items-center gap-2 bg-[#E6F7FA] border border-[#0194B4] px-3 py-1 rounded-full text-xs font-mono font-bold text-[#01738D]">
+              <LibraryBooksIcon sx={{ fontSize: 14 }} />
+              <span>
+                {sets.length} Set{sets.length !== 1 ? "s" : ""} · {totalQuestions} Questions Vault
+              </span>
             </div>
           )}
-          
-          {/* List View Container */}
-          <div className="space-y-3">
-            {savedSets.map((quizSet) => {
-              const isSelected = selectedSets.find((s) => s.id === quizSet.id);
+
+          <button
+            type="button"
+            onClick={() => navigate("/admin/create-quiz")}
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] rounded-xl text-xs font-extrabold transition-all shadow-md active:scale-95"
+          >
+            <AddIcon sx={{ fontSize: 16 }} />
+            <span>Create New Quiz</span>
+          </button>
+        </div>
+      </Header>
+
+      {/* ─── Alert Toast ─── */}
+      {alert && (
+        <div
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[300] px-5 py-3 rounded-2xl shadow-xl text-xs font-bold text-white flex items-center gap-2 animate-bounce ${
+            alert.ok ? "bg-emerald-600" : "bg-rose-600"
+          }`}
+        >
+          <span>{alert.ok ? "OK" : "Notice"}</span>
+          <span>{alert.msg}</span>
+          <button
+            type="button"
+            onClick={() => setAlert(null)}
+            className="ml-2 hover:opacity-80 font-bold"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* ─── Delete Confirmation Modal ─── */}
+      <AnimatePresence>
+        {confirm && (
+          <AnimatedModal
+            onBackdropClick={() => setConfirm(null)}
+            backdropClassName="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[400] flex items-center justify-center p-4"
+            panelClassName="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+              <DeleteOutlineIcon sx={{ fontSize: 24 }} />
+            </div>
+            <h3 className="text-base font-black text-slate-900 mb-1">Delete Quiz Set?</h3>
+            <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              Are you sure you want to permanently delete{" "}
+              <span className="font-bold text-slate-800">"{confirm.title}"</span>? This action cannot be
+              undone.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirm(null)}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={del}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+              >
+                Delete
+              </button>
+            </div>
+          </AnimatedModal>
+        )}
+      </AnimatePresence>
+
+      {/* ─── Main Content ─── */}
+      <main className="flex-1 overflow-auto p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {/* Top 3 Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {/* Card 1 */}
+          <AnimatedCard index={0} className="bg-white border border-[#0194B4] rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-[#0194B4]">
+                  Quiz Archives
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                  {sets.length} <span className="text-xs font-bold text-slate-400">Sets</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#E6F7FA] border border-[#0194B4] text-[#0194B4] flex items-center justify-center">
+                <LayersIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-2">Saved and reusable question banks</p>
+          </AnimatedCard>
+
+          {/* Card 2 */}
+          <AnimatedCard index={1} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-indigo-600">
+                  Question Vault
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                  {totalQuestions} <span className="text-xs font-bold text-slate-400">Questions</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                <QuizIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-2">Ready for competition broadcast</p>
+          </AnimatedCard>
+
+          {/* Card 3: Quick Action */}
+          <AnimatedCard
+            index={2}
+            onClick={() => navigate("/admin/quiz-management")}
+            className="bg-gradient-to-br from-[#F7FAFC] to-amber-50 border border-[#0194B4] rounded-2xl p-4 shadow-sm cursor-pointer hover:border-[#0194B4] transition-all group"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-[#01738D]">
+                  Quick Action
+                </span>
+                <div className="text-base font-black text-slate-900 mt-0.5 group-hover:text-[#0194B4] transition-colors">
+                  Host Live Room →
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] flex items-center justify-center shadow-md">
+                <PlayArrowIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-[#01738D]/80 mt-2">Launch live session with these sets</p>
+          </AnimatedCard>
+        </div>
+
+        {/* ─── Search & Filter Bar ─── */}
+        <AnimatedSection delay={0.1} className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+          {/* Tabs */}
+          <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
+            {[
+              { key: "all", label: `All Sets (${sets.length})` },
+              { key: "large", label: "5+ Questions" },
+              { key: "short", label: "Short (<5 Qs)" },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterTab(tab.key)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  filterTab === tab.key
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Search Box */}
+          <div className="relative w-full md:w-72">
+            <SearchIcon
+              sx={{ fontSize: 16 }}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              placeholder="Search quiz sets by title..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-[#0194B4] rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0194B4] transition-all"
+            />
+          </div>
+        </AnimatedSection>
+
+        {/* ─── Grid of Executive Cards ─── */}
+        {loading && sets.length === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="bg-white border border-slate-200 rounded-2xl p-5 animate-pulse">
+                <div className="h-5 bg-slate-200 rounded w-2/3 mb-3" />
+                <div className="h-3 bg-slate-100 rounded w-1/3 mb-4" />
+                <div className="h-8 bg-slate-100 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : filteredSets.length === 0 ? (
+          <AnimatedSection delay={0.12} className="bg-white border-2 border-dashed border-slate-200 rounded-3xl p-10 text-center max-w-md mx-auto my-6">
+            <QuizIcon sx={{ fontSize: 40 }} className="text-slate-300 mx-auto mb-3" />
+            <h4 className="text-base font-black text-slate-800 mb-1">No Quiz Sets Found</h4>
+            <p className="text-xs text-slate-500 mb-4">
+              {search
+                ? `No quiz sets match "${search}". Try resetting the search.`
+                : "Your library is empty. Create your first quiz now."}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/create-quiz")}
+              className="px-4 py-2 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] font-black rounded-xl text-xs font-bold transition-all"
+            >
+              + Create New Quiz
+            </button>
+          </AnimatedSection>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredSets.map((q, idx) => {
+              const qCount = q.questions?.length || Number(q.question_count) || 10;
+
               return (
-                <div 
-                  key={quizSet.id} 
-                  className={`border-2 border-gray-200 rounded-lg p-4 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${
-                    isSelected ? 'bg-indigo-50 border-indigo-200' : 'bg-white'
-                  }`}
+                <AnimatedCard
+                  key={q.id}
+                  index={idx}
+                  baseDelay={0.12}
+                  className="bg-white border border-slate-200 hover:border-[#0194B4] rounded-2xl p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between group"
                 >
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div className="flex-1 min-w-0">
-                      <h3 className="m-0 mb-1 text-gray-800 text-base sm:text-lg font-semibold break-words">
-                        {quizSet.title}
-                      </h3>
-                      <p className="m-0 text-gray-600 text-sm">
-                        {quizSet.questions?.length || 0} questions
-                      </p>
+                  <div>
+                    {/* Top Badges */}
+                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                      <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-[#0194B4] bg-[#E6F7FA] border border-[#0194B4] px-2.5 py-0.5 rounded-full">
+                        Set #{String(idx + 1).padStart(2, "0")}
+                      </span>
+
+                      <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
+                        <QuizIcon sx={{ fontSize: 13 }} className="text-[#ca8a04]" />
+                        <span>{qCount} Questions</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
-                      <button
-                        onClick={() => navigate(`/admin/quiz-set/${quizSet.id}/edit`)}
-                        className="p-2 text-[var(--admin-button)] hover:bg-[rgba(106,17,203,0.1)] rounded-lg transition-colors"
-                        title="Edit Quiz Set"
-                      >
-                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                          <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                        </svg>
-                      </button>
-                      <button
-                        onClick={() => deleteQuizSet(quizSet.id)}
-                        className="p-2 text-red-500 hover:bg-[rgba(244,67,54,0.1)] rounded-lg transition-colors"
-                        title="Delete Quiz Set"
-                      >
-                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-                        </svg>
-                      </button>
+
+                    {/* Title */}
+                    <h3 className="text-base font-black text-slate-900 group-hover:text-[#0194B4] transition-colors line-clamp-2 mb-2">
+                      {q.title}
+                    </h3>
+
+                    {/* Meta info */}
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400 mb-4 flex-wrap">
+                      <span>~20s timer</span>
+                      <span>•</span>
+                      <span className="text-emerald-600 font-semibold">Verified</span>
+                      <span>•</span>
+                      <span className="font-mono">ID #{q.id}</span>
                     </div>
                   </div>
-                </div>
+
+                  {/* Card Action Footer */}
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    {/* Host Live Button */}
+                    <button
+                      type="button"
+                      onClick={() => navigate("/admin/quiz-management")}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-[#E6F7FA] hover:bg-[#fffbc2] border border-[#0194B4] text-[#01738D] rounded-xl text-xs font-bold transition-all active:scale-95"
+                    >
+                      <PlayArrowIcon sx={{ fontSize: 14 }} />
+                      <span>Host Live</span>
+                    </button>
+
+                    {/* Edit Button */}
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/admin/quiz-set/${q.id}/edit`)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+                      title="Edit Quiz Set"
+                    >
+                      <EditIcon sx={{ fontSize: 16 }} />
+                    </button>
+
+                    {/* Delete Button */}
+                    <button
+                      type="button"
+                      onClick={() => setConfirm({ id: q.id, title: q.title })}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                      title="Delete Quiz Set"
+                    >
+                      <DeleteOutlineIcon sx={{ fontSize: 16 }} />
+                    </button>
+                  </div>
+                </AnimatedCard>
               );
             })}
           </div>
-        </div>
-
-        {/* Selected Quiz Sets Section */}
-        {selectedSets.length > 0 && (
-          <div className="border-t-2 border-gray-100 pt-4 md:pt-6">
-            <h2 className="text-gray-800 mb-4 text-xl sm:text-2xl md:text-3xl font-bold">
-              Selected Quiz Sets ({selectedSets.length})
-            </h2>
-            <div className="space-y-3">
-              {selectedSets.map((quizSet, index) => (
-                <div 
-                  key={quizSet.id}
-                  className="border-2 border-green-500 rounded-lg p-4 bg-green-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
-                >
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <span className="bg-green-500 text-white px-2 py-1 rounded text-xs sm:text-sm font-semibold">
-                      {index + 1}
-                    </span>
-                    <span className="font-semibold text-gray-800 text-sm sm:text-base break-words">
-                      {quizSet.title}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => removeFromStart(quizSet.id)}
-                    className="px-4 py-2 rounded-md border-none bg-red-500 text-white font-semibold cursor-pointer text-xs sm:text-sm transition-all duration-300 w-auto min-w-[80px] whitespace-nowrap hover:-translate-y-0.5 hover:shadow-md hover:shadow-red-200 active:scale-95"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
         )}
-      </div>
-    </div>
-  </div>
-</div>
+      </main>
+    </Page>
   );
 }

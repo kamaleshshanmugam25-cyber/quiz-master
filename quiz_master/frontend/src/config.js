@@ -5,26 +5,35 @@ const inferApiBase = () => {
     return trimTrailingSlash(process.env.REACT_APP_API_BASE);
   }
 
-  if (typeof window === "undefined") {
-    return "http://localhost:8000";
+  // In production, REACT_APP_API_BASE must be set in Netlify env vars
+  if (process.env.NODE_ENV === "production") {
+    console.warn("REACT_APP_API_BASE is not set — API calls will fail in production");
+    return "";
   }
 
-  const { protocol, hostname, port } = window.location;
-  const apiPort = process.env.REACT_APP_API_PORT || (port === "3000" ? "8000" : port);
-  const portPart = apiPort ? `:${apiPort}` : "";
-  return `${protocol}//${hostname}${portPart}`;
+  // Local dev: QuizProject backend runs on port 8001 (port 8000 is used by ERP system)
+  const { protocol, hostname } = window.location;
+  return `${protocol}//${hostname}:8001`;
 };
 
-const inferWsBase = (apiBase) => {
+const inferWsBase = () => {
   if (process.env.REACT_APP_WS_BASE) {
     return trimTrailingSlash(process.env.REACT_APP_WS_BASE);
   }
 
-  return apiBase.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
+  // Netlify cannot proxy WebSocket connections.
+  // Set REACT_APP_WS_BASE in Netlify environment variables to your WS endpoint.
+  // Fallback for local dev:
+  if (process.env.NODE_ENV !== "production") {
+    const { hostname } = window.location;
+    return `ws://${hostname}:8001`;
+  }
+
+  return "";
 };
 
 export const API_BASE = inferApiBase();
-export const WS_BASE = inferWsBase(API_BASE);
+export const WS_BASE = inferWsBase();
 
 export const apiUrl = (path) => {
   const normalized = path.startsWith("/") ? path : `/${path}`;

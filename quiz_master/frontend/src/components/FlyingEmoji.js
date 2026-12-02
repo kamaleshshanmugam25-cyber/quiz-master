@@ -1,223 +1,187 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
-/**
- * FlyingEmoji - Animated emoji that flies upward from the bottom of the screen
- * Features:
- * - Smooth upward animation with random x-offset and rotation
- * - Natural overlap support for multiple simultaneous reactions
- * - Performant animations using Framer Motion
- * - Responsive design that works on all screen sizes
- * - Auto-removal after animation completes
- */
-const FlyingEmoji = React.memo(({ 
-  emoji, 
-  id, 
-  onComplete, 
-  delay = 0,
-  duration = 3000,
-  // side: 'left' | 'right' - constrains animation to edge bands
-  side = 'left'
-}) => {
-  const [isVisible, setIsVisible] = useState(false);
+const EMOJI_MAP = {
+  thumbs_up: "👍",
+  heart: "❤️",
+  laughing: "😂",
+  surprised: "😮",
+  sad: "😢",
+  angry: "😡",
+};
 
-  // Emoji mapping for consistent display
-  const emojiMap = {
-    'thumbs_up': '👍',
-    'heart': '❤️',
-    'laughing': '😂',
-    'surprised': '😮',
-    'sad': '😢',
-    'angry': '😡'
-  };
-
-  const displayEmoji = emojiMap[emoji] || emoji;
-
-  // Generate random starting position and animation parameters
-  const getRandomParams = () => {
-    const screenWidth = window.innerWidth;
-    const screenHeight = window.innerHeight;
-    
-    // Edge-only start positions: hug left or right bands; keep center clear
-    let startX = 0;
-    let driftAmount = 0;
-    const emojiWidth = 48; // approx size of your emoji
-if (side === 'right') {
-  // Start fully inside right edge
-  startX = screenWidth - emojiWidth - Math.random() * 50; // [w-emojiWidth-50, w-emojiWidth]
-  driftAmount = -(20 + Math.random() * 40);               // move left slightly
-} else {
-  // Start fully inside left edge
-  startX = Math.random() * 50;                             // [0,50]
-  driftAmount = 20 + Math.random() * 40;                  // move right slightly
-}
-
-    
-    // Random rotation direction and amount
-    const rotationDirection = Math.random() > 0.5 ? 1 : -1;
-    const rotationAmount = (Math.random() * 360 + 180) * rotationDirection;
-    
-    // Random scale variation
-    const scaleVariation = 0.8 + Math.random() * 0.4; // 0.8 to 1.2
-    
-    return {
-      startX,
-      rotationAmount,
-      scaleVariation,
-      driftAmount,
-      endY: -screenHeight * 0.1 // End above the screen
-    };
-  };
-
-  const [animationParams] = useState(getRandomParams);
+const FlyingEmoji = React.memo(({ emoji, username, id, onComplete, duration = 3000, side = "left", offsetPx = 28, driftPx = 28, rotDeg = 14 }) => {
+  const displayEmoji = EMOJI_MAP[emoji] || emoji;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    // Show emoji after delay
-    const showTimer = setTimeout(() => {
-      setIsVisible(true);
-    }, delay);
+    const timer = setTimeout(() => {
+      if (onCompleteRef.current) onCompleteRef.current(id);
+    }, duration + 60);
+    return () => clearTimeout(timer);
+  }, [id, duration]);
 
-    return () => clearTimeout(showTimer);
-  }, [delay]);
-
-  const handleAnimationComplete = useCallback(() => {
-    if (onComplete) onComplete(id);
-  }, [id, onComplete]);
-
-  if (!isVisible) {
-    return null;
-  }
+  const edgeStyle =
+    side === "right"
+      ? { right: `${offsetPx}px` }
+      : { left: `${offsetPx}px` };
 
   return (
-    <motion.div
+    <div
       style={{
-        position: 'fixed',
-        left: `${animationParams.startX}px`,
-        bottom: '20px',
-        zIndex: 1000,
-        pointerEvents: 'none',
-        fontSize: '2.5rem',
-        userSelect: 'none'
+        position: "fixed",
+        bottom: "18px",
+        ...edgeStyle,
+        zIndex: 9999,
+        pointerEvents: "none",
+        userSelect: "none",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 4,
+        "--qm-drift": `${driftPx}px`,
+        "--qm-rot": `${rotDeg}deg`,
+        animation: `qmFlyEmojiUp ${duration}ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+        willChange: "transform, opacity",
       }}
-      initial={{
-        opacity: 0,
-        scale: 0.5,
-        y: 0,
-        x: 0,
-        rotate: 0
-      }}
-      animate={{
-        opacity: [0, 1, 1, 0],
-        scale: [0.5, animationParams.scaleVariation, animationParams.scaleVariation, 0.3],
-        y: [0, -window.innerHeight * 0.8],
-        x: [0, animationParams.driftAmount],
-        rotate: [0, animationParams.rotationAmount]
-      }}
-      exit={{ opacity: 0, y: -40, scale: 0.8, transition: { duration: 0.25 } }}
-      transition={{
-        duration: duration / 1000,
-        ease: [0.25, 0.46, 0.45, 0.94], // Custom easing for natural movement
-        times: [0, 0.1, 0.7, 1] // Opacity timing for fade in/out
-      }}
-      onAnimationComplete={handleAnimationComplete}
     >
-      {/* Emoji with subtle shadow for depth */}
       <div
         style={{
-          textShadow: '0 2px 8px rgba(0,0,0,0.3)',
-          filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.2))',
-          display: 'inline-block'
+          fontSize: "2.75rem",
+          lineHeight: 1,
+          filter: "drop-shadow(0 4px 10px rgba(15, 23, 42, 0.22))",
         }}
       >
         {displayEmoji}
       </div>
-      
-      {/* Optional particle trail effect */}
-      <motion.div
-        style={{
-          position: 'absolute',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          width: '4px',
-          height: '4px',
-          background: 'rgba(139, 92, 246, 0.6)',
-          borderRadius: '50%',
-          pointerEvents: 'none'
-        }}
-        animate={{
-          scale: [0, 1, 0],
-          opacity: [0, 0.8, 0]
-        }}
-        transition={{
-          duration: 0.5,
-          delay: 0.2,
-          ease: 'easeOut'
-        }}
-      />
-    </motion.div>
+      {username && (
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 800,
+            fontFamily: "'DM Sans', sans-serif",
+            color: "#172B3A",
+            background: "rgba(255, 255, 255, 0.94)",
+            border: "1.5px solid #0194B4",
+            borderRadius: 99,
+            padding: "2px 9px",
+            boxShadow: "0 2px 8px rgba(1, 148, 180, 0.18)",
+            whiteSpace: "nowrap",
+            maxWidth: 110,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {username}
+        </span>
+      )}
+    </div>
   );
-}, (prev, next) => prev.id === next.id && prev.emoji === next.emoji && prev.delay === next.delay && prev.duration === next.duration);
+});
 
-/**
- * FlyingEmojiContainer - Manages multiple flying emojis
- * Features:
- * - Handles multiple simultaneous emoji reactions
- * - Prevents memory leaks by cleaning up completed animations
- * - Provides easy API for adding new emoji reactions
- */
 export const FlyingEmojiContainer = ({ emojis = [], onEmojiComplete }) => {
   const [activeEmojis, setActiveEmojis] = useState([]);
+  const seenIdsRef = useRef(new Set());
 
-  // Add new emoji to the active list
-  // Add new emoji with a rolling window limit (latest 20)
-  const addEmoji = useCallback((emoji, id) => {
+  const addEmoji = useCallback((emoji, id, username) => {
+    const resolvedId = id || Date.now() + Math.random();
+    const isNarrow = typeof window !== "undefined" && window.innerWidth < 640;
+    const side = Math.random() < 0.5 ? "left" : "right";
+    const offsetPx = isNarrow
+      ? 12 + Math.round(Math.random() * 44)
+      : 20 + Math.round(Math.random() * 88);
+    const driftBase = 16 + Math.round(Math.random() * 34);
+    const driftPx = side === "right" ? -driftBase : driftBase;
+    const rotDeg = (Math.random() > 0.5 ? 1 : -1) * (8 + Math.round(Math.random() * 14));
+
     const newEmoji = {
-      id: id || Date.now() + Math.random(),
+      id: resolvedId,
       emoji,
-      delay: Math.random() * 200, // Slight random delay for natural feel
-      duration: 2500 + Math.random() * 1000 // 2.5-3.5 seconds
+      username: username || "",
+      duration: 2600 + Math.round(Math.random() * 800),
+      side,
+      offsetPx,
+      driftPx,
+      rotDeg,
     };
-    setActiveEmojis(prev => {
+
+    setActiveEmojis((prev) => {
       const next = [...prev, newEmoji];
-      // Keep only the latest 20 and let AnimatePresence handle smooth exits
-      if (next.length > 20) return next.slice(next.length - 20);
-      return next;
+      return next.length > 24 ? next.slice(next.length - 24) : next;
     });
   }, []);
 
-  // Remove completed emoji
-  const handleEmojiComplete = useCallback((id) => {
-    setActiveEmojis(prev => prev.filter(emoji => emoji.id !== id));
-    if (onEmojiComplete) onEmojiComplete(id);
-  }, [onEmojiComplete]);
+  const handleEmojiComplete = useCallback(
+    (id) => {
+      setActiveEmojis((prev) => prev.filter((item) => item.id !== id));
+      if (onEmojiComplete) onEmojiComplete(id);
+    },
+    [onEmojiComplete]
+  );
 
-  // Watch for new emojis from props
-  // Only add the latest item from the incoming prop list to avoid re-adding all
   useEffect(() => {
-    if (emojis.length === 0) return;
-    const latestEmoji = emojis[emojis.length - 1];
-    if (latestEmoji && latestEmoji.emoji) {
-      addEmoji(latestEmoji.emoji, latestEmoji.id);
-    }
+    if (!emojis.length) return;
+    emojis.forEach((item) => {
+      if (!item || !item.emoji) return;
+      const key = item.id ?? `${item.emoji}-${item.timestamp || ""}`;
+      if (seenIdsRef.current.has(key)) return;
+      seenIdsRef.current.add(key);
+      if (seenIdsRef.current.size > 120) {
+        const firstKey = seenIdsRef.current.values().next().value;
+        seenIdsRef.current.delete(firstKey);
+      }
+      addEmoji(item.emoji, item.id, item.username);
+    });
   }, [emojis, addEmoji]);
 
   return (
-    // AnimatePresence enables smooth exit animations when oldest emojis are removed
-    <AnimatePresence>
-      {activeEmojis.map((emojiData) => (
-        <FlyingEmoji
-          key={emojiData.id}
-          emoji={emojiData.emoji}
-          id={emojiData.id}
-          delay={emojiData.delay}
-          duration={emojiData.duration}
-          // Randomly assign side per emoji to keep center clear
-          side={Math.random() < 0.5 ? 'left' : 'right'}
-          onComplete={handleEmojiComplete}
-        />
-      ))}
-    </AnimatePresence>
+    <>
+      <style>{`
+        @keyframes qmFlyEmojiUp {
+          0% {
+            opacity: 0;
+            transform: translate3d(0, 0, 0) scale(0.55) rotate(0deg);
+          }
+          12% {
+            opacity: 1;
+            transform: translate3d(calc(var(--qm-drift) * 0.25), -10vh, 0) scale(1.12) rotate(calc(var(--qm-rot) * 0.35));
+          }
+          75% {
+            opacity: 1;
+            transform: translate3d(var(--qm-drift), -64vh, 0) scale(1) rotate(var(--qm-rot));
+          }
+          100% {
+            opacity: 0;
+            transform: translate3d(calc(var(--qm-drift) * 1.15), -84vh, 0) scale(0.75) rotate(calc(var(--qm-rot) * 1.2));
+          }
+        }
+      `}</style>
+      <div
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          inset: 0,
+          pointerEvents: "none",
+          zIndex: 9999,
+          overflow: "hidden",
+        }}
+      >
+        {activeEmojis.map((emojiData) => (
+          <FlyingEmoji
+            key={emojiData.id}
+            emoji={emojiData.emoji}
+            username={emojiData.username}
+            id={emojiData.id}
+            duration={emojiData.duration}
+            side={emojiData.side}
+            offsetPx={emojiData.offsetPx}
+            driftPx={emojiData.driftPx}
+            rotDeg={emojiData.rotDeg}
+            onComplete={handleEmojiComplete}
+          />
+        ))}
+      </div>
+    </>
   );
 };
 

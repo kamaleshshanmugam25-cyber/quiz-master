@@ -1,131 +1,107 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AdminSidebar from "../components/AdminSidebar";
-import { useAdminUI } from "../context/AdminUIContext";
+import { useAdminUI, useIsInsideAdminLayout } from "../context/AdminUIContext";
+import SettingsIcon from "@mui/icons-material/Settings";
 
 export default function AdminSettings() {
   const ui = useAdminUI();
+  const isInsideAdminLayout = useIsInsideAdminLayout();
+
   const stored = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem("adminSettings") || "{}"); } catch { return {}; }
+    try {
+      return JSON.parse(localStorage.getItem("adminSettings") || "{}");
+    } catch {
+      return {};
+    }
   }, []);
 
   const [theme, setTheme] = useState(stored.theme || ui.theme || "light");
-  const [shuffle, setShuffle] = useState(Boolean(stored.shuffle));
-  const [timeLimit, setTimeLimit] = useState(Number.isFinite(stored.timeLimit) ? stored.timeLimit : 20);
-  const [negative, setNegative] = useState(Boolean(stored.negative));
+  const [timeLimit, setTimeLimit] = useState(stored.timeLimit || 20);
+  const [saved, setSaved] = useState(false);
 
   const save = () => {
-    const payload = { theme, shuffle, timeLimit: Number(timeLimit) || 0, negative };
+    const payload = { theme, timeLimit: Number(timeLimit) || 0 };
     localStorage.setItem("adminSettings", JSON.stringify(payload));
     ui.setTheme(theme);
-    // Placeholder for backend integration
-    // eslint-disable-next-line no-console
-    console.log("Saved Admin Settings:", payload);
-    alert("Settings saved (check console)");
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
   };
 
-   // keep background synced while editing
   useEffect(() => {
     ui.setTheme(theme);
   }, [theme]);
 
   return (
-    <div style={{
-      minHeight: "100vh",
-      background: "var(--admin-bg)",
-      padding: 20,
-      position: "relative",
-      overflow: "hidden"
-    }}>
-      <AdminSidebar />
+    <div className={`${isInsideAdminLayout ? "flex-1" : "min-h-screen"} bg-gray-100 flex`}>
+      {!isInsideAdminLayout && <AdminSidebar />}
 
-      <div style={{ maxWidth: 900, margin: "0 auto" }}>
-        <div style={{
-          background: "#fff",
-          borderRadius: 12,
-          padding: 24,
-          boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
-          marginTop: 24
-        }}>
-          <h2 style={{ marginTop: 0, marginBottom: 16, color: "#1e3a8a" }}>Settings</h2>
-          <p style={{ marginTop: 0, marginBottom: 24, color: "#374151" }}>Configure admin preferences for the quiz experience.</p>
+      <div className="flex-1 ml-0 min-w-0 flex flex-col">
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-            <div style={{ display: "grid", gap: 8 }}>
-              <label style={{ fontWeight: 600, color: "#374151" }}>Theme</label>
+        {/* HEADER */}
+        <header className="sticky top-0 z-40 bg-white border-b border-gray-200 pl-16 pr-4 md:px-8 py-3 min-h-[60px] flex items-center gap-3 shadow-sm">
+          <SettingsIcon sx={{ fontSize: 18 }} className="text-[#172B3A]" />
+          <h1 className="text-sm font-bold text-gray-800 uppercase tracking-wide">
+            Admin <span className="text-[#172B3A]">Settings</span>
+          </h1>
+        </header>
+
+        {/* CONTENT */}
+        <main className="flex-1 p-4 md:p-8">
+          <div className="mb-6">
+            <h2 className="text-2xl font-bold text-gray-800">Preferences</h2>
+            <p className="text-gray-500 text-sm mt-1">Manage quiz system preferences</p>
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm max-w-lg space-y-6">
+
+            {/* Theme */}
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Theme</label>
               <select
                 value={theme}
                 onChange={(e) => setTheme(e.target.value)}
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  border: "1px solid #e5e7eb",
-                  outline: "none"
-                }}
+                className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#0194B4]"
               >
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
               </select>
             </div>
 
-            {/* <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
-              <div>
-                <div style={{ fontWeight: 600, color: "#374151" }}>Shuffle Questions</div>
-                <div style={{ color: "#6b7280", fontSize: 14 }}>Randomize the order of questions for participants.</div>
-              </div>
-              <input type="checkbox" checked={shuffle} onChange={(e) => setShuffle(e.target.checked)} />
-            </div> */}
-
-            <div style={{ display: "grid", gap: 8 }}>
-              <label style={{ fontWeight: 600, color: "#374151" }}>Default Time Limit (seconds)</label>
+            {/* Time Limit */}
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                Default Time Limit (seconds)
+              </label>
               <input
                 type="number"
                 min={5}
                 max={300}
                 value={timeLimit}
-                onChange={(e) => setTimeLimit(parseInt(e.target.value, 10) || 0)}
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  border: "1px solid #e5e7eb",
-                  outline: "none",
-                  width: 200
-                }}
+                onChange={(e) => setTimeLimit(e.target.value)}
+                className="w-40 border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#0194B4]"
               />
             </div>
 
-            {/* <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 12, border: "1px solid #e5e7eb", borderRadius: 8 }}>
-              <div>
-                <div style={{ fontWeight: 600, color: "#374151" }}>Negative Marking</div>
-                <div style={{ color: "#6b7280", fontSize: 14 }}>Deduct points for incorrect answers.</div>
-              </div>
-              <input type="checkbox" checked={negative} onChange={(e) => setNegative(e.target.checked)} />
-            </div> */}
-          </div>
+            {/* Info */}
+            <div className="bg-[#E6F7FA] border border-[#E2E8F0] rounded-xl p-4 text-sm text-[#01738D]">
+              These settings apply globally to quiz creation and runtime behavior.
+            </div>
 
-          <div style={{ display: "flex", justifyContent: "center", marginTop: 24 }}>
-            <button
-              onClick={save}
-              style={{
-                background: "#10b981",
-                color: "#fff",
-                padding: "12px 20px",
-                borderRadius: 10,
-                border: "none",
-                fontWeight: 700,
-                cursor: "pointer",
-                boxShadow: "0 6px 16px rgba(16, 185, 129, 0.3)",
-                transition: "transform 0.15s ease"
-              }}
-              onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.98)"; }}
-              onMouseUp={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
-            >
-              Save Settings
-            </button>
+            {/* Save */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={save}
+                className="bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] px-6 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-sm"
+              >
+                Save Settings
+              </button>
+              {saved && (
+                <span className="text-sm text-green-600 font-semibold">Saved!</span>
+              )}
+            </div>
           </div>
-        </div>
+        </main>
       </div>
     </div>
   );
 }
-
-

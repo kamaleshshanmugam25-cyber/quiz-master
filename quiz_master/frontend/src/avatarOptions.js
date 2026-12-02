@@ -6,7 +6,7 @@ const avatarOptions = [
   { 
     id: 0, 
     name: "Classic", 
-    color: "#FF6B6B", 
+    color: "#FF6B6B",   
     style: "classic",
     svg: (
       <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -55,6 +55,8 @@ const avatarOptions = [
             <stop offset="100%" stopColor="#2C3E50"/>
           </radialGradient>
         </defs>
+
+
         <circle cx="50" cy="45" r="25" fill="url(#faceGradient1)"/>
         <circle cx="50" cy="45" r="25" fill="none" stroke="#E6C29A" strokeWidth="1"/>
         <path d="M25 40 Q25 15 50 15 Q75 15 75 40 Q75 55 65 60 L35 60 Q25 55 25 40" fill="url(#hairGradient1)"/>
@@ -398,6 +400,6 @@ const avatarOptions = [
       </svg>
     )
   }
-];
+]; 
 
 export default avatarOptions;

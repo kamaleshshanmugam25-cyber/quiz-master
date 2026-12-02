@@ -1,280 +1,498 @@
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { apiUrl } from "../config";
-import AdminSidebar from "../components/AdminSidebar";
+import { Page, Header } from "./AdminPanel";
+import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
+import { MOTION_EASE } from "../components/PageTransition";
+import logo from "../assets/VDlogo.png";
 
+// Material UI Icons
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
+import SearchIcon from "@mui/icons-material/Search";
+import QuizIcon from "@mui/icons-material/Quiz";
+import TimerIcon from "@mui/icons-material/Timer";
+import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
+import LayersIcon from "@mui/icons-material/Layers";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import AddIcon from "@mui/icons-material/Add";
 
 export default function QuizManagement() {
   const navigate = useNavigate();
-  const [savedSets, setSavedSets] = useState([]);
-  const [selectedSets, setSelectedSets] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [popupBlocked, setPopupBlocked] = useState(false);
-  const [lastSessionCode, setLastSessionCode] = useState(null);
-  const [showPopup, setShowPopup] = useState(false);
-  const [popupMessage, setPopupMessage] = useState("");
-  const [showConfirmPopup, setShowConfirmPopup] = useState(false);
-  const [confirmMessage, setConfirmMessage] = useState("");
-  const [onConfirmAction, setOnConfirmAction] = useState(null);
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
+  const [sets, setSets] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(true);
+  const [modal, setModal] = useState(null);
+  const [search, setSearch] = useState("");
+  const [filterTab, setFilterTab] = useState("all"); // 'all' | 'selected' | 'large'
+
   useEffect(() => {
-    const load = async () => {
-      try {
-        const quizSetsResponse = await axios.get(apiUrl("api/quizsets/"), {
-          headers: { Authorization: `Token ${token}` },
-        });
-        setSavedSets(quizSetsResponse.data || []);
-      } catch (e) {
-        console.error(e);
-        if (e.response?.status === 401 || e.response?.status === 403) navigate("/admin-login");
-      }
-    };
-    load();
+    if (!token) return navigate("/admin-login");
+
+    axios
+      .get(apiUrl("api/quizsets/"), {
+        headers: {
+          Authorization: `Token ${token}`,
+        },
+      })
+      .then((r) => setSets(r.data || []))
+      .catch((e) => {
+        if (e.response?.status === 401) {
+          navigate("/admin-login");
+        }
+      })
+      .finally(() => setFetching(false));
   }, [token, navigate]);
 
-  const addToStart = (quizSet) => {
-    if (selectedSets.find((s) => s.id === quizSet.id)) return;
-    setSelectedSets((prev) => [...prev, quizSet]);
+  const toggle = (s) => {
+    setSelected((p) =>
+      p.find((x) => x.id === s.id) ? p.filter((x) => x.id !== s.id) : [...p, s]
+    );
   };
 
-  const removeFromStart = (id) => setSelectedSets((prev) => prev.filter((s) => s.id !== id));
+  const selectAll = () => {
+    if (selected.length === sets.length) {
+      setSelected([]);
+    } else {
+      setSelected([...sets]);
+    }
+  };
 
-  const createSession = async () => {
-    if (selectedSets.length === 0) {
-      setPopupMessage("Please add at least one quiz set before creating a session");
-      setShowPopup(true);
+  const created = (c) => {
+    try {
+      window.open(`${window.location.origin}/audience/${c}`, `aud_${c}`);
+    } catch {}
+    navigate(`/admin/active/${c}`);
+  };
+
+  const goLive = async () => {
+    if (!selected.length) {
+      setModal({
+        type: "alert",
+        msg: "Please select at least one quiz set to launch a session.",
+      });
       return;
     }
 
     setLoading(true);
+
     try {
-      const quizSetIds = selectedSets.map(set => set.id);
       const r = await axios.post(
         apiUrl("api/create_session/"),
-        { quiz_set_ids: quizSetIds },
-        { headers: { Authorization: `Token ${token}` } }
+        {
+          quiz_set_ids: selected.map((s) => s.id),
+        },
+        {
+          headers: {
+            Authorization: `Token ${token}`,
+          },
+        }
       );
 
-      const code = r.data.code;
-      setLastSessionCode(code);
-
-      navigate(`/admin/active/${code}`);
-
-      const audienceUrl = `${window.location.origin}/audience/${code}`;
-      const participantUrl = `${window.location.origin}/participant-bubbles/${code}`;
-
-      window.open(audienceUrl, `audienceWindow_${code}`);
-      window.open(participantUrl, `participantWindow_${code}`);
-
-      setPopupBlocked(true);
-
+      created(r.data.code);
     } catch (e) {
-      const resp = e.response;
-
-      // Handle 409 Conflict - Active session already exists (expected behavior)
-      if (resp && resp.status === 409) {
-        const existingCode = resp.data?.code;
-        
-        if (existingCode) {
-          setConfirmMessage(`There is already an active session (${existingCode}). Do you want to go there?`);
-          setOnConfirmAction(() => () => {
-            // Navigate to existing session
-            navigate(`/admin/active/${existingCode}`);
-
-            const audienceUrl = `${window.location.origin}/audience/${existingCode}`;
-            const participantUrl = `${window.location.origin}/participant-bubbles/${existingCode}`;
-
-            window.open(audienceUrl, `audienceWindow_${existingCode}`);
-            window.open(participantUrl, `participantWindow_${existingCode}`);
-
-            setPopupBlocked(true);
-          });
-          setShowConfirmPopup(true);
-        } else {
-          // Fallback if code is not in response
-          setPopupMessage("An active session already exists. Please end it first before creating a new one.");
-          setShowPopup(true);
-        }
-        return;
-      }
-
-      // Log other errors to console
-      console.error("Error creating session:", e);
-      
-      if (resp?.data?.error) {
-        setPopupMessage(resp.data.error);
-        setShowPopup(true);
+      if (e.response?.status === 409) {
+        const c = e.response.data?.code;
+        setModal({
+          type: "confirm",
+          msg: `Session #${c} is already active. Do you want to resume it?`,
+          onOk: () => created(c),
+        });
       } else {
-        setPopupMessage("Failed to create session. Please try again.");
-        setShowPopup(true);
+        setModal({
+          type: "alert",
+          msg: e.response?.data?.error || "Failed to create live session. Please try again.",
+        });
       }
     } finally {
       setLoading(false);
     }
   };
 
-  const openParticipantTabManually = (code) => {
-    const final = code || lastSessionCode;
-    if (!final) return;
-    window.open(`${window.location.origin}/participant-bubbles?code=${final}`, "participantWindow");
-    setPopupBlocked(false);
-  };
+  const totalQuestions = selected.reduce(
+    (acc, s) => acc + (s.questions?.length || Number(s.question_count) || 10),
+    0
+  );
+  const estMinutes = Math.max(1, Math.round((totalQuestions * 35) / 60));
+
+  const filteredSets = sets.filter((s) => {
+    const matchesSearch =
+      !search ||
+      String(s.title || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(s.id).includes(search);
+
+    if (!matchesSearch) return false;
+
+    if (filterTab === "selected") {
+      return !!selected.find((x) => x.id === s.id);
+    }
+    if (filterTab === "large") {
+      const qCount = s.questions?.length || Number(s.question_count) || 0;
+      return qCount >= 5;
+    }
+    return true;
+  });
 
   return (
-    <div className="font-['Montserrat'] min-h-screen bg-white relative flex">
-      {/* Fixed Sidebar */}
-      <div className="fixed left-0 top-0 h-screen z-[1000] max-md:-translate-x-full max-md:transition-transform max-md:duration-300">
-        <AdminSidebar />
-      </div>
+    <Page>
+      {/* ─── Header ─── */}
+      <Header logo={logo} title="Host Live Session">
+        <div className="flex items-center gap-3">
+          {selected.length > 0 && (
+            <div className="hidden sm:flex items-center gap-2 bg-[#E6F7FA] border border-[#0194B4] px-3 py-1 rounded-full text-xs font-mono font-bold text-[#01738D]">
+              <span className="w-2 h-2 rounded-full bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] animate-ping" />
+              <span>
+                {selected.length} Set{selected.length > 1 ? "s" : ""} · {totalQuestions} Qs (~{estMinutes}m)
+              </span>
+            </div>
+          )}
 
-      {/* Popup Blocked Alert */}
-      {popupBlocked && (
-        <div className="fixed top-4 sm:top-5 right-4 sm:right-5 z-[2000] bg-gray-900 text-white px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-lg shadow-lg flex items-center gap-2 flex-wrap max-w-[calc(100%-32px)] sm:max-w-none">
-          <span className="text-sm">
-            Participant tab was blocked by the browser.
-          </span>
           <button
-            onClick={() => openParticipantTabManually()}
-            className="bg-green-500 text-white border-none px-3 py-1.5 rounded-md cursor-pointer font-semibold text-xs sm:text-sm hover:bg-green-600 active:scale-95 transition-all"
+            type="button"
+            onClick={goLive}
+            disabled={!selected.length || loading}
+            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all shadow-md active:scale-95 whitespace-nowrap ${
+              !selected.length || loading
+                ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
+                : "bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] shadow-yellow-200/50"
+            }`}
           >
-            Open
+            <RocketLaunchIcon sx={{ fontSize: 15 }} />
+            <span>{loading ? "Launching…" : <>Launch <span className="hidden sm:inline">Live Session</span></>}</span>
           </button>
         </div>
-      )}
+      </Header>
 
-      {/* Main Content Area */}
-<div
-  className={`ml-0 md:ml-[260px] w-full md:w-[calc(100%-260px)] min-h-screen max-h-screen relative transition-[margin-left] duration-300 ${
-    showPopup || showConfirmPopup ? "blur-background" : ""
-  }`}
->
-        {/* Content Container */}
-        <div className="max-w-7xl mx-auto py-4 sm:py-6 md:py-8 px-4 sm:px-6 md:px-8 relative z-10">
-          <div className="bg-white w-[90%] rounded-lg md:rounded-2xl p-4 sm:p-6 md:p-8 shadow-xl">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 md:mb-8 border-b-2 border-gray-100 pb-4 gap-4">
-              <h1 className="m-0 text-gray-800 text-2xl sm:text-3xl md:text-4xl font-bold">
-                Go Live
-              </h1>
-              <div className="flex gap-3 w-full sm:w-auto flex-wrap">
+      {/* ─── Modal Alert & Confirm ─── */}
+      <AnimatePresence>
+        {modal && (
+          <AnimatedModal
+            onBackdropClick={() => setModal(null)}
+            backdropClassName="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[400] flex items-center justify-center p-4"
+            panelClassName="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#fffbc2] text-[#0194B4] flex items-center justify-center mx-auto mb-3">
+              <QuizIcon sx={{ fontSize: 24 }} />
+            </div>
+            <h3 className="text-base font-black text-slate-900 mb-1">
+              {modal.type === "confirm" ? "Session Active" : "Host Live Notice"}
+            </h3>
+            <p className="text-xs text-slate-500 mb-5 leading-relaxed">{modal.msg}</p>
+            {modal.type === "confirm" ? (
+              <div className="flex gap-2">
                 <button
-                  onClick={() => navigate("/admin")}
-                  className="px-4 py-2.5 rounded-lg border-2 border-[var(--admin-button)] bg-white text-[var(--admin-button)] font-semibold cursor-pointer transition-all duration-300 flex-1 sm:flex-none min-w-[120px] text-sm hover:-translate-y-0.5 hover:shadow-md active:scale-95"
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all"
                 >
-                  Back to Dashboard
+                  Cancel
                 </button>
                 <button
-                  onClick={createSession}
-                  disabled={selectedSets.length === 0 || loading}
-                  className={`px-4 py-2.5 rounded-lg border-none font-semibold cursor-pointer transition-all duration-300 flex-1 sm:flex-none min-w-[140px] text-sm ${
-                    selectedSets.length === 0 || loading
-                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                      : 'bg-[var(--admin-link)] text-white hover:-translate-y-0.5 hover:shadow-md active:scale-95'
-                  }`}
+                  type="button"
+                  onClick={() => {
+                    const fn = modal.onOk;
+                    setModal(null);
+                    if (fn) fn();
+                  }}
+                  className="flex-1 py-2.5 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] font-black rounded-xl text-xs font-bold transition-all shadow-sm"
                 >
-                  {loading ? "Creating..." : "Create Session"}
+                  Enter Session
                 </button>
               </div>
-            </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+              >
+                Acknowledge
+              </button>
+            )}
+          </AnimatedModal>
+        )}
+      </AnimatePresence>
 
-            {/* Left Column - Available Quiz Sets */}
-              <div className="flex-1">
-                <h2 className="text-gray-800 mb-4 text-xl sm:text-2xl font-bold">
-                  Available Quiz Sets
-                </h2>
-                {savedSets.length === 0 && (
-                  <div className="text-center py-8 md:py-12 text-gray-500 text-sm md:text-base">
-                    No saved quiz sets found. Create quiz sets in the Admin Panel first.
-                  </div>
-                )}
-                <div className="space-y-2">
-                  {savedSets.map((quizSet) => {
-                    const isSelected = selectedSets.find((s) => s.id === quizSet.id);
-                    return (
-                      
-                      <div 
-                        key={quizSet.id} 
-                        className={`flex items-center justify-between p-4 rounded-lg transition-all duration-200 ${
-                          isSelected ? 'bg-indigo-50 border-l-4 border-indigo-500' : 'bg-gray-50 hover:bg-gray-100 border-l-4 border-transparent'
-                        }`}
-                      >
-                        <div className="flex items-center gap-4 flex-1 min-w-0">
-                          <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${
-                            isSelected ? 'bg-indigo-500 border-indigo-500' : 'border-gray-400'
-                          }`}></div>
-                          <div className="flex-1 min-w-0">
-                            <h3 className="m-0 text-gray-800 text-base sm:text-lg font-semibold truncate">
-                              {quizSet.title}
-                            </h3>
-                            <p className="m-0 text-gray-600 text-sm">
-                              {quizSet.questions?.length || 0} questions
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => isSelected ? removeFromStart(quizSet.id) : addToStart(quizSet)}
-                          className={`px-4 py-2 rounded-md border-none font-semibold cursor-pointer transition-all duration-300 text-xs sm:text-sm min-w-[120px] whitespace-nowrap hover:-translate-y-0.5 hover:shadow-md active:scale-95 ${
-                            isSelected 
-                              ? 'bg-red-500 text-white hover:bg-red-600' 
-                              : 'bg-[var(--admin-link)] text-white hover:bg-indigo-700'
-                          }`}
-                        >
-                          {isSelected ? "Remove" : "Add to Session"}
-                        </button>
-                      </div>
-                    );
-                  })}
+      {/* ─── Main Content ─── */}
+      <main className="flex-1 overflow-auto p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {/* Top 3 Interactive Feature Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {/* Card 1: Selected Sets */}
+          <AnimatedCard index={0} className="bg-white border border-[#0194B4] rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-[#0194B4]">
+                  Selected Banks
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                  {selected.length} <span className="text-xs font-bold text-slate-400">/ {sets.length}</span>
                 </div>
               </div>
-          </div>
-        </div>
-      </div>
+              <div className="w-10 h-10 rounded-xl bg-[#E6F7FA] border border-[#0194B4] text-[#0194B4] flex items-center justify-center">
+                <LayersIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-2">
+              {selected.length === 0 ? "Tap any set below to queue" : "Ready for room deployment"}
+            </p>
+          </AnimatedCard>
 
-      {/* Alert Popup */}
-      {showPopup && (
-        <div className="fixed inset-0 flex justify-center items-center z-50">
-          <div className="bg-white p-6 rounded-2xl shadow-lg w-[90%] max-w-sm text-center border-2 border-gray-200">
-            <h2 className="text-lg font-semibold text-gray-800 mb-2">{popupMessage}</h2>
+          {/* Card 2: Total Questions */}
+          <AnimatedCard index={1} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-indigo-600">
+                  Total Questions
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                  {totalQuestions} <span className="text-xs font-bold text-slate-400">Questions</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                <QuizIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-2">Combined across selected sets</p>
+          </AnimatedCard>
+
+          {/* Card 3: Estimated Runtime */}
+          <AnimatedCard index={2} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase text-emerald-600">
+                  Estimated Match
+                </span>
+                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                  ~{estMinutes} <span className="text-xs font-bold text-slate-400">Minutes</span>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                <TimerIcon sx={{ fontSize: 20 }} />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-2">Calculated with 20s avg timer</p>
+          </AnimatedCard>
+        </div>
+
+        {/* ─── Filter & Search Bar ─── */}
+        <AnimatedSection delay={0.1} className="bg-white border border-slate-200 rounded-2xl p-4 mb-6 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+          {/* Left: Tab Buttons */}
+          <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
+            {[
+              { key: "all", label: `All Sets (${sets.length})` },
+              { key: "selected", label: `Selected (${selected.length})` },
+              { key: "large", label: "5+ Questions" },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterTab(tab.key)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  filterTab === tab.key
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+
             <button
-              onClick={() => setShowPopup(false)}
-              className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg"
+              type="button"
+              onClick={selectAll}
+              className="text-xs font-bold text-[#0194B4] hover:text-[#01738D] hover:underline px-2 ml-1 whitespace-nowrap"
             >
-              OK
+              {selected.length === sets.length ? "Deselect All" : "Select All"}
             </button>
           </div>
-        </div>
-      )}
 
-      {/* Confirm Popup */}
-       {showConfirmPopup && (
-  <>
-<div className="popup-overlay"></div> {/* <-- new */}
-    <div className="fixed inset-0 flex justify-center items-center z-50">
-      <div className="bg-white p-6 rounded-2xl shadow-lg w-[90%] max-w-sm text-center border-2 border-gray-200">
-        <h2 className="text-lg font-semibold text-gray-800 mb-4">{confirmMessage}</h2>
-        <div className="flex justify-center gap-4">
-          <button
-            onClick={() => {
-              setShowConfirmPopup(false);
-              if (onConfirmAction) onConfirmAction();
-            }}
-            className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg"
-          >
-            Yes
-          </button>
-          <button
-            onClick={() => setShowConfirmPopup(false)}
-            className="bg-gray-300 hover:bg-gray-400 text-gray-800 px-4 py-2 rounded-lg"
-          >
-            No
-          </button>
-        </div>
-      </div>
-    </div>
-  </>
-)}
-    </div>
+          {/* Right: Search Box */}
+          <div className="relative w-full md:w-72">
+            <SearchIcon
+              sx={{ fontSize: 16 }}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              placeholder="Search quiz sets..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-[#0194B4] rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0194B4] transition-all"
+            />
+          </div>
+        </AnimatedSection>
+
+        {/* ─── Quiz Bank Deck List ─── */}
+        {fetching ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="bg-white border border-slate-200 rounded-2xl p-4 animate-pulse">
+                <div className="h-5 bg-slate-200 rounded w-1/3 mb-2" />
+                <div className="h-3 bg-slate-100 rounded w-1/4" />
+              </div>
+            ))}
+          </div>
+        ) : filteredSets.length === 0 ? (
+          <AnimatedSection delay={0.12} className="bg-white border-2 border-dashed border-slate-200 rounded-3xl p-10 text-center max-w-md mx-auto my-6">
+            <QuizIcon sx={{ fontSize: 40 }} className="text-slate-300 mx-auto mb-3" />
+            <h4 className="text-base font-black text-slate-800 mb-1">No Quiz Sets Found</h4>
+            <p className="text-xs text-slate-500 mb-4">
+              {search
+                ? `No quiz sets match "${search}". Try resetting the search.`
+                : "Your question bank is empty. Build a new quiz to host sessions."}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/create-quiz")}
+              className="px-4 py-2 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] font-black rounded-xl text-xs font-bold transition-all"
+            >
+              + Create New Quiz
+            </button>
+          </AnimatedSection>
+        ) : (
+          <div className="space-y-3">
+            {filteredSets.map((s, idx) => {
+              const sel = !!selected.find((x) => x.id === s.id);
+              const qCount = s.questions?.length || Number(s.question_count) || 10;
+
+              return (
+                <AnimatedCard
+                  key={s.id}
+                  index={idx}
+                  baseDelay={0.12}
+                  onClick={() => toggle(s)}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border cursor-pointer transition-colors gap-4 ${
+                    sel
+                      ? "bg-gradient-to-r from-[#F7FAFC] to-[#E6F7FA] border-[#0194B4] shadow-md ring-1 ring-[#0194B4]"
+                      : "bg-white border-slate-200 hover:border-[#0194B4] hover:shadow-sm"
+                  }`}
+                >
+                  {/* Left: Checkmark & Info */}
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {/* Toggle Circle */}
+                    <div
+                      className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 transition-all ${
+                        sel
+                          ? "bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] shadow-sm font-black"
+                          : "border-2 border-slate-300 text-transparent"
+                      }`}
+                    >
+                      {sel ? (
+                        <CheckCircleIcon sx={{ fontSize: 18 }} />
+                      ) : (
+                        <RadioButtonUncheckedIcon sx={{ fontSize: 16 }} className="text-slate-300" />
+                      )}
+                    </div>
+
+                    {/* Question Count Badge */}
+                    <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col items-center justify-center flex-shrink-0">
+                      <span className="font-mono font-black text-base text-slate-900 leading-none">
+                        {qCount}
+                      </span>
+                      <span className="text-[9px] font-mono font-bold text-slate-400 uppercase mt-0.5">
+                        Qs
+                      </span>
+                    </div>
+
+                    {/* Title & Metadata */}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-black text-slate-900 truncate">{s.title}</h3>
+                        {sel && (
+                          <span className="bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] text-[9px] font-mono font-bold px-2 py-0.5 rounded-full uppercase">
+                            QUEUED
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-1 flex-wrap">
+                        <span className="font-mono font-semibold text-slate-600">
+                          {qCount} question{qCount !== 1 ? "s" : ""}
+                        </span>
+                        <span>•</span>
+                        <span>~20s timer</span>
+                        <span>•</span>
+                        <span className="text-emerald-600 font-semibold">Verified Bank</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Action Button */}
+                  <div className="flex items-center justify-end flex-shrink-0">
+                    <span
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        sel
+                          ? "bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] shadow-sm font-black"
+                          : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {sel ? "Selected" : "+ Add to Session"}
+                    </span>
+                  </div>
+                </AnimatedCard>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ─── Bottom Sticky Launch Deck ─── */}
+        <AnimatePresence>
+          {selected.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.24, ease: MOTION_EASE }}
+              className="sticky bottom-2 sm:bottom-4 mt-6 z-20"
+            >
+              <div className="bg-slate-900 text-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 md:p-5 shadow-2xl border border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 w-full md:w-auto min-w-0">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] flex items-center justify-center flex-shrink-0 shadow-lg shadow-yellow-200/50">
+                    <RocketLaunchIcon sx={{ fontSize: 20 }} style={{ color: "#172B3A" }} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-black text-white">Live Session Ready</span>
+                      <span className="bg-emerald-500 text-white text-[9px] font-mono font-bold px-2 py-0.5 rounded-full uppercase whitespace-nowrap">
+                        ● Staged
+                      </span>
+                    </div>
+                    <p className="text-[11px] sm:text-xs mt-0.5" style={{ color: "#CBD5E1" }}>
+                      {selected.length} Quiz Set{selected.length > 1 ? "s" : ""} queued ({totalQuestions} Total Questions, ~{estMinutes} mins)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 w-full md:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSelected([])}
+                    style={{ color: "#E2E8F0" }}
+                    className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold transition-colors whitespace-nowrap"
+                  >
+                    Clear<span className="hidden sm:inline"> Selection</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={goLive}
+                    disabled={loading}
+                    className="flex-1 md:flex-none flex items-center justify-center gap-1.5 px-4 sm:px-6 py-2.5 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] rounded-2xl text-xs font-black transition-all shadow-lg shadow-yellow-200/50 active:scale-95 whitespace-nowrap"
+                  >
+                    <PlayArrowIcon sx={{ fontSize: 18 }} />
+                    <span>{loading ? "Launching Room…" : "Launch Room Now"}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+    </Page>
   );
 }

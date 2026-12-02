@@ -2,30 +2,15 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { apiUrl } from "../config";
 import axios from "axios";
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Container,
-  Grid,
-  IconButton,
-  TextField,
-  Typography,
-  Stack,
-  List,
-  ListItem,
-  ListItemIcon,
-  ListItemText,
-  FormControlLabel,
-  Switch
-} from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import SaveIcon from "@mui/icons-material/Save";
 import DeleteIcon from "@mui/icons-material/Delete";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import TimerIcon from "@mui/icons-material/Timer";
 import AdminSidebar from "../components/AdminSidebar";
+import VideoLoader from "../components/VideoLoader";
+import { useIsInsideAdminLayout } from "../context/AdminUIContext";
+import logo from "../assets/VDlogo.png";
 
 function emptyChoice() {
   return { text: "", is_correct: false };
@@ -34,20 +19,21 @@ function emptyChoice() {
 export default function QuizSetEditor() {
   const { quizSetId } = useParams();
   const navigate = useNavigate();
+  const isInsideAdminLayout = useIsInsideAdminLayout();
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [commonTimer, setCommonTimer] = useState(20);
   const token = localStorage.getItem("authToken");
 
-  // Global default time limit from Admin Settings
   const defaultTimeLimit = useMemo(() => {
     try {
       const stored = JSON.parse(localStorage.getItem("adminSettings") || "{}");
       const value = Number(stored?.timeLimit);
-      return Number.isFinite(value) ? value : 0;
+      return Number.isFinite(value) && value > 0 ? value : 20;
     } catch {
-      return 0;
+      return 20;
     }
   }, []);
 
@@ -55,19 +41,17 @@ export default function QuizSetEditor() {
     const loadQuizSet = async () => {
       try {
         const response = await axios.get(apiUrl(`api/quizsets/${quizSetId}/`), {
-          headers: { Authorization: `Token ${token}` }
+          headers: { Authorization: `Token ${token}` },
         });
-        
         setTitle(response.data.title);
         const loadedQs = response.data.questions || [];
-        
-        // Normalize questions: if default time limit exists and question doesn't have timer_seconds, use default
-        const normalized = loadedQs.map(q => ({
+        // Derive common timer from the first question's timer, fallback to defaultTimeLimit
+        const firstTimer = loadedQs[0]?.timer_seconds || defaultTimeLimit;
+        setCommonTimer(firstTimer);
+        const normalized = loadedQs.map((q) => ({
           ...q,
-          timer_seconds: q.timer_seconds || (defaultTimeLimit > 0 ? defaultTimeLimit : 20),
-          useDefaultTimer: defaultTimeLimit > 0 && !q.timer_seconds
+          timer_seconds: q.timer_seconds || defaultTimeLimit,
         }));
-        
         setQuestions(normalized);
       } catch (error) {
         console.error("Failed to load quiz set:", error);
@@ -77,22 +61,20 @@ export default function QuizSetEditor() {
         setLoading(false);
       }
     };
-
-    if (quizSetId) {
-      loadQuizSet();
-    }
+    if (quizSetId) loadQuizSet();
   }, [quizSetId, token, navigate, defaultTimeLimit]);
+
+  // When common timer changes, apply to all questions
+  const handleCommonTimerChange = (val) => {
+    const secs = Math.max(5, Math.min(300, parseInt(val) || 20));
+    setCommonTimer(secs);
+    setQuestions((prev) => prev.map((q) => ({ ...q, timer_seconds: secs })));
+  };
 
   const addQuestion = () => {
     setQuestions([
       ...questions,
-      { 
-        text: "", 
-        timer_seconds: defaultTimeLimit > 0 ? defaultTimeLimit : 20, 
-        useDefaultTimer: defaultTimeLimit > 0,
-        image: null, 
-        choices: [emptyChoice(), emptyChoice()] 
-      },
+      { text: "", timer_seconds: commonTimer, image: null, choices: [emptyChoice(), emptyChoice()] },
     ]);
   };
 
@@ -102,96 +84,40 @@ export default function QuizSetEditor() {
     setQuestions(copy);
   };
 
-  const removeQuestion = (index) => {
-    setQuestions(questions.filter((_, i) => i !== index));
-  };
+  const removeQuestion = (index) => setQuestions(questions.filter((_, i) => i !== index));
 
-  const addChoice = (questionIndex) => {
+  const addChoice = (qi) => {
     const copy = [...questions];
-    copy[questionIndex].choices.push(emptyChoice());
+    copy[qi].choices.push(emptyChoice());
     setQuestions(copy);
   };
 
-  const updateChoice = (questionIndex, choiceIndex, newChoice) => {
+  const updateChoice = (qi, ci, newChoice) => {
     const copy = [...questions];
-    copy[questionIndex].choices[choiceIndex] = newChoice;
+    copy[qi].choices[ci] = newChoice;
     setQuestions(copy);
   };
 
-  const removeChoice = (questionIndex, choiceIndex) => {
+  const removeChoice = (qi, ci) => {
     const copy = [...questions];
-    copy[questionIndex].choices.splice(choiceIndex, 1);
+    copy[qi].choices.splice(ci, 1);
     setQuestions(copy);
-  };
-
-  const handleTimerToggle = (questionIndex, useDefault) => {
-    const question = questions[questionIndex];
-    if (useDefault && defaultTimeLimit > 0) {
-      // Switch to using default timer
-      updateQuestion(questionIndex, {
-        ...question,
-        useDefaultTimer: true,
-        timer_seconds: defaultTimeLimit
-      });
-    } else {
-      // Switch to custom timer, keep current value or set to 20 if not present
-      updateQuestion(questionIndex, {
-        ...question,
-        useDefaultTimer: false,
-        timer_seconds: question.timer_seconds || 20
-      });
-    }
-  };
-
-  const handleCustomTimerChange = (questionIndex, seconds) => {
-    const question = questions[questionIndex];
-    updateQuestion(questionIndex, {
-      ...question,
-      timer_seconds: Math.max(5, Math.min(300, parseInt(seconds) || 20))
-    });
   };
 
   const saveQuizSet = async () => {
-    if (!title.trim()) {
-      alert("Please enter a title for the quiz set");
-      return;
-    }
-
-    if (questions.length === 0) {
-      alert("Please add at least one question");
-      return;
-    }
-
-    // Validate questions
+    if (!title.trim()) { alert("Please enter a title for the quiz set"); return; }
+    if (questions.length === 0) { alert("Please add at least one question"); return; }
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
-      if (!q.text.trim()) {
-        alert(`Please enter text for question ${i + 1}`);
-        return;
-      }
-      if (q.choices.length < 2) {
-        alert(`Question ${i + 1} must have at least 2 choices`);
-        return;
-      }
-      if (!q.choices.some(c => c.is_correct)) {
-        alert(`Question ${i + 1} must have at least one correct answer`);
-        return;
-      }
+      if (!q.text.trim()) { alert(`Please enter text for question ${i + 1}`); return; }
+      if (q.choices.length < 2) { alert(`Question ${i + 1} must have at least 2 choices`); return; }
+      if (!q.choices.some((c) => c.is_correct)) { alert(`Question ${i + 1} must have at least one correct answer`); return; }
     }
-
     setSaving(true);
     try {
-      // Prepare questions for API - remove useDefaultTimer field and use appropriate timer value
-      const preparedQuestions = questions.map(q => {
-        const { useDefaultTimer, ...questionData } = q;
-        return questionData;
+      await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), { title, questions }, {
+        headers: { Authorization: `Token ${token}` },
       });
-
-      const payload = { title, questions: preparedQuestions };
-      await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), payload, {
-        headers: { Authorization: `Token ${token}` }
-      });
-
       alert("Quiz set updated successfully!");
       navigate("/admin/library");
     } catch (error) {
@@ -203,15 +129,11 @@ export default function QuizSetEditor() {
   };
 
   const deleteQuizSet = async () => {
-    if (!window.confirm("Are you sure you want to delete this quiz set? This action cannot be undone.")) {
-      return;
-    }
-
+    if (!window.confirm("Are you sure you want to delete this quiz set? This action cannot be undone.")) return;
     try {
       await axios.delete(apiUrl(`api/quizsets/${quizSetId}/`), {
-        headers: { Authorization: `Token ${token}` }
+        headers: { Authorization: `Token ${token}` },
       });
-
       alert("Quiz set deleted successfully!");
       navigate("/admin/library");
     } catch (error) {
@@ -221,643 +143,249 @@ export default function QuizSetEditor() {
   };
 
   if (loading) {
-    return (
-      <Box sx={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "linear-gradient(135deg,#6a11cb,#2575fc)"
-      }}>
-        <Box sx={{
-          background: "#fff",
-          padding: { xs: 3, md: 5 },
-          borderRadius: 3,
-          textAlign: "center"
-        }}>
-          <h2 style={{ fontSize: "clamp(1.25rem, 4vw, 1.5rem)" }}>
-            Loading Quiz Set...
-          </h2>
-        </Box>
-      </Box>
-    );
+    return <VideoLoader title="Loading quiz set..." subtitle="Fetching questions and options" />;
   }
 
   return (
-    <Box sx={{
-      display: "flex",
-      height: "100vh",
-      background: "var(--admin-bg)",
-      overflow: "auto",
-    }}>
+    <div className={`${isInsideAdminLayout ? "flex-1" : "min-h-screen"} bg-[#E6F7FA] flex`}>
+      {!isInsideAdminLayout && <AdminSidebar />}
 
-      {/* Fixed Sidebar */}
-      <Box sx={{
-        position: "fixed",
-        left: 0,
-        top: 0,
-        height: "100vh",
-        zIndex: 1000,
-        '@media (max-width: 768px)': {
-          transform: 'translateX(-100%)',
-          transition: 'transform 0.3s ease',
-          '&.open': {
-            transform: 'translateX(0)'
-          }
-        }
-      }}>
-        <AdminSidebar />
-      </Box>
+      {/* Main */}
+      <div className="flex-1 flex flex-col min-w-0">
 
-      {/* Main Content Area */}
-      <Box sx={{
-        marginLeft: { xs: 0, md: "260px" },
-        width: { xs: "100%", md: "calc(100% - 260px)" },
-        minHeight: "100vh",
-        position: "relative",
-        transition: "margin-left 0.3s ease"
-      }}>
-        <Container 
-          maxWidth="xl" 
-          sx={{ 
-            py: { xs: 2, sm: 3, md: 4 },
-            px: { xs: 2, sm: 3, md: 4 }
-          }}
-        >
-          {/* Header */}
-          <Box sx={{ mb: { xs: 3, md: 4 } }}>
-            <Button
-              startIcon={<ArrowBackIcon />}
+        {/* Top bar */}
+        <header className="sticky top-0 z-40 bg-white border-b border-[#E2E8F0] shadow-sm pl-16 md:pl-5 pr-3 md:pr-5 py-2.5 min-h-[60px] flex items-center justify-between gap-2 flex-shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src={logo} alt="logo" className="h-5 md:h-6 hidden sm:block flex-shrink-0" />
+            <div className="hidden sm:block w-px h-4 bg-gray-200 flex-shrink-0" />
+            <span className="text-xs font-bold text-gray-700 uppercase tracking-wide truncate">Edit Quiz</span>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
               onClick={() => navigate("/admin/library")}
-              sx={{
-                color: "var(--admin-link)",
-                mb: 2,
-                fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                "&:hover": {
-                  backgroundColor: "rgba(255,255,255,0.1)"
-                }
-              }}
+              className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0194B4] transition-colors px-2 py-1.5 rounded-lg hover:bg-[#E6F7FA]"
             >
-              Back to Library
-            </Button>
-            
-            <Typography 
-              variant="h4" 
-              sx={{ 
-                color: "var(--admin-heading)", 
-                mb: 2,
-                fontSize: "clamp(1.5rem, 5vw, 2rem)",
-                fontWeight: 600
-              }}
+              <ArrowBackIcon sx={{ fontSize: 14 }} /> Back
+            </button>
+            <button
+              onClick={saveQuizSet}
+              disabled={saving}
+              className="flex items-center gap-1.5 text-xs font-bold bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
             >
-              Edit Quiz Set
-            </Typography>
-          </Box>
+              <SaveIcon sx={{ fontSize: 14 }} /> {saving ? "Saving..." : "Save"}
+            </button>
+            <button
+              onClick={deleteQuizSet}
+              className="flex items-center gap-1.5 text-xs font-bold text-white bg-[#DC2626] hover:bg-[#DC2626] px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <DeleteIcon sx={{ fontSize: 14 }} /> Delete
+            </button>
+          </div>
+        </header>
 
-          {/* Title Card */}
-          <Card sx={{ mb: { xs: 2, md: 3 }, borderRadius: { xs: 2, md: 3 } }}>
-            <CardContent sx={{ p: { xs: 2, sm: 3, md: 3 } }}>
-              <Typography 
-                variant="h6" 
-                sx={{ 
-                  mb: 2,
-                  fontSize: "clamp(1rem, 3vw, 1.25rem)"
-                }}
-              >
-                Quiz Set Title
-              </Typography>
-              <TextField
-                fullWidth
+        <main className="flex-1 overflow-auto p-3 md:p-5 space-y-4">
+
+          {/* Title + Common Timer row */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Quiz title */}
+            <div className="sm:col-span-2 bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-sm">
+              <label className="block text-[10px] font-bold text-[#0194B4] uppercase tracking-wide mb-1.5">Quiz Title</label>
+              <input
+                type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Enter quiz set title"
-                variant="outlined"
-                sx={{ 
-                  mb: 2,
-                  '& .MuiInputBase-input': {
-                    fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                  }
-                }}
+                className="w-full border border-[#0194B4] rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0194B4] text-gray-800"
               />
-            </CardContent>
-          </Card>
+            </div>
 
-          {/* Questions Card */}
-          <Card sx={{ mb: { xs: 2, md: 3 }, borderRadius: { xs: 2, md: 3 } }}>
-            <CardContent sx={{ p: { xs: 2, sm: 3, md: 3 } }}>
-              <Box sx={{ 
-                display: "flex", 
-                flexDirection: { xs: "column", sm: "row" },
-                justifyContent: "space-between", 
-                alignItems: { xs: "flex-start", sm: "center" }, 
-                mb: { xs: 2, md: 3 },
-                gap: 2
-              }}>
-                <Typography 
-                  variant="h6"
-                  sx={{ fontSize: "clamp(1rem, 3vw, 1.25rem)" }}
-                >
-                  Questions ({questions.length})
-                </Typography>
-                <Button
-                  startIcon={<AddIcon />}
-                  onClick={addQuestion}
-                  variant="contained"
-                  fullWidth={false}
-                  style={{
-                    background: "linear-gradient(90deg, #3B82F6 0%, #1E3A8A 100%)",
-                    color: "#fff",
-                    padding: "12px 24px",
-                    borderRadius: 10,
-                    border: "none",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    boxShadow: "0 6px 16px rgba(30, 58, 138, 0.25)",
-                    transition: "transform 0.15s ease",
-                    fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                    width: "100%",
-                    maxWidth: "200px"
-                  }}
-                >
-                  Add Question
-                </Button>
-              </Box>
+            {/* Common timer */}
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <TimerIcon sx={{ fontSize: 14 }} className="text-[#ca8a04]" />
+                <label className="text-[10px] font-bold text-[#0194B4] uppercase tracking-wide">Timer (all questions)</label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={commonTimer}
+                  onChange={(e) => handleCommonTimerChange(e.target.value)}
+                  className="w-20 border border-[#0194B4] rounded-lg px-2 py-2 text-sm font-bold text-center text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#0194B4]"
+                />
+                <span className="text-xs text-gray-400 font-medium">seconds</span>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1.5">Applies to all questions (5–300 s)</p>
+            </div>
+          </div>
 
-              {questions.length === 0 ? (
-                <Box sx={{
-                  textAlign: "center",
-                  py: { xs: 3, md: 5 },
-                  color: "#6b7280"
-                }}>
-                  <Typography sx={{ fontSize: "clamp(0.875rem, 2vw, 1rem)" }}>
-                    No questions yet. Click "Add Question" to get started.
-                  </Typography>
-                </Box>
-              ) : (
-                questions.map((question, questionIndex) => (
-                  <Card 
-                    key={questionIndex} 
-                    sx={{ 
-                      mb: { xs: 2, md: 2.5 }, 
-                      border: "1px solid #e0e0e0",
-                      borderRadius: { xs: 2, md: 2 }
-                    }}
-                  >
-                    <CardContent sx={{ p: { xs: 2, sm: 2.5, md: 3 } }}>
-                      <Box sx={{ 
-                        display: "flex", 
-                        justifyContent: "space-between", 
-                        alignItems: "flex-start", 
-                        mb: 2,
-                        flexWrap: "wrap",
-                        gap: 1
-                      }}>
-                        <Typography 
-                          variant="h6" 
-                          sx={{ 
-                            flex: 1,
-                            fontSize: "clamp(1rem, 3vw, 1.125rem)"
-                          }}
-                        >
-                          Question {questionIndex + 1}
-                        </Typography>
-                        <IconButton
-                          onClick={() => removeQuestion(questionIndex)}
-                          color="error"
-                          size="small"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </Box>
+          {/* Questions header */}
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-gray-800">Questions <span className="text-[#0194B4]">({questions.length})</span></h2>
+              <p className="text-[11px] text-gray-400 mt-0.5">Add, edit or remove questions</p>
+            </div>
+            <button
+              onClick={addQuestion}
+              className="flex items-center gap-1.5 text-xs font-bold bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] px-3 py-2 rounded-lg shadow-sm transition-colors"
+            >
+              <AddIcon sx={{ fontSize: 14 }} /> Add Question
+            </button>
+          </div>
 
-                      <TextField
-                        fullWidth
-                        value={question.text}
-                        onChange={(e) => updateQuestion(questionIndex, { ...question, text: e.target.value })}
-                        placeholder="Enter question text"
-                        variant="outlined"
-                        multiline
-                        rows={2}
-                        sx={{ 
-                          mb: 2,
-                          '& .MuiInputBase-input': {
-                            fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                          }
+          {/* Questions list */}
+          {questions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 rounded-xl py-14 bg-white text-center">
+              <p className="text-gray-400 text-sm font-medium">No questions yet.</p>
+              <p className="text-gray-400 text-xs mt-0.5">Click "Add Question" to get started.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {questions.map((question, qi) => (
+                <div key={qi} className="bg-white border border-[#E2E8F0] rounded-xl shadow-sm overflow-hidden">
+
+                  {/* Question header */}
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-[#E6F7FA] border-b border-[#E2E8F0]">
+                    <span className="text-xs font-bold text-[#01738D] uppercase tracking-wide">Question {qi + 1}</span>
+                    <button
+                      onClick={() => removeQuestion(qi)}
+                      className="p-1 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                    >
+                      <DeleteIcon sx={{ fontSize: 16 }} />
+                    </button>
+                  </div>
+
+                  <div className="p-4 space-y-3">
+                    {/* Question text */}
+                    <textarea
+                      value={question.text}
+                      onChange={(e) => updateQuestion(qi, { ...question, text: e.target.value })}
+                      placeholder="Enter question text"
+                      rows={2}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-[#0194B4]"
+                    />
+
+                    {/* Question image */}
+                    <div>
+                      <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">Question Image (optional)</label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => updateQuestion(qi, { ...question, image: reader.result });
+                          reader.readAsDataURL(file);
                         }}
+                        className="text-xs text-gray-500"
                       />
+                      {question.image && (
+                        <div className="flex items-center gap-2 mt-2">
+                          <img src={question.image} alt="preview" className="h-16 w-24 object-cover rounded-lg border border-gray-200" />
+                          <button
+                            onClick={() => updateQuestion(qi, { ...question, image: null })}
+                            className="text-xs text-red-500 hover:underline"
+                          >Remove</button>
+                        </div>
+                      )}
+                    </div>
 
-                      {/* Optional Image Upload */}
-                      <Box sx={{ mb: 2 }}>
-                        <Typography 
-                          variant="body2" 
-                          sx={{ 
-                            color: "#6B7280", 
-                            mb: 1, 
-                            fontWeight: 600,
-                            fontSize: "clamp(0.75rem, 2vw, 0.875rem)"
-                          }}
+                    {/* Choices */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Choices ({question.choices.length})</label>
+                        <button
+                          onClick={() => addChoice(qi)}
+                          className="flex items-center gap-1 text-[10px] font-semibold text-[#0194B4] hover:text-[#01738D] px-2 py-1 rounded-lg hover:bg-[#E6F7FA] transition-colors"
                         >
-                          Question Image (optional)
-                        </Typography>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => {
-                            const file = e.target.files && e.target.files[0];
-                            if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              updateQuestion(questionIndex, { ...question, image: reader.result });
-                            };
-                            reader.readAsDataURL(file);
-                          }}
-                          style={{ fontSize: "clamp(0.75rem, 2vw, 0.875rem)" }}
-                        />
-                        {question.image && (
-                          <Box sx={{ 
-                            mt: 1, 
-                            display: "flex", 
-                            alignItems: "center", 
-                            gap: 1,
-                            flexWrap: "wrap"
-                          }}>
-                            <img
-                              src={question.image}
-                              alt="Question preview"
-                              style={{ 
-                                maxWidth: "100%", 
-                                width: "160px",
-                                maxHeight: 100, 
-                                borderRadius: 8, 
-                                border: "1px solid #e0e0e0", 
-                                objectFit: "cover" 
-                              }}
-                            />
-                            <Button 
-                              size="small" 
-                              variant="outlined" 
-                              color="error" 
-                              onClick={() => updateQuestion(questionIndex, { ...question, image: null })}
-                              sx={{ fontSize: "clamp(0.75rem, 2vw, 0.875rem)" }}
-                            >
-                              Remove
-                            </Button>
-                          </Box>
-                        )}
-                      </Box>
-
-                      {/* Timer Settings */}
-                      <Box sx={{ mb: 2 }}>
-                        <Typography 
-                          variant="subtitle1" 
-                          sx={{ 
-                            mb: 1,
-                            fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                            fontWeight: 600
-                          }}
-                        >
-                          Timer Settings
-                        </Typography>
-                        
-                        {defaultTimeLimit > 0 ? (
-                          <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                            <FormControlLabel
-                              control={
-                                <Switch
-                                  checked={question.useDefaultTimer !== false}
-                                  onChange={(e) => handleTimerToggle(questionIndex, e.target.checked)}
-                                  color="primary"
-                                />
-                              }
-                              label={
-                                <Typography sx={{ fontSize: "clamp(0.875rem, 2vw, 1rem)" }}>
-                                  Use admin default timer ({defaultTimeLimit} seconds)
-                                </Typography>
-                              }
-                            />
-                            
-                            {question.useDefaultTimer !== false ? (
-                              <TextField
-                                type="number"
-                                value={defaultTimeLimit}
-                                label="Timer (seconds)"
-                                variant="outlined"
-                                InputProps={{ readOnly: true }}
-                                disabled
-                                helperText="Using admin default time limit"
-                                sx={{ 
-                                  width: "100%",
-                                  maxWidth: "200px",
-                                  '& .MuiInputBase-input': {
-                                    fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                                  }
-                                }}
-                              />
-                            ) : (
-                              <TextField
-                                type="number"
-                                value={question.timer_seconds}
-                                onChange={(e) => handleCustomTimerChange(questionIndex, e.target.value)}
-                                label="Custom Timer (seconds)"
-                                variant="outlined"
-                                inputProps={{ min: 5, max: 300 }}
-                                helperText="Set custom time (5-300 seconds)"
-                                sx={{ 
-                                  width: "100%",
-                                  maxWidth: "200px",
-                                  '& .MuiInputBase-input': {
-                                    fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                                  }
-                                }}
-                              />
-                            )}
-                          </Box>
-                        ) : (
-                          <TextField
-                            type="number"
-                            value={question.timer_seconds}
-                            onChange={(e) => handleCustomTimerChange(questionIndex, e.target.value)}
-                            label="Timer (seconds)"
-                            variant="outlined"
-                            inputProps={{ min: 5, max: 300 }}
-                            helperText="Set time limit (5-300 seconds)"
-                            sx={{ 
-                              width: "100%",
-                              maxWidth: "200px",
-                              '& .MuiInputBase-input': {
-                                fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                              }
-                            }}
-                          />
-                        )}
-                      </Box>
-
-                      <Typography 
-                        variant="subtitle1" 
-                        sx={{ 
-                          mb: 1,
-                          fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                          fontWeight: 600
-                        }}
-                      >
-                        Choices ({question.choices.length})
-                      </Typography>
-
-                      {question.choices.map((choice, choiceIndex) => (
-                        <Box 
-                          key={choiceIndex} 
-                          sx={{ 
-                            mb: 2,
-                            p: { xs: 1.5, sm: 2 },
-                            border: "1px solid #e5e7eb",
-                            borderRadius: 2,
-                            backgroundColor: choice.is_correct ? "#f0fdf4" : "#fff"
-                          }}
-                        >
-                          <Box sx={{ 
-                            display: "flex", 
-                            alignItems: "flex-start", 
-                            gap: 1,
-                            flexWrap: { xs: "wrap", sm: "nowrap" }
-                          }}>
+                          <AddIcon sx={{ fontSize: 12 }} /> Add Choice
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {question.choices.map((choice, ci) => (
+                          <div
+                            key={ci}
+                            className={`flex items-start gap-2 p-2.5 rounded-lg border transition-colors ${choice.is_correct ? "bg-green-50 border-green-200" : "bg-gray-50 border-gray-200"}`}
+                          >
+                            {/* Correct radio */}
                             <input
                               type="radio"
-                              name={`question-${questionIndex}`}
+                              name={`q-${qi}`}
                               checked={choice.is_correct}
                               onChange={() => {
-                                const updatedChoices = question.choices.map((c, i) => ({
-                                  ...c,
-                                  is_correct: i === choiceIndex,
-                                }));
-                                updateQuestion(questionIndex, { 
-                                  ...question, 
-                                  choices: updatedChoices 
-                                });
+                                const updated = question.choices.map((c, i) => ({ ...c, is_correct: i === ci }));
+                                updateQuestion(qi, { ...question, choices: updated });
                               }}
-                              style={{ 
-                                marginTop: 12,
-                                accentColor: "#10b981",
-                                width: 18,
-                                height: 18,
-                                cursor: "pointer",
-                                flexShrink: 0
-                              }}
+                              className="mt-2 cursor-pointer accent-green-500 flex-shrink-0"
                             />
-                            <TextField
-                              fullWidth
-                              value={choice.text}
-                              onChange={(e) => updateChoice(questionIndex, choiceIndex, { 
-                                ...choice, 
-                                text: e.target.value 
-                              })}
-                              placeholder={`Choice ${choiceIndex + 1}`}
-                              variant="outlined"
-                              size="small"
-                              sx={{
-                                flex: 1,
-                                minWidth: { xs: "100%", sm: "200px" },
-                                '& .MuiInputBase-input': {
-                                  fontSize: "clamp(0.875rem, 2vw, 1rem)"
-                                }
-                              }}
-                            />
-                            <IconButton
-                              onClick={() => removeChoice(questionIndex, choiceIndex)}
-                              color="error"
-                              size="small"
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              <input
+                                type="text"
+                                value={choice.text}
+                                onChange={(e) => updateChoice(qi, ci, { ...choice, text: e.target.value })}
+                                placeholder={`Choice ${ci + 1}`}
+                                className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#0194B4] bg-white"
+                              />
+                              {/* Choice image */}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  const reader = new FileReader();
+                                  reader.onload = () => updateChoice(qi, ci, { ...choice, image: reader.result });
+                                  reader.readAsDataURL(file);
+                                }}
+                                className="text-[10px] text-gray-400"
+                              />
+                              {choice.image && (
+                                <div className="flex items-center gap-2">
+                                  <img src={choice.image} alt="choice preview" className="h-10 w-16 object-cover rounded border border-gray-200" />
+                                  <button onClick={() => updateChoice(qi, ci, { ...choice, image: null })} className="text-[10px] text-red-500 hover:underline">Remove</button>
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => removeChoice(qi, ci)}
                               disabled={question.choices.length <= 2}
-                              sx={{ flexShrink: 0 }}
+                              className="p-1 rounded text-gray-300 hover:text-red-500 disabled:opacity-30 flex-shrink-0 mt-1"
                             >
-                              <DeleteIcon />
-                            </IconButton>
-                          </Box>
+                              <DeleteIcon sx={{ fontSize: 14 }} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
-                          {/* Choice Image Upload (optional) */}
-                          <Box sx={{ mt: 1.5, ml: { xs: 0, sm: 3 } }}>
-                            <Typography 
-                              variant="body2" 
-                              sx={{ 
-                                color: "#6B7280", 
-                                mb: 0.5,
-                                fontSize: "clamp(0.75rem, 2vw, 0.875rem)"
-                              }}
-                            >
-                              Choice Image (optional)
-                            </Typography>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => {
-                                const file = e.target.files && e.target.files[0];
-                                if (!file) return;
-                                const reader = new FileReader();
-                                reader.onload = () => {
-                                  updateChoice(questionIndex, choiceIndex, { 
-                                    ...choice, 
-                                    image: reader.result 
-                                  });
-                                };
-                                reader.readAsDataURL(file);
-                              }}
-                              style={{ fontSize: "clamp(0.75rem, 2vw, 0.875rem)" }}
-                            />
-                            {choice.image && (
-                              <Box sx={{ 
-                                mt: 1, 
-                                display: "flex", 
-                                alignItems: "center", 
-                                gap: 1,
-                                flexWrap: "wrap"
-                              }}>
-                                <img
-                                  src={choice.image}
-                                  alt={`Choice ${choiceIndex + 1} preview`}
-                                  style={{ 
-                                    width: "100%",
-                                    maxWidth: "120px",
-                                    height: "auto",
-                                    maxHeight: 80,
-                                    objectFit: "cover", 
-                                    borderRadius: 4, 
-                                    border: "1px solid #e0e0e0" 
-                                  }}
-                                />
-                                <Button 
-                                  size="small" 
-                                  variant="outlined" 
-                                  color="error" 
-                                  onClick={() => updateChoice(questionIndex, choiceIndex, { 
-                                    ...choice, 
-                                    image: null 
-                                  })}
-                                  sx={{ fontSize: "clamp(0.75rem, 2vw, 0.875rem)" }}
-                                >
-                                  Remove
-                                </Button>
-                              </Box>
-                            )}
-                          </Box>
-                        </Box>
-                      ))}
+          {/* Bottom action row */}
+          {questions.length > 0 && (
+            <div className="flex flex-col sm:flex-row gap-2 pt-2 pb-6">
+              <button
+                onClick={saveQuizSet}
+                disabled={saving}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 text-sm font-bold bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] disabled:opacity-50 px-6 py-2.5 rounded-xl shadow-sm transition-colors"
+              >
+                <SaveIcon sx={{ fontSize: 16 }} /> {saving ? "Saving..." : "Save Changes"}
+              </button>
+              <button
+                onClick={deleteQuizSet}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 text-sm font-bold text-white bg-[#DC2626] hover:bg-[#DC2626] px-6 py-2.5 rounded-xl shadow-sm transition-colors"
+              >
+                <DeleteIcon sx={{ fontSize: 16 }} /> Delete Quiz Set
+              </button>
+            </div>
+          )}
 
-                      <Button
-                        startIcon={<AddIcon />}
-                        onClick={() => addChoice(questionIndex)}
-                        variant="outlined"
-                        size="small"
-                        sx={{ 
-                          mt: 1,
-                          fontSize: "clamp(0.75rem, 2vw, 0.875rem)",
-                          width: { xs: "100%", sm: "auto" }
-                        }}
-                      >
-                        Add Choice
-                      </Button>
-                    </CardContent>
-                  </Card>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Action Buttons */}
-          <Box sx={{ 
-            display: "flex", 
-            flexDirection: { xs: "column", sm: "row" },
-            gap: 2, 
-            justifyContent: "center",
-            mb: 4
-          }}>
-            <Button
-              startIcon={<SaveIcon />}
-              onClick={saveQuizSet}
-              disabled={saving}
-              variant="contained"
-              size="large"
-              sx={{
-                backgroundColor: "#4caf50",
-                fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                px: { xs: 3, md: 4 },
-                py: { xs: 1.5, md: 2 },
-                width: { xs: "100%", sm: "auto" },
-                minWidth: { sm: "180px" },
-                "&:hover": { backgroundColor: "#45a049" },
-                "&:disabled": { 
-                  backgroundColor: "#a5d6a7",
-                  color: "#fff"
-                }
-              }}
-            >
-              {saving ? "Saving..." : "Save Changes"}
-            </Button>
-
-            <Button
-              startIcon={<DeleteIcon />}
-              onClick={deleteQuizSet}
-              variant="contained"
-              size="large"
-              sx={{
-                backgroundColor: "#f44336",
-                fontSize: "clamp(0.875rem, 2vw, 1rem)",
-                px: { xs: 3, md: 4 },
-                py: { xs: 1.5, md: 2 },
-                width: { xs: "100%", sm: "auto" },
-                minWidth: { sm: "180px" },
-                "&:hover": { backgroundColor: "#d32f2f" }
-              }}
-            >
-              Delete Quiz Set
-            </Button>
-          </Box>
-
-          {/* Help Text */}
-          <Box sx={{
-            background: "rgba(255, 255, 255, 0.95)",
-            borderRadius: { xs: 2, md: 3 },
-            padding: { xs: 2, sm: 3 },
-            border: "1px solid rgba(255, 255, 255, 0.3)",
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)"
-          }}>
-            <Typography 
-              variant="h6" 
-              sx={{ 
-                mb: 1.5,
-                color: "#1e3a8a",
-                fontSize: "clamp(1rem, 3vw, 1.125rem)"
-              }}
-            >
-              💡 Editing Tips
-            </Typography>
-            <ul style={{ 
-              margin: 0, 
-              paddingLeft: 20, 
-              color: "#374151",
-              fontSize: "clamp(0.875rem, 2vw, 0.875rem)",
-              lineHeight: 1.6
-            }}>
-              <li style={{ marginBottom: 8 }}>
-                Click the radio button next to a choice to mark it as correct
-              </li>
-              <li style={{ marginBottom: 8 }}>
-                Each question must have at least 2 choices and one correct answer
-              </li>
-              <li style={{ marginBottom: 8 }}>
-                You can add images to both questions and choices for visual quizzes
-              </li>
-              <li style={{ marginBottom: 8 }}>
-                {defaultTimeLimit > 0 
-                  ? `Toggle between admin default timer (${defaultTimeLimit} seconds) and custom timer per question`
-                  : "Timer can be set individually per question (5-300 seconds)"
-                }
-              </li>
-              <li>
-                Changes are saved only when you click "Save Changes"
-              </li>
-            </ul>
-          </Box>
-        </Container>
-      </Box>
-      
-    </Box>
+        </main>
+      </div>
+    </div>
   );
 }

@@ -10,11 +10,12 @@ const ProfileContext = createContext({
   profileImage: null,
   selectedAvatar: 0,
   profileVersion: 0,
+  profileUsername: "",
+  setProfileUsername: (_name) => {},
   setProfileImage: (_imageDataUrl, _opts) => {},
   setSelectedAvatar: (_avatarId, _opts) => {},
   clearProfileImage: (_opts) => {},
   refreshProfile: () => {}
-
 });
 
 export function ProfileProvider({ children }) {
@@ -37,6 +38,23 @@ export function ProfileProvider({ children }) {
   });
 
   const [profileVersion, setProfileVersion] = useState(0);
+  const [profileUsername, setProfileUsernameState] = useState(() => {
+    try {
+      return sessionStorage.getItem("playerName") || localStorage.getItem("playerName") || "";
+    } catch {
+      return "";
+    }
+  });
+
+  const setProfileUsername = (name) => {
+    setProfileUsernameState(name || "");
+    try {
+      if (name) {
+        sessionStorage.setItem("playerName", name);
+        localStorage.setItem("playerName", name);
+      }
+    } catch {}
+  };
 
   // Persist to sessionStorage (global keys). Per-session keys handled when sessionCode is provided in setters
   useEffect(() => {
@@ -121,8 +139,18 @@ export function ProfileProvider({ children }) {
   };
 
   const value = useMemo(
-    () => ({ profileImage, selectedAvatar, profileVersion, setProfileImage, setSelectedAvatar, clearProfileImage, refreshProfile }),
-    [profileImage, selectedAvatar, profileVersion]
+    () => ({
+      profileImage,
+      selectedAvatar,
+      profileVersion,
+      profileUsername,
+      setProfileUsername,
+      setProfileImage,
+      setSelectedAvatar,
+      clearProfileImage,
+      refreshProfile,
+    }),
+    [profileImage, selectedAvatar, profileVersion, profileUsername]
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

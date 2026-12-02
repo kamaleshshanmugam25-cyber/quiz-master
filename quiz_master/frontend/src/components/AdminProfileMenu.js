@@ -91,7 +91,7 @@
 //               padding: "10px 12px",
 //               background: "transparent",
 //               border: "none",
-//               color: "#dc2626",
+//               color: "#DC2626",
 //               fontWeight: 600,
 //               cursor: "pointer",
 //             }}

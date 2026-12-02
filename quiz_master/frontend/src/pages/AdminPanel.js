@@ -1,591 +1,788 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
+import { motion } from "framer-motion";
 import { apiUrl } from "../config";
-import logo from "../assets/VDlogo.png";
 import AdminSidebar from "../components/AdminSidebar";
-import { useAdminUI } from "../context/AdminUIContext";
-import { useProfile } from "../context/ProfileContext";
+import { AnimatedCard, AnimatedSection } from "../components/MotionContainers";
+import { MOTION_EASE } from "../components/PageTransition";
+import { useIsInsideAdminLayout } from "../context/AdminUIContext";
+import logo from "../assets/VDlogo.png";
+import { AVATARS } from "../assets/Avatar";
 
-// Added missing MUI imports and icon used in JSX
-import Tooltip from "@mui/material/Tooltip";
-import IconButton from "@mui/material/IconButton";
-import Typography from "@mui/material/Typography";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
+// Material UI Icons
+import PeopleIcon from "@mui/icons-material/People";
+import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
+import BarChartIcon from "@mui/icons-material/BarChart";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import TimerIcon from "@mui/icons-material/Timer";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import PieChartIcon from "@mui/icons-material/PieChart";
+import SpeedIcon from "@mui/icons-material/Speed";
 
 export default function AdminPanel() {
-  const ui = useAdminUI();
-  const profile = useProfile();
-  const adminName = useMemo(() => {
-    const n = localStorage.getItem("adminName") || localStorage.getItem("username") || "Admin";
-    return typeof n === "string" && n.trim().length > 0 ? n.trim() : "Admin";
-  }, []);
-
-  // Add these to your component state
-  const [users, setUsers] = useState([]); // Your users data
-  const [currentPage, setCurrentPage] = useState(1);
-  const [usersPerPage] = useState(5); // Adjust as needed
-
-  // Calculate current users to display
-  const currentUsers = users.slice(
-    (currentPage - 1) * usersPerPage,
-    currentPage * usersPerPage
-  );
-
-  // Add these to your component state for leaderboard pagination
-  const [leaderboardCurrentPage, setLeaderboardCurrentPage] = useState(1);
-  const [leaderboardPerPage] = useState(5); // Adjust as needed
-
-  // Calculate current leaderboard entries to display
-
   const navigate = useNavigate();
   const token = useMemo(() => localStorage.getItem("authToken"), []);
 
-  // Dashboard state
   const [quizzes, setQuizzes] = useState([]);
   const [selectedQuizId, setSelectedQuizId] = useState(null);
-  const [loadingReport, setLoadingReport] = useState(false);
-  const [reportError, setReportError] = useState("");
   const [participants, setParticipants] = useState([]);
   const [totalJoined, setTotalJoined] = useState(0);
   const [presentCount, setPresentCount] = useState(0);
-  const [absentCount, setAbsentCount] = useState(0);
-  const sessionsEndedRef = useRef(false); // Track if sessions have ended (using ref to avoid re-renders)
+  const [loading, setLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [activeBinHover, setActiveBinHover] = useState(null);
 
-  // Helper: format seconds to MM:SS
-  function formatTime(seconds) {
-    const s = Math.max(0, Number(seconds || 0));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-  }
-
-  // Helper: get bar color by percentage
-  function getBarColor(percent) {
-    // percent is 0..100
-    if (percent >= 80) return "#16a34a"; // green-600
-    if (percent >= 60) return "#2563eb"; // blue-600
-    if (percent >= 40) return "#f97316"; // orange-500
-    if (percent >= 20) return "#ef4444"; // red-500
-    return "#6b7280"; // gray-500
-  }
-
-  // Computed values
-  const totalParticipants = totalJoined;
-  const submittedParticipants = participants.filter(p => p.submitted);
-  const highestScore = submittedParticipants.reduce((m, p) => Math.max(m, Number(p.score || 0)), 0);
-  const averageScore = submittedParticipants.length === 0 ? 0 : Math.round((submittedParticipants.reduce((s, p) => s + Number(p.score || 0), 0) / submittedParticipants.length) * 10) / 10;
-
-  // Debug logging
-  useEffect(() => {
-    console.log('Participants state updated:', participants);
-    console.log('Submitted participants:', submittedParticipants);
-    console.log('Total participants:', totalParticipants);
-    console.log('Highest score:', highestScore);
-    console.log('Average score:', averageScore);
-  }, [participants, submittedParticipants, totalParticipants, highestScore, averageScore]);
-
-  const distribution = useMemo(() => {
-    if (submittedParticipants.length === 0) {
-      const ranges = [{ min: 0, max: 999, count: 0 }];
-      const labels = ranges.map(r => `${r.min}-${r.max}`);
-      return { bins: [0], ranges, labels };
+  // Safe Avatar Helper
+  const getAvatarSrc = (avatarId, customUrl) => {
+    if (customUrl && typeof customUrl === "string" && customUrl.startsWith("http")) {
+      return customUrl;
     }
-    const maxScore = Math.max(...submittedParticipants.map(p => Number(p.score || 0)), 0);
-    const rangeSize = 1000;
-    const numRanges = Math.max(1, Math.ceil((maxScore + 1) / rangeSize));
-    const bins = new Array(numRanges).fill(0);
-    submittedParticipants.forEach(p => {
-      const score = Math.max(0, Number(p.score || 0));
-      const rangeIndex = Math.min(numRanges - 1, Math.floor(score / rangeSize));
-      bins[rangeIndex] += 1;
-    });
-    const ranges = bins.map((count, i) => ({ min: i * rangeSize, max: (i + 1) * rangeSize - 1, count }));
-    const labels = ranges.map(r => `${r.min}-${r.max}`);
-    return {
-      bins,
-      ranges,
-      labels
-    };
-  }, [submittedParticipants]);
+    const idx = Math.abs(Number(avatarId || 0)) % (AVATARS.length || 1);
+    return `${process.env.PUBLIC_URL || ""}${AVATARS[idx] || "/Avatars/Professional.png"}?v=3`;
+  };
 
-  const leaderboard = useMemo(() => {
-    const submitted = participants.filter(p => p.submitted);
-    const sortedSubmitted = [...submitted].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
-    const nonSubmitted = participants.filter(p => !p.submitted);
-    const result = [];
-    sortedSubmitted.forEach((p, i) => {
-      result.push({
-        username: p.username || p.name || `User ${i + 1}`,
-        score: Number(p.score || 0),
-        time: formatTime(p.time_seconds || p.time || 0),
-        rank: i + 1,
-        submitted: true
-      });
-    });
-    nonSubmitted.forEach((p) => {
-      result.push({
-        username: p.username || p.name || "Unknown User",
-        score: 0,
-        time: "--",
-        rank: "N/A",
-        submitted: false
-      });
-    });
-    return result;
+  const fmt = (s) =>
+    `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+  const submitted = useMemo(() => participants.filter((p) => p.submitted), [participants]);
+  const avgScore = useMemo(() => {
+    if (submitted.length === 0) return 0;
+    return Math.round(submitted.reduce((a, b) => a + Number(b.score || 0), 0) / submitted.length);
+  }, [submitted]);
+
+  const maxScore = useMemo(() => {
+    if (participants.length === 0) return 0;
+    return Math.max(...participants.map((p) => Number(p.score || 0)), 0);
   }, [participants]);
 
-  // Calculate current leaderboard entries to display (moved below leaderboard declaration)
-  const currentLeaderboard = leaderboard.slice(
-    (leaderboardCurrentPage - 1) * leaderboardPerPage,
-    leaderboardCurrentPage * leaderboardPerPage
-  );
+  const successRatio = useMemo(() => {
+    const total = totalJoined || participants.length;
+    if (total === 0) return 0;
+    return Math.round((presentCount / total) * 100);
+  }, [totalJoined, participants.length, presentCount]);
 
+  const fastestTime = useMemo(() => {
+    const valid = submitted.filter((p) => Number(p.time_seconds || 0) > 0);
+    if (!valid.length) return null;
+    return Math.min(...valid.map((p) => Number(p.time_seconds)));
+  }, [submitted]);
+
+  // Load Quizzes List
   useEffect(() => {
-    const fetchQuizSets = async () => {
-      if (!token) {
-        navigate("/admin-login");
-        return;
-      }
+    if (!token) return navigate("/admin-login");
+    axios
+      .get(apiUrl("api/quizsets/"), { headers: { Authorization: `Token ${token}` } })
+      .then((r) => {
+        setQuizzes(r.data || []);
+        if (r.data?.length && !selectedQuizId) setSelectedQuizId(r.data[0].id);
+      })
+      .catch(() => navigate("/admin-login"));
+  }, [token, navigate, selectedQuizId]);
 
-      try {
-        const response = await axios.get(apiUrl("api/quizsets/"), {
-          headers: { Authorization: `Token ${token}` },
-        });
-        const list = Array.isArray(response.data) ? response.data : [];
-        setQuizzes(list);
-        if (list.length > 0) setSelectedQuizId(list[0].id);
-      } catch (err) {
-        if (err.response?.status === 401 || err.response?.status === 403) {
-          localStorage.removeItem("authToken");
-          navigate("/admin-login");
-        }
-      }
-    };
-
-    fetchQuizSets();
-  }, [navigate, token]);
-
-  useEffect(() => {
+  // Load Reports / Telemetry Data
+  const loadData = useCallback(async (isManual = false) => {
     if (!selectedQuizId || !token) return;
-    
-    // Reset sessionsEnded when quiz selection changes
-    sessionsEndedRef.current = false;
-    
-    const checkActiveSession = async () => {
-      try {
-        const activeRes = await axios.get(apiUrl("api/active_session/"), {
-          headers: { Authorization: `Token ${token}` }
-        });
-        // Check if there's an active session
-        // Response format: {active: false} if no session, or session object with code and finished fields if active
-        if (activeRes.data && activeRes.data.active === false) {
-          return false;
-        }
-        // If response has a code, it means there's an active session
-        return activeRes.data && activeRes.data.code && activeRes.data.finished === false;
-      } catch (e) {
-        // If error or no active session, assume sessions ended
-        return false;
-      }
-    };
-    
-    const loadReport = async (showLoading = false) => {
-      if (showLoading) {
-        setLoadingReport(true);
-      }
-      setReportError("");
-      try {
-        const url = apiUrl(`api/reports/${selectedQuizId}/`);
-        const res = await axios.get(url, { headers: { Authorization: `Token ${token}` } });
-        const data = res.data || {};
-        console.log('Reports data received:', data);
-        console.log('Participants count:', data.participants?.length || 0);
-        setTotalJoined(Number(data.total_joined || 0));
-        setPresentCount(Number(data.present_count || 0));
-        setAbsentCount(Number(data.absent_count || 0));
-        const participantsList = Array.isArray(data.participants) ? data.participants : [];
-        console.log('Setting participants:', participantsList);
-        setParticipants(participantsList);
-      } catch (e) {
-        console.error('Error loading report:', e);
-        setReportError(e.response?.data?.detail || e.message || "Failed to load report");
-      } finally {
-        if (showLoading) {
-          setLoadingReport(false);
-        }
-      }
-    };
-    
-    // Load immediately with loading indicator
-    loadReport(true);
-    
-    // Poll every 5 seconds to refresh data during active quiz sessions
-    const pollInterval = setInterval(async () => {
-      // Check if sessions have ended (using ref to avoid dependency issues)
-      if (sessionsEndedRef.current) {
-        clearInterval(pollInterval);
-        return;
-      }
-      
-      // Check if there's still an active session
-      const hasActiveSession = await checkActiveSession();
-      if (!hasActiveSession && !sessionsEndedRef.current) {
-        // Sessions have ended - make one final fetch and stop polling
-        sessionsEndedRef.current = true;
-        await loadReport(false);
-        clearInterval(pollInterval);
-        return;
-      }
-      
-      // Continue polling if session is still active
-      if (hasActiveSession) {
-        await loadReport(false);
-      }
-    }, 5000);
-    
-    return () => clearInterval(pollInterval);
+    if (isManual) setLoading(true);
+    try {
+      const r = await axios.get(apiUrl(`api/reports/${selectedQuizId}/`), {
+        headers: { Authorization: `Token ${token}` },
+      });
+      const data = r.data || {};
+      setParticipants(data.participants || []);
+      setTotalJoined(data.total_joined || (data.participants ? data.participants.length : 0));
+      setPresentCount(data.present_count || (data.participants ? data.participants.filter((p) => p.submitted).length : 0));
+    } catch (err) {
+      console.error("Dashboard error:", err);
+    } finally {
+      if (isManual) setLoading(false);
+    }
   }, [selectedQuizId, token]);
 
+  useEffect(() => {
+    loadData(true);
+    const t = setInterval(() => loadData(false), 5000);
+    return () => clearInterval(t);
+  }, [loadData]);
+
+  // Sorted Leaderboard
+  const sorted = useMemo(() => {
+    return [...participants].sort(
+      (a, b) => (b.score || 0) - (a.score || 0) || (a.time_seconds || 0) - (b.time_seconds || 0)
+    );
+  }, [participants]);
+
+  // Visible Participants: 8 only by default, or all when showAll is true
+  const displayedParticipants = useMemo(() => {
+    if (showAll) {
+      return sorted;
+    }
+    return sorted.slice(0, 8);
+  }, [sorted, showAll]);
+
+  // High-Resolution SVG Score Distribution Curve & Column Histogram
+  const scoreDistribution = useMemo(() => {
+    const max = Math.max(maxScore, 100);
+    const bins = [
+      { label: "0–20%", min: 0, max: 0.2 * max, count: 0 },
+      { label: "21–40%", min: 0.2 * max, max: 0.4 * max, count: 0 },
+      { label: "41–60%", min: 0.4 * max, max: 0.6 * max, count: 0 },
+      { label: "61–80%", min: 0.6 * max, max: 0.8 * max, count: 0 },
+      { label: "81–100%", min: 0.8 * max, max: max + 1, count: 0 },
+    ];
+    participants.forEach((p) => {
+      const s = Number(p.score || 0);
+      for (const b of bins) {
+        if (s >= b.min && s <= b.max) {
+          b.count++;
+          break;
+        }
+      }
+    });
+    const maxCount = Math.max(...bins.map((b) => b.count), 1);
+    return { bins, maxCount };
+  }, [participants, maxScore]);
+
+  // SVG Chart Dimensions & Spline Calculations
+  const chartPoints = useMemo(() => {
+    const { bins, maxCount } = scoreDistribution;
+    const xs = [50, 150, 250, 350, 450];
+    return bins.map((bin, i) => {
+      const heightPercent = bin.count / maxCount;
+      const y = 140 - heightPercent * 105;
+      return { x: xs[i], y, count: bin.count, label: bin.label };
+    });
+  }, [scoreDistribution]);
+
+  // Cubic Bezier Spline Path for the Smooth Curve
+  const splinePath = useMemo(() => {
+    if (chartPoints.length < 5) return "";
+    const p = chartPoints;
+    return `M ${p[0].x} ${p[0].y} C ${p[0].x + 50} ${p[0].y}, ${p[1].x - 50} ${p[1].y}, ${p[1].x} ${p[1].y} ` +
+           `C ${p[1].x + 50} ${p[1].y}, ${p[2].x - 50} ${p[2].y}, ${p[2].x} ${p[2].y} ` +
+           `C ${p[2].x + 50} ${p[2].y}, ${p[3].x - 50} ${p[3].y}, ${p[3].x} ${p[3].y} ` +
+           `C ${p[3].x + 50} ${p[3].y}, ${p[4].x - 50} ${p[4].y}, ${p[4].x} ${p[4].y}`;
+  }, [chartPoints]);
+
+  const splineAreaPath = useMemo(() => {
+    if (!splinePath) return "";
+    return `${splinePath} L 450 145 L 50 145 Z`;
+  }, [splinePath]);
+
+  // Donut Gauge Calculations (Radius = 50, Circumference = 314.159)
+  const circumference = 314.159;
+  const strokeDashCompleted = (Math.min(100, successRatio) / 100) * circumference;
+  const strokeDashRemainder = circumference - strokeDashCompleted;
+
+  const selectedQuiz = quizzes.find((q) => q.id === Number(selectedQuizId));
+
   return (
-    <div className="bg-[var(--admin-bg)] min-h-screen">
-      {/* Sidebar */}
-      <div className="fixed left-0 top-0 h-screen z-50">
-        <AdminSidebar />
-      </div>
-
-      {/* Main Content */}
-      <div className="ml-0 md:ml-72 p-4 md:p-6 pb-20">
-        {/* Header */}
-        <div className="text-center mb-6">
-          <div className="flex items-center justify-center gap-4">
-            <img src={logo} alt="Logo" className="w-20 h-20 " />
-            <h1 className="text-4xl font-black text-[#302d2b]">Quiz Master</h1>
+    <Page>
+      {/* ─── Header ─── */}
+      <Header logo={logo} title="Dashboard & Metrics">
+        <div className="flex items-center gap-2.5">
+          {/* Quiz Set Selector */}
+          <div className="flex items-center gap-1.5 bg-[#E6F7FA]/70 border border-[#0194B4]/90 rounded-xl px-2.5 py-1">
+            <span className="text-[11px] text-[#172B3A] font-bold uppercase tracking-wider hidden sm:inline">Set:</span>
+            <select
+              value={selectedQuizId || ""}
+              onChange={(e) => {
+                setSelectedQuizId(Number(e.target.value));
+                setShowAll(false);
+              }}
+              className="bg-transparent text-xs font-bold text-gray-800 focus:outline-none cursor-pointer max-w-[96px] sm:max-w-[200px]"
+            >
+              {quizzes.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.title}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {/* Live Sync Pulse */}
+          <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-700 shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Live Telemetry</span>
+          </div>
+
+          {/* Refresh Button */}
+          <button
+            onClick={() => loadData(true)}
+            className="p-1.5 rounded-xl bg-white border border-gray-200 text-gray-600 hover:text-[#0194B4] shadow-sm transition-all"
+            title="Refresh Dashboard"
+          >
+            <RefreshIcon sx={{ fontSize: 16 }} className={loading ? "animate-spin text-[#0194B4]" : ""} />
+          </button>
         </div>
+      </Header>
 
-        {/* Dashboard Grid */}
-        <div>
-          {/* Main Content - 3 columns */}
-          <div className="space-y-6">
-            {/* Analytics Row */}
-              <div className="grid grid-cols-2 gap-6">
-                <div className="bg-white row-span-2 rounded-lg shadow-md p-10">
-              {/* Quiz Selector */}
-                {quizzes.length > 0 && (
-                  <div className="mb-6">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Select Quiz</label>
-                    <select
-                      value={selectedQuizId || ""}
-                      onChange={(e) => setSelectedQuizId(e.target.value)}
-                      className="w-full px-2 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      {quizzes.map(q => (
-                        <option key={q.id} value={q.id}>{q.title}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                  <div className="mt-4">
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-                      <div className="border border-gray-200 rounded-lg p-2">
-                        <p className="text-xs text-gray-500 mb-1">Quizzes</p>
-                        <p className="text-2xl font-bold">{quizzes.length}</p>
-                      </div>
-                      <div className="border border-gray-200 rounded-lg p-2">
-                        <p className="text-xs text-gray-500 mb-1">Total Participants</p>
-                        <p className="text-2xl font-bold">{totalParticipants}</p>
-                      </div>
-                      <div className="border border-gray-200 rounded-lg p-2">
-                        <p className="text-xs text-gray-500 mb-1">Average Score</p>
-                        <p className="text-2xl font-bold">{averageScore}</p>
-                      </div>
-                      <div className="border border-gray-200 rounded-lg p-2">
-                        <p className="text-xs text-gray-500 mb-1">Highest Score</p>
-                        <p className="text-2xl font-bold">{highestScore}</p>
-                      </div>
-                      <div className="border border-gray-200 rounded-lg p-2">
-                        <p className="text-xs text-gray-500 mb-1">Attended/Total</p>
-                        <p className="text-2xl font-bold">{presentCount}/{totalParticipants}</p>
-                      </div>
-                    </div>
-                    </div>
-
-                    {/* Quiz Selector & Summary */}
-                    <div className="w-fit ">
-
-                      <div className="flex items-center justify-between mb-3 ">
-                        <Typography variant="h6">Score Distribution</Typography>
-                        <Tooltip title={
-                          <div>
-                            <Typography variant="body2">
-                              <strong>How it works:</strong>
-                            </Typography>
-                            <Typography variant="body2">
-                              • Scores are grouped into ranges automatically
-                            </Typography>
-                            <Typography variant="body2">
-                              • Bar height shows number of participants in each range
-                            </Typography>
-                            <Typography variant="body2">
-                              • Colors indicate performance levels
-                            </Typography>
-                            <Typography variant="body2" sx={{ mt: 1 }}>
-                              Green: Top 20% | Blue: 20-40% | Orange: 40-60% | Red: 60-80% | Gray: Bottom 20%
-                            </Typography>
-                          </div>
-                        }>
-                          <IconButton size="small">
-                            <HelpOutlineIcon />
-                          </IconButton>
-                        </Tooltip>
-                      </div>
-
-                      {submittedParticipants.length === 0 ? (
-                        <div className="h-48 flex items-center justify-center text-gray-500">
-                          <Typography variant="body1">No score data available</Typography>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="h-48 flex items-end gap-5 pb-1">
-                            {distribution.bins.map((count, i) => {
-                              const maxCount = Math.max(...distribution.bins, 1);
-                              const height = Math.max(5, (count / maxCount) * 100);
-                              const percentage = (count / submittedParticipants.length) * 100;
-                              const barColor = getBarColor(percentage);
-
-                              return (
-                                <div
-                                  key={i}
-                                  className="flex-1 flex flex-col items-center justify-end h-48 transition-all duration-300"
-                                >
-                                  {/* Bar */}
-                                  <Tooltip title={`${distribution.ranges[i].min}-${distribution.ranges[i].max}: ${count} participants (${percentage.toFixed(1)}%)`}>
-                                    <div
-                                      className="w-full rounded-t hover:opacity-80 cursor-help transition-opacity"
-                                      style={{
-                                        backgroundColor: barColor,
-                                        height: `${height}%`,
-                                        minHeight: '20px'
-                                      }}
-                                    />
-                                  </Tooltip>
-
-                                  {/* Count label */}
-                                  <Typography
-                                    variant="caption"
-                                    className="mt-1 font-semibold"
-                                    sx={{ fontSize: '0.7rem' }}
-                                  >
-                                    {count}
-                                  </Typography>
-
-                                  {/* Score range label */}
-                                  <Typography
-                                    variant="caption"
-                                    className="text-center mt-1"
-                                    sx={{
-                                      fontSize: '0.65rem',
-                                      writingMode: distribution.bins.length > 8 ? 'vertical-rl' : 'horizontal',
-                                      textOrientation: 'mixed',
-                                      transform: distribution.bins.length > 8 ? 'rotate(180deg)' : 'none'
-                                    }}
-                                  >
-                                    {distribution.labels[i]}
-                                  </Typography>
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          {/* Chart Legend */}
-                          <div className="mt-4 pt-3 border-t border-gray-200">
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                              Distribution Summary:
-                            </Typography>
-                            <div className="flex flex-wrap gap-4 text-xs">
-                              <div className="flex items-center gap-1">
-                                <div className="w-3 h-3 rounded-sm bg-green-500"></div>
-                                <span>Top Performers: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 80).reduce((sum, range) => sum + range.count, 0)}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <div className="w-3 h-3 rounded-sm bg-blue-500"></div>
-                                <span>Good: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 60 && (distribution.bins[i] / submittedParticipants.length) * 100 < 80).reduce((sum, range) => sum + range.count, 0)}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <div className="w-3 h-3 rounded-sm bg-orange-500"></div>
-                                <span>Average: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 40 && (distribution.bins[i] / submittedParticipants.length) * 100 < 60).reduce((sum, range) => sum + range.count, 0)}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <div className="w-3 h-3 rounded-sm bg-red-500"></div>
-                                <span>Needs Improvement: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 >= 20 && (distribution.bins[i] / submittedParticipants.length) * 100 < 40).reduce((sum, range) => sum + range.count, 0)}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <div className="w-3 h-3 rounded-sm bg-gray-500"></div>
-                                <span>Low: {distribution.ranges.filter((_, i) => (distribution.bins[i] / submittedParticipants.length) * 100 < 20).reduce((sum, range) => sum + range.count, 0)}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Statistics */}
-                          <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
-                            <div>
-                              <Typography variant="caption" color="text.secondary">
-                                Total Participants with Scores:
-                              </Typography>
-                              <Typography variant="body2" fontWeight="bold">
-                                {submittedParticipants.length}
-                              </Typography>
-                            </div>
-                            <div>
-                              <Typography variant="caption" color="text.secondary">
-                                Score Range:
-                              </Typography>
-                              <Typography variant="body2" fontWeight="bold">
-                                0 - {highestScore}
-                              </Typography>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                </div>
-                    
-                {/* Sidebar - 1 column */}
-                <div className="space-y-6">
-                  {/* Recent Quizzes */}
-                  <div className="bg-white rounded-lg shadow-md">
-                    <div className="p-6">
-                      <h3 className="text-lg font-semibold mb-4">Recent Quiz Sets</h3>
-                      <div className="space-y-2">
-                        {quizzes.slice(0, 4).map((q) => (
-                          <div key={q.id} className="flex items-center justify-between p-2 border rounded-lg hover:bg-gray-50">
-                            <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <svg className="w-5 h-5 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                              <p className="text-sm truncate max-w-[180px]">{q.title}</p>
-                            </div>
-                            <button
-                              onClick={() => setSelectedQuizId(q.id)}
-                              className="p-1 hover:bg-gray-100 rounded-full flex-shrink-0"
-                            >
-                              <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-
-                {/* Leaderboard & Users Row */}
-                <div>
-                  {/* Leaderboard with Pagination */}
-                  <div className="bg-white rounded-lg shadow-md">
-                    <div className="p-6">
-                      <div className="flex justify-between items-center mb-4">
-                        <h3 className="text-lg font-semibold">Leaderboard</h3>
-                        <div className="text-sm text-gray-500">
-                          Showing {((leaderboardCurrentPage - 1) * leaderboardPerPage) + 1} to {Math.min(leaderboardCurrentPage * leaderboardPerPage, leaderboard.length)} of {leaderboard.length} participants
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse bg-white">
-                          <thead>
-                            <tr className="bg-gray-50">
-                              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Rank</th>
-                              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Username</th>
-                              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Score</th>
-                              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Time</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {currentLeaderboard.length === 0 ? (
-                              <tr>
-                                <td colSpan={4} className="px-4 py-8 text-center text-gray-500">No participants yet</td>
-                              </tr>
-                            ) : (
-                              currentLeaderboard.map((row, index) => (
-                                <tr key={index} className={`border-t ${row.submitted ? '' : 'bg-amber-50'}`}>
-                                  <td className="px-4 py-3 text-sm font-medium">#{row.rank}</td>
-                                  <td className="px-4 py-3 text-sm">
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-6 h-6 bg-gray-200 rounded-full flex items-center justify-center text-xs font-medium">
-                                        {row.username?.charAt(0)?.toUpperCase() || 'U'}
-                                      </div>
-                                      {row.username}
-                                    </div>
-                                  </td>
-                                  <td className="px-4 py-3 text-sm text-right">{row.score}</td>
-                                  <td className="px-4 py-3 text-sm text-right">{row.time}</td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {/* Leaderboard Pagination */}
-                      {leaderboard.length > leaderboardPerPage && (
-                        <div className="flex items-center justify-between border-t pt-4 mt-4">
-                          <div className="text-sm text-gray-500">
-                            Page {leaderboardCurrentPage} of {Math.ceil(leaderboard.length / leaderboardPerPage)}
-                          </div>
-                          <div className="flex gap-1">
-                            <button
-                              onClick={() => setLeaderboardCurrentPage(prev => Math.max(prev - 1, 1))}
-                              disabled={leaderboardCurrentPage === 1}
-                              className="px-3 py-1 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              Previous
-                            </button>
-                            {Array.from({ length: Math.ceil(leaderboard.length / leaderboardPerPage) }, (_, i) => i + 1)
-                              .filter(page =>
-                                page === 1 ||
-                                page === Math.ceil(leaderboard.length / leaderboardPerPage) ||
-                                Math.abs(page - leaderboardCurrentPage) <= 1
-                              )
-                              .map((page, index, array) => (
-                                <div key={page} className="flex items-center">
-                                  {index > 0 && array[index - 1] !== page - 1 && (
-                                    <span className="px-2 text-gray-500">...</span>
-                                  )}
-                                  <button
-                                    onClick={() => setLeaderboardCurrentPage(page)}
-                                    className={`px-3 py-1 border rounded-lg text-sm ${
-                                      leaderboardCurrentPage === page
-                                        ? 'bg-blue-500 text-white border-blue-500'
-                                        : 'border-gray-300 hover:bg-gray-50'
-                                    }`}
-                                  >
-                                    {page}
-                                  </button>
-                                </div>
-                              ))
-                            }
-                            <button
-                              onClick={() => setLeaderboardCurrentPage(prev => Math.min(prev + 1, Math.ceil(leaderboard.length / leaderboardPerPage)))}
-                              disabled={leaderboardCurrentPage === Math.ceil(leaderboard.length / leaderboardPerPage)}
-                              className="px-3 py-1 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              Next
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
+      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        {/* ─── Row 1: Executive KPI Metric Cards ─── */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4">
+          {/* 1. Joined */}
+          <AnimatedCard index={0} className="bg-white border border-[#E2E8F0]/90 rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-gray-400 uppercase">JOINED</span>
+              <div className="w-8 h-8 rounded-xl bg-[#E6F7FA] border border-[#E2E8F0] flex items-center justify-center text-[#0194B4]">
+                <PeopleIcon sx={{ fontSize: 18 }} />
+              </div>
             </div>
-          </div>
+            <div>
+              <div className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">{totalJoined}</div>
+              <div className="flex items-center gap-1.5 mt-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[11px] font-semibold text-emerald-700">In Active Session</span>
+              </div>
+            </div>
+            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-[#E6F7FA]/50 rounded-full pointer-events-none" />
+          </AnimatedCard>
+
+          {/* 2. Attended / Completed */}
+          <AnimatedCard index={1} className="bg-white border border-emerald-100/90 rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-gray-400 uppercase">ATTENDED</span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+                <CheckCircleIcon sx={{ fontSize: 18 }} />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl sm:text-3xl font-black text-emerald-700 tracking-tight">{presentCount}</div>
+              <div className="text-[11px] font-medium text-gray-500 mt-1.5">
+                {totalJoined - presentCount} awaiting answers
+              </div>
+            </div>
+            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-emerald-50/40 rounded-full pointer-events-none" />
+          </AnimatedCard>
+
+          {/* 3. Average Score */}
+          <AnimatedCard index={2} className="bg-white border border-blue-100/90 rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-gray-400 uppercase">AVG SCORE</span>
+              <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+                <TrendingUpIcon sx={{ fontSize: 18 }} />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
+                {avgScore} <span className="text-xs font-bold text-gray-400">pts</span>
+              </div>
+              <div className="text-[11px] font-medium text-gray-500 mt-1.5">
+                Class average
+              </div>
+            </div>
+            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-blue-50/40 rounded-full pointer-events-none" />
+          </AnimatedCard>
+
+          {/* 4. Top Score */}
+          <AnimatedCard index={3} className="bg-white border border-amber-100/90 rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-gray-400 uppercase">TOP SCORE</span>
+              <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+                <EmojiEventsIcon sx={{ fontSize: 18 }} />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl sm:text-3xl font-black text-amber-700 tracking-tight">
+                {maxScore} <span className="text-xs font-bold text-amber-500">pts</span>
+              </div>
+              <div className="text-[11px] font-semibold text-amber-800 mt-1.5 truncate">
+                {sorted[0] ? `Leader: ${sorted[0].username}` : "First place mark"}
+              </div>
+            </div>
+            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-amber-50/50 rounded-full pointer-events-none" />
+          </AnimatedCard>
+
+          {/* 5. Success % */}
+          <AnimatedCard index={4} className="bg-white border border-[#E2E8F0]/90 rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between col-span-2 sm:col-span-1">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-mono font-bold tracking-wider text-gray-400 uppercase">SUCCESS %</span>
+              <div className="w-8 h-8 rounded-xl bg-[#E6F7FA] border border-[#E2E8F0] flex items-center justify-center text-[#0194B4]">
+                <BarChartIcon sx={{ fontSize: 18 }} />
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl sm:text-3xl font-black text-[#0194B4] tracking-tight">{successRatio}%</div>
+              {/* Progress bar */}
+              <div className="w-full bg-gray-100 rounded-full h-1.5 mt-2 overflow-hidden">
+                <motion.div
+                  className="bg-[#F4BE38] h-full rounded-full"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, Math.max(0, successRatio))}%` }}
+                  transition={{ duration: 0.65, ease: MOTION_EASE }}
+                />
+              </div>
+              <div className="text-[10px] font-medium text-gray-500 mt-1">
+                Completion Rate
+              </div>
+            </div>
+            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-[#E6F7FA]/40 rounded-full pointer-events-none" />
+          </AnimatedCard>
         </div>
+
+        {/* ─── Row 2: Modern Interactive Dual Analytics Graphs ─── */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Chart 1: High-End SVG Performance Curve & Column Graph (2 Cols) */}
+          <AnimatedSection delay={0.14} className="lg:col-span-2 bg-white border border-[#E2E8F0]/90 rounded-2xl p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-4 pb-2 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <BarChartIcon sx={{ fontSize: 18 }} className="text-[#0194B4]" />
+                <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                  Score Distribution Curve & Frequency
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono font-bold text-[#01738D] bg-[#E6F7FA] border border-[#0194B4] px-2 py-0.5 rounded-full">
+                  Avg: {avgScore} pts
+                </span>
+                <span className="text-[10px] font-mono font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                  Top: {maxScore} pts
+                </span>
+              </div>
+            </div>
+
+            {/* SVG Visual Canvas */}
+            <div className="relative w-full overflow-hidden">
+              <svg viewBox="0 0 500 170" className="w-full h-44 overflow-visible">
+                <defs>
+                  {/* Linear gradient for area fill */}
+                  <linearGradient id="curveAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#eab308" stopOpacity="0.22" />
+                    <stop offset="70%" stopColor="#eab308" stopOpacity="0.04" />
+                    <stop offset="100%" stopColor="#eab308" stopOpacity="0.00" />
+                  </linearGradient>
+
+                  {/* Column Bar Solid Ocean Blue */}
+                  <linearGradient id="barColumnGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0194B4" />
+                    <stop offset="100%" stopColor="#0194B4" />
+                  </linearGradient>
+                </defs>
+
+                {/* Horizontal Grid lines */}
+                {[35, 70, 105, 140].map((y) => (
+                  <line
+                    key={y}
+                    x1="25"
+                    y1={y}
+                    x2="475"
+                    y2={y}
+                    stroke="#f1f5f9"
+                    strokeWidth="1.2"
+                    strokeDasharray={y === 140 ? "none" : "3,3"}
+                  />
+                ))}
+
+                {/* Subtle Area under the spline curve */}
+                {splineAreaPath && (
+                  <path d={splineAreaPath} fill="url(#curveAreaGrad)" />
+                )}
+
+                {/* Histogram Column Pillars */}
+                {chartPoints.map((pt, i) => {
+                  const barH = 140 - pt.y;
+                  const isHovered = activeBinHover === i;
+
+                  return (
+                    <g
+                      key={i}
+                      onMouseEnter={() => setActiveBinHover(i)}
+                      onMouseLeave={() => setActiveBinHover(null)}
+                      className="cursor-pointer"
+                    >
+                      {/* Background pillar track */}
+                      <rect
+                        x={pt.x - 22}
+                        y={35}
+                        width={44}
+                        height={105}
+                        rx={8}
+                        fill={isHovered ? "#fff7ed" : "#f8fafc"}
+                        stroke={isHovered ? "#fed7aa" : "transparent"}
+                        strokeWidth="1"
+                        className="transition-colors duration-200"
+                      />
+
+                      {/* Active Pillar */}
+                      <rect
+                        x={pt.x - 18}
+                        y={pt.y}
+                        width={36}
+                        height={Math.max(4, barH)}
+                        rx={6}
+                        fill="url(#barColumnGrad)"
+                        opacity={isHovered ? 1 : 0.85}
+                        className="transition-all duration-300"
+                        filter={isHovered ? "drop-shadow(0 4px 10px rgba(1, 148, 180, 0.25))" : "none"}
+                      />
+
+                      {/* Count label above bar */}
+                      <text
+                        x={pt.x}
+                        y={pt.y - 7}
+                        textAnchor="middle"
+                        fill="#F4BE38"
+                        fontSize="11"
+                        fontFamily="'DM Mono', monospace"
+                        fontWeight="800"
+                      >
+                        {pt.count}
+                      </text>
+
+                      {/* X-axis Label below baseline */}
+                      <text
+                        x={pt.x}
+                        y={158}
+                        textAnchor="middle"
+                        fill={isHovered ? "#172B3A" : "#64748b"}
+                        fontSize="10"
+                        fontFamily="'DM Sans', sans-serif"
+                        fontWeight={isHovered ? "800" : "600"}
+                      >
+                        {pt.label}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* Smooth Spline Connecting Peaks */}
+                {splinePath && (
+                  <path
+                    d={splinePath}
+                    fill="none"
+                    stroke="#ca8a04"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    className="drop-shadow-sm"
+                  />
+                )}
+
+                {/* Glowing Node Points on Spline */}
+                {chartPoints.map((pt, i) => (
+                  <circle
+                    key={`dot-${i}`}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={activeBinHover === i ? 6 : 4}
+                    fill="#ffffff"
+                    stroke="#ca8a04"
+                    strokeWidth="2.5"
+                    className="transition-all duration-200"
+                  />
+                ))}
+              </svg>
+            </div>
+
+            {/* Bottom Legend / Metric Breakdown */}
+            <div className="mt-2 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+              <span className="text-[11px] font-medium">Performance brackets based on class peak score ({maxScore} pts)</span>
+              <span className="text-[11px] font-semibold text-gray-700">Total Sample: {participants.length} players</span>
+            </div>
+          </AnimatedSection>
+
+          {/* Chart 2: Completion & Telemetry Donut Gauge (1 Col) */}
+          <AnimatedSection delay={0.2} className="bg-white border border-[#E2E8F0]/90 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <PieChartIcon sx={{ fontSize: 18 }} className="text-emerald-600" />
+                <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                  Attendance & Engagement
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                {successRatio}% Active
+              </span>
+            </div>
+
+            {/* Donut Gauge Visual */}
+            <div className="flex items-center justify-center my-4 relative">
+              <svg viewBox="0 0 140 140" className="w-32 h-32 -rotate-90">
+                {/* Background Ring */}
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="50"
+                  fill="none"
+                  stroke="#f1f5f9"
+                  strokeWidth="14"
+                />
+                {/* Completed Arc (Emerald) */}
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="50"
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth="14"
+                  strokeDasharray={`${strokeDashCompleted} ${strokeDashRemainder}`}
+                  strokeLinecap="round"
+                  className="transition-all duration-700"
+                />
+              </svg>
+
+              {/* Center Donut Label */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-2xl font-black text-gray-900 font-sans tracking-tight leading-none">
+                  {successRatio}%
+                </span>
+                <span className="text-[9px] font-mono font-bold text-gray-400 uppercase tracking-widest mt-1">
+                  SUBMITTED
+                </span>
+              </div>
+            </div>
+
+            {/* Metrics Breakdown Strip */}
+            <div className="space-y-2 pt-2 border-t border-gray-100 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-gray-600 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span>Submitted:</span>
+                </div>
+                <span className="font-mono font-bold text-gray-900">{presentCount}</span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-gray-600 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-[#F4BE38]" />
+                  <span>In Session:</span>
+                </div>
+                <span className="font-mono font-bold text-gray-900">{totalJoined - presentCount}</span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-gray-600 font-medium">
+                  <SpeedIcon sx={{ fontSize: 13 }} className="text-blue-500" />
+                  <span>Fastest Speed:</span>
+                </div>
+                <span className="font-mono font-bold text-blue-700">
+                  {fastestTime !== null ? `${fastestTime}s` : "--"}
+                </span>
+              </div>
+            </div>
+          </AnimatedSection>
+        </div>
+
+        {/* ─── Row 3: Leaderboard Roster with "See All" Option ─── */}
+        <AnimatedSection delay={0.24} className="bg-white border border-[#E3EAE7] rounded-2xl shadow-sm overflow-hidden">
+          {/* Header Bar */}
+          <div className="px-4 md:px-5 py-3 flex justify-between items-center bg-[#0194B4] border-b border-[#01738D]">
+            <span className="text-xs font-bold text-white uppercase tracking-wide flex items-center gap-2">
+              <EmojiEventsIcon sx={{ fontSize: 16, color: "#F4BE38" }} /> Leaderboard Roster
+            </span>
+            <span className="text-[10px] font-mono font-bold text-[#243332] bg-[#F4BE38] border border-[#E5AB24] px-2.5 py-0.5 rounded-full">
+              {sorted.length > 8 && !showAll ? `Showing 8 of ${sorted.length} Players` : `${sorted.length} Players Total`}
+            </span>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-[#fafafa] border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                <tr>
+                  <th className="px-4 py-3 text-center w-14">RANK</th>
+                  <th className="px-4 py-3 text-left">PARTICIPANT</th>
+                  <th className="px-4 py-3 text-left w-28">SCORE</th>
+                  <th className="hidden sm:table-cell px-4 py-3 text-left w-24">TIME</th>
+                  <th className="px-4 py-3 text-right w-24">STATUS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 font-sans">
+                {displayedParticipants.map((p, idx) => {
+                  const rankNumber = idx + 1;
+                  const isTopOne = rankNumber === 1 && p.score > 0;
+                  const isTopTwo = rankNumber === 2 && p.score > 0;
+                  const isTopThree = rankNumber === 3 && p.score > 0;
+
+                  return (
+                    <tr key={p.id || p.username || idx} className="hover:bg-[#E6F7FA]/40 transition-colors group">
+                      {/* Rank */}
+                      <td className="px-4 py-3 text-center">
+                        {isTopOne ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-white font-mono font-black text-xs shadow-sm">
+                            1
+                          </span>
+                        ) : isTopTwo ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 text-slate-800 font-mono font-black text-xs shadow-sm">
+                            2
+                          </span>
+                        ) : isTopThree ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-700 text-white font-mono font-black text-xs shadow-sm">
+                            3
+                          </span>
+                        ) : (
+                          <span className="font-mono text-gray-400 font-semibold text-xs">
+                            #{rankNumber}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Participant with Avatar */}
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full overflow-hidden border border-[#0194B4] bg-[#E6F7FA] flex-shrink-0 shadow-sm">
+                            <img
+                              src={getAvatarSrc(p.avatar_id, p.avatar_url)}
+                              alt={p.username}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-900 text-sm truncate group-hover:text-[#0194B4] transition-colors">
+                              {p.username}
+                            </div>
+                            <div className="text-[10px] text-gray-400 flex items-center gap-1.5 mt-0.5">
+                              {p.session_code ? (
+                                <span className="font-mono text-[#0194B4] font-semibold">PIN #{p.session_code}</span>
+                              ) : (
+                                <span>Verified Attendee</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Score */}
+                      <td className="px-4 py-3">
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-mono font-black text-sm text-[#0194B4]">{p.score || 0}</span>
+                          <span className="text-[10px] font-bold text-gray-400 uppercase">pts</span>
+                        </div>
+                      </td>
+
+                      {/* Time */}
+                      <td className="hidden sm:table-cell px-4 py-3 font-mono text-gray-500">
+                        {p.submitted ? fmt(p.time_seconds || 0) : "--:--"}
+                      </td>
+
+                      {/* Status */}
+                      <td className="px-4 py-3 text-right">
+                        {p.submitted ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <CheckCircleIcon sx={{ fontSize: 11 }} className="text-emerald-500" />
+                            Done
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F7FA] text-[#0194B4] border border-[#0194B4]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#F4BE38] animate-pulse" />
+                            Live
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Empty State */}
+          {sorted.length === 0 && !loading && (
+            <div className="py-10 text-center text-gray-400 text-xs">
+              No participants joined yet. Start a session to see real-time player data.
+            </div>
+          )}
+
+          {/* Footer: See All (8 Only by default) */}
+          {sorted.length > 8 && (
+            <div className="p-3.5 border-t border-gray-100 flex items-center justify-between bg-gradient-to-r from-[#F7FAFC] via-white to-[#E6F7FA]">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-gray-500">
+                  {showAll ? (
+                    <>Showing all <strong className="text-gray-900 font-bold">{sorted.length}</strong> attendees</>
+                  ) : (
+                    <>Showing <strong className="text-gray-900 font-bold">8</strong> of <strong className="text-gray-900 font-bold">{sorted.length}</strong> attendees</>
+                  )}
+                </span>
+                {!showAll && (
+                  <span className="text-[10.5px] font-mono font-bold text-[#01738D] bg-[#E6F7FA] px-2 py-0.5 rounded-full border border-[#0194B4]">
+                    +{sorted.length - 8} more
+                  </span>
+                )}
+              </div>
+
+              {!showAll ? (
+                <button
+                  onClick={() => setShowAll(true)}
+                  className="qm-btn-teal inline-flex items-center gap-1.5 px-4 min-h-[40px] text-xs font-semibold cursor-pointer"
+                >
+                  <span>See All ({sorted.length})</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setShowAll(false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white border border-[#0194B4] hover:border-[#0194B4] text-[#01738D] hover:bg-[#E6F7FA]/80 rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
+                >
+                  <span>Show 8 Only</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                  </svg>
+                </button>
+              )}
+            </div>
+          )}
+        </AnimatedSection>
+      </main>
+    </Page>
+  );
+}
+
+/* ─── Preserved StatCard Export for backward compatibility ─── */
+export function StatCard({ icon, label, value, c }) {
+  const styles = {
+    blue:   { border: "border-[#E2E8F0]", bg: "bg-[#E6F7FA]", text: "text-[#01738D]" },
+    green:  { border: "border-green-100",  bg: "bg-green-50",  text: "text-green-700"  },
+    indigo: { border: "border-[#E2E8F0]", bg: "bg-[#E6F7FA]", text: "text-[#01738D]" },
+    amber:  { border: "border-amber-100",  bg: "bg-amber-50",  text: "text-amber-700"  },
+    teal:   { border: "border-teal-100",   bg: "bg-teal-50",   text: "text-teal-700"   },
+  }[c] || { border: "border-[#E2E8F0]", bg: "bg-[#E6F7FA]", text: "text-[#01738D]" };
+
+  return (
+    <div className={`bg-white border ${styles.border} rounded-xl p-3 shadow-sm flex flex-col justify-between h-full`}>
+      <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${styles.bg} ${styles.text} mb-2`}>
+        {icon}
+      </div>
+      <div className={`text-xl font-black leading-none ${styles.text}`}>{value}</div>
+      <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mt-1 leading-tight">{label}</div>
+    </div>
+  );
+}
+
+/* ─── Shared Page Layout (Imported across Admin screens) ─── */
+export function Page({ children }) {
+  const isInsideAdminLayout = useIsInsideAdminLayout();
+
+  if (isInsideAdminLayout) {
+    return (
+      <div className="flex-1 flex flex-col min-w-0 max-h-screen overflow-hidden">
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F7FAFC] flex">
+      <AdminSidebar />
+      <div className="flex-1 flex flex-col min-w-0 max-h-screen overflow-hidden">
+        {children}
       </div>
     </div>
+  );
+}
+
+/* ─── Shared Header Layout (Imported across Admin screens) ─── */
+export function Header({ logo: logoSrc, title, children }) {
+  return (
+    <header className="sticky top-0 z-40 bg-white border-b border-[#E2E8F0] shadow-sm pl-16 md:pl-5 pr-3 md:pr-5 py-2.5 min-h-[60px] flex items-center justify-between gap-2 flex-shrink-0">
+      <div className="flex items-center gap-2 min-w-0">
+        {logoSrc && <img src={logoSrc} alt="logo" className="h-5 md:h-6 hidden sm:block flex-shrink-0" />}
+        {logoSrc && <div className="hidden sm:block w-px h-4 bg-gray-200 flex-shrink-0" />}
+        <span className="text-xs font-bold text-gray-700 uppercase tracking-wide truncate">{title}</span>
+      </div>
+      <div className="flex items-center gap-2 flex-shrink-0">{children}</div>
+    </header>
   );
 }

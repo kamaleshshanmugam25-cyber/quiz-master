@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Smile } from 'lucide-react';
 
 /**
  * ReactEmojiButton - A violet button that shows animated emoji choices when clicked
@@ -114,7 +115,7 @@ const ReactEmojiButton = ({ onEmojiSelect, disabled = false }) => {
           background: 'var(--admin-link)'
         }}
       >
-        <span className="text-base">😊</span>
+        <Smile size={16} className="text-[#0194B4]" />
         <span className="text-sm">Emoji Reactions</span>
         <motion.span
           animate={{ rotate: isOpen ? 180 : 0 }}

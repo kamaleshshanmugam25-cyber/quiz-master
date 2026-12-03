@@ -288,4 +288,42 @@ describe("ResultPage centered player spotlight & balance list", () => {
     });
     expect(await screen.findByTestId("balance-players-list")).toBeInTheDocument();
   });
+
+  test("applies player's chosen background theme and lets player change it from ResultPage", async () => {
+    localStorage.setItem("joined_token_586669", "token-123");
+    sessionStorage.setItem("playerName_586669", "gopi");
+    localStorage.setItem(
+      "quiz_player_background_theme_payload",
+      JSON.stringify({ theme_id: "emerald-arena", custom_gradient: "", custom_image_url: "" })
+    );
+
+    axios.get.mockImplementation((url) => {
+      if (url.includes("/participants/")) {
+        return Promise.resolve({ data: SAMPLE_PARTICIPANTS.slice(0, 2) });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/result/586669"]}>
+        <Routes>
+          <Route path="/result/:sessionCode" element={<ResultPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const root = await screen.findByTestId("result-page-root");
+    expect(root).toHaveAttribute("data-theme-id", "emerald-arena");
+
+    fireEvent.click(screen.getByTestId("result-background-design-btn"));
+    expect(await screen.findByTestId("player-background-modal")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("preset-card-royal-sunset"));
+    await waitFor(() => {
+      expect(screen.getByTestId("result-page-root")).toHaveAttribute(
+        "data-theme-id",
+        "royal-sunset"
+      );
+    });
+  });
 });

@@ -16,10 +16,33 @@ import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import TimerIcon from "@mui/icons-material/Timer";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import PieChartIcon from "@mui/icons-material/PieChart";
 import SpeedIcon from "@mui/icons-material/Speed";
+import WavingHandIcon from "@mui/icons-material/WavingHand";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import AddIcon from "@mui/icons-material/Add";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import PaletteIcon from "@mui/icons-material/Palette";
+
+function getAdminDisplayName() {
+  try {
+    const raw = (localStorage.getItem("adminUsername") || "").trim();
+    if (!raw) return "Admin";
+    const base = raw.includes("@") ? raw.split("@")[0].trim() : raw;
+    const clean = base || raw;
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  } catch {
+    return "Admin";
+  }
+}
+
+function getTimeGreeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -175,7 +198,17 @@ export default function AdminPanel() {
   const strokeDashCompleted = (Math.min(100, successRatio) / 100) * circumference;
   const strokeDashRemainder = circumference - strokeDashCompleted;
 
-  const selectedQuiz = quizzes.find((q) => q.id === Number(selectedQuizId));
+  const adminDisplayName = useMemo(() => getAdminDisplayName(), []);
+  const timeGreeting = useMemo(() => getTimeGreeting(), []);
+  const todayLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+    []
+  );
 
   return (
     <Page>
@@ -219,6 +252,71 @@ export default function AdminPanel() {
       </Header>
 
       <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        {/* ─── Welcome Back Banner ─── */}
+        <AnimatedSection delay={0}>
+          <section
+            aria-label="Welcome banner"
+            className="relative overflow-hidden rounded-2xl border border-[#CFE6EE] bg-gradient-to-r from-white via-[#F2FBFC] to-[#FFFDF4] px-4 py-3.5 md:px-5 md:py-4 shadow-sm"
+          >
+            <div className="absolute -top-10 -right-8 w-36 h-36 rounded-full bg-[#FFF6D9]/70 pointer-events-none" />
+            <div className="absolute -bottom-12 right-24 w-28 h-28 rounded-full bg-[#E6F7FA]/80 pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#0194B4] border border-[#01738D]/30 flex items-center justify-center shadow-[0_6px_16px_-4px_rgba(1,148,180,0.38)] ring-2 ring-[#E6F7FA] shrink-0">
+                  <WavingHandIcon sx={{ fontSize: 21, color: "#F4BE38" }} />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-[#E6F7FA] text-[#01738D] border border-[#98E8DE]">
+                      <AutoAwesomeIcon sx={{ fontSize: 11, color: "#E59A13" }} />
+                      {timeGreeting}
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#64748B]">
+                      {todayLabel}
+                    </span>
+                  </div>
+
+                  <h1
+                    className="font-black text-[#172B3A] tracking-tight leading-snug truncate"
+                    style={{ fontSize: "clamp(1.05rem, 1.5vw, 1.35rem)" }}
+                  >
+                    Welcome back, <span className="text-[#0194B4]">{adminDisplayName}</span>!
+                  </h1>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/background-design")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#CFE6EE] hover:bg-[#F4BE38] hover:border-[#F4BE38] text-[#172B3A] hover:text-black text-xs font-bold shadow-sm transition-all cursor-pointer"
+                >
+                  <PaletteIcon sx={{ fontSize: 15 }} />
+                  <span>Background</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/create-quiz")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-[#CFE6EE] hover:bg-[#F4BE38] hover:border-[#F4BE38] text-[#172B3A] hover:text-black text-xs font-bold shadow-sm transition-all cursor-pointer"
+                >
+                  <AddIcon sx={{ fontSize: 15 }} />
+                  <span>Create Quiz</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/quiz-management")}
+                  className="qm-btn-teal inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  <PlayArrowIcon sx={{ fontSize: 15 }} />
+                  <span>Host Live</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </AnimatedSection>
+
         {/* ─── Row 1: Executive KPI Metric Cards ─── */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4">
           {/* 1. Joined */}

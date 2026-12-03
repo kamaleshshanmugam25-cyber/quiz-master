@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.db import DatabaseError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import viewsets, status
@@ -21,8 +22,16 @@ from rest_framework.response import Response
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
-from .consumers import runtime_sessions, _init_session
-from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice
+from .consumers import runtime_sessions, _init_session, _question_payload
+from .ai_question_generator import generate_questions_for_topic
+from .game_start_utils import (
+    COUNTDOWN_SECONDS,
+    build_game_start_payload,
+    maybe_promote_expired_starting_session,
+    resolve_first_question,
+)
+from .models import QuizSet, QuizSession, SessionQuizSet, Participant, Question, Choice, BackgroundSetting
+from .question_image_utils import DEFAULT_QUESTION_IMAGE, is_safe_question_image, resolve_question_image
 from .serializers import (
     QuizSetSerializer, QuizSessionSerializer, SessionQuizSetSerializer,
     ParticipantSerializer, QuestionSerializer, _session_total_questions,
@@ -83,7 +92,7 @@ def _parse_text_to_questions(raw_text: str):
             current = {
                 "text": qmatch.group(2).strip(),
                 "timer_seconds": 20,
-                "image": None,
+                "image": DEFAULT_QUESTION_IMAGE,
                 "choices": []
             }
             correct_answer = None
@@ -272,6 +281,7 @@ def session_quiz(request, code):
         ),
         code=code
     )
+    maybe_promote_expired_starting_session(session)
     try:
         request.session['active_game_pin'] = code
         request.session.modified = True
@@ -298,21 +308,15 @@ def validate_pin(request, code):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def join_session(request, code):
-    print(f"Join session called with code: {code}")
-    print(f"Request data: {request.data}")
-    print(f"Request headers: {request.headers}")
-
     username = request.data.get('username')
     avatar_id = request.data.get('avatar_id', 0)
     if not username:
         return Response({"error": "Username is required"}, status=status.HTTP_400_BAD_REQUEST)
 
     code = code.strip().upper()
-    print(f"Cleaned code: {code}")
 
     try:
         session = QuizSession.objects.get(code=code, finished=False)
-        print(f"Found session: {session}")
 
         if session.started:
             existing_participant = Participant.objects.filter(session=session, username=username).first()
@@ -326,7 +330,6 @@ def join_session(request, code):
             return Response({"error": "Username is already taken, please choose another."}, status=status.HTTP_409_CONFLICT)
 
         participant = Participant.objects.create(session=session, username=username, avatar_id=avatar_id)
-        print(f"Created new participant: {participant}")
 
         try:
             request.session['active_game_pin'] = session.code
@@ -358,10 +361,8 @@ def join_session(request, code):
         return Response(serializer.data)
 
     except QuizSession.DoesNotExist:
-        print(f"Session not found: {code}")
         return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
     except Exception as e:
-        print(f"Exception occurred: {str(e)}")
         traceback.print_exc()
         return Response({"error": f"Server error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -438,8 +439,28 @@ def leave_session(request, code):
 @permission_classes([IsAuthenticated])
 def start_quiz(request, code):
     try:
-        session = QuizSession.objects.get(code=code, host=request.user, finished=False)
-        if not session.quiz_sets.exists():
+        session = QuizSession.objects.prefetch_related(
+            'quiz_sets__quiz_set__questions__choices'
+        ).get(code=code, host=request.user, finished=False)
+
+        if session.started and session.state in (
+            QuizSession.STATE_STARTING,
+            QuizSession.STATE_QUESTION,
+            QuizSession.STATE_ANSWER_REVEAL,
+            QuizSession.STATE_LEADERBOARD,
+            QuizSession.STATE_CLOSED,
+        ):
+            payload = {
+                "error": "Game has already started.",
+                "already_started": True,
+                "state": session.state,
+            }
+            if session.state == QuizSession.STATE_STARTING:
+                payload["game_start"] = build_game_start_payload(session)
+            return Response(payload, status=status.HTTP_409_CONFLICT)
+
+        first_sqs = session.quiz_sets.select_related('quiz_set').order_by('order', 'id').first()
+        if not first_sqs:
             return Response({"error": "No quiz sets added to session"}, status=status.HTTP_400_BAD_REQUEST)
 
         all_completed = session.quiz_sets.filter(completed=False).count() == 0
@@ -447,24 +468,71 @@ def start_quiz(request, code):
             session.quiz_sets.update(completed=False)
             session.finished = False
 
-        first_quiz_set = session.quiz_sets.first()
-        session.current_quiz_set = first_quiz_set.quiz_set
+        first_question = resolve_first_question(session)
+        if not first_question:
+            return Response({"error": "Quiz set has no questions"}, status=status.HTTP_400_BAD_REQUEST)
+
+        now = timezone.now()
+        session.current_quiz_set = first_sqs.quiz_set
+        session.current_question = first_question
         session.current_question_index = 0
         session.started = True
         session.session_active = True
-        session.state = 'question'
-        session.save(update_fields=['current_quiz_set', 'current_question_index', 'started', 'session_active', 'state', 'finished'])
+        session.state = QuizSession.STATE_STARTING
+        session.timer_duration_seconds = COUNTDOWN_SECONDS
+        session.state_started_at = now
+        session.save(update_fields=[
+            'current_quiz_set',
+            'current_question',
+            'current_question_index',
+            'started',
+            'session_active',
+            'state',
+            'timer_duration_seconds',
+            'state_started_at',
+            'finished',
+        ])
+
+        rs = _init_session(session.code)
+        old_countdown = rs.get("_countdown_task")
+        if old_countdown and not old_countdown.done():
+            old_countdown.cancel()
+        old_close = rs.get("close_task")
+        if old_close and not old_close.done():
+            old_close.cancel()
+
+        first_q_payload = _question_payload(first_question)
+        rs["active"] = True
+        rs["status"] = "starting"
+        rs["topic"] = first_sqs.quiz_set.title
+        rs["countdown_started_at"] = int(now.timestamp() * 1000)
+        rs["question_index"] = 0
+        rs["current_q"] = first_q_payload
+        rs["last_q"] = first_q_payload
+        rs["counts"] = {}
+        rs["question_start"] = None
+        rs["_countdown_task"] = None
+        rs["_countdown_nonce"] = None
+
+        game_start_payload = build_game_start_payload(session, first_question=first_question, now=now)
 
         channel_layer = get_channel_layer()
         if channel_layer:
             try:
                 async_to_sync(channel_layer.group_send)(
                     f"quiz_{code}",
-                    {"type": "send_json", "payload": {"type": "quiz_started", "status": "started"}}
+                    {"type": "send_json", "payload": game_start_payload},
                 )
                 async_to_sync(channel_layer.group_send)(
                     f"quiz_{code}",
-                    {"type": "send_json", "payload": {"type": "host_update", "status": "quiz_started"}}
+                    {
+                        "type": "send_json",
+                        "payload": {
+                            "type": "host_update",
+                            "status": "starting",
+                            "topic": game_start_payload["topic"],
+                        },
+                    },
                 )
             except Exception as e:
                 print(f"[start_quiz group_send]: {e}")
@@ -604,11 +672,13 @@ def next_question(request, code):
                 "text": next_question.text,
                 "timer_seconds": next_question.timer_seconds,
                 "order": next_question.order,
+                "image": resolve_question_image(next_question.image),
                 "choices": [
                     {
                         "id": choice.id,
                         "text": choice.text,
-                        "is_correct": choice.is_correct
+                        "is_correct": choice.is_correct,
+                        "image": choice.image,
                     } for choice in next_question.choices.all()
                 ]
             },
@@ -853,7 +923,8 @@ def auto_create_questions_from_pdf(request):
                 quiz=quiz,
                 text=question_data['text'],
                 timer_seconds=question_data.get('timer_seconds', 20),
-                order=question_order
+                order=question_order,
+                image=resolve_question_image(question_data.get('image')),
             )
             for choice_data in question_data.get('choices', []):
                 Choice.objects.create(
@@ -972,11 +1043,15 @@ def add_questions_to_session(request, code):
     current_order = quiz_set.questions.count() + 1
 
     for q_data in questions_data:
+        raw_img = q_data.get('image')
+        if not is_safe_question_image(raw_img):
+            return Response({"error": "Invalid question image."}, status=status.HTTP_400_BAD_REQUEST)
         question = Question.objects.create(
             quiz=quiz_set,
             text=q_data['text'],
             timer_seconds=q_data.get('timer_seconds', 20),
-            order=current_order
+            order=current_order,
+            image=resolve_question_image(raw_img),
         )
         for choice_data in q_data.get('choices', []):
             Choice.objects.create(
@@ -984,7 +1059,7 @@ def add_questions_to_session(request, code):
                 text=choice_data['text'],
                 is_correct=choice_data.get('is_correct', False)
             )
-        created.append({"id": question.id, "text": question.text})
+        created.append({"id": question.id, "text": question.text, "image": question.image})
         current_order += 1
 
     return Response({
@@ -992,3 +1067,233 @@ def add_questions_to_session(request, code):
         "questions_created": len(created),
         "questions": created
     }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def update_session_question_image(request, code, question_id):
+    code = code.strip().upper()
+    try:
+        session = QuizSession.objects.get(code=code, host=request.user)
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    quiz_set_ids = list(session.quiz_sets.values_list('quiz_set_id', flat=True))
+    if session.current_quiz_set_id and session.current_quiz_set_id not in quiz_set_ids:
+        quiz_set_ids.append(session.current_quiz_set_id)
+
+    question = Question.objects.filter(id=question_id, quiz_id__in=quiz_set_ids).first()
+    if not question:
+        return Response({"error": "Question not found in session"}, status=status.HTTP_404_NOT_FOUND)
+
+    raw_image = request.data.get('image')
+    if not is_safe_question_image(raw_image):
+        return Response({"error": "Invalid question image."}, status=status.HTTP_400_BAD_REQUEST)
+
+    resolved_image = resolve_question_image(raw_image)
+    question.image = resolved_image
+    question.save(update_fields=['image'])
+
+    rs = runtime_sessions.get(session.code)
+    if rs:
+        for key in ('current_q', 'last_q'):
+            cached_q = rs.get(key)
+            if isinstance(cached_q, dict) and cached_q.get('id') == question.id:
+                cached_q['image'] = resolved_image
+
+    try:
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            async_to_sync(channel_layer.group_send)(
+                f"quiz_{session.code}",
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "question_image_update",
+                        "question_id": question.id,
+                        "image": resolved_image,
+                    },
+                },
+            )
+    except Exception:
+        logger.debug("Failed to broadcast question_image_update for session=%s", session.code)
+
+    return Response({"question_id": question.id, "image": resolved_image}, status=status.HTTP_200_OK)
+
+
+ALLOWED_THEME_IDS = {
+    BackgroundSetting.THEME_OCEAN_GOLD,
+    BackgroundSetting.THEME_MIDNIGHT_AURORA,
+    BackgroundSetting.THEME_ROYAL_SUNSET,
+    BackgroundSetting.THEME_EMERALD_ARENA,
+    BackgroundSetting.THEME_COSMIC_NEON,
+    BackgroundSetting.THEME_CUSTOM,
+}
+ALLOWED_BG_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
+MAX_BG_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _serialize_background_setting(setting_obj):
+    if not setting_obj:
+        return {
+            "theme_id": BackgroundSetting.THEME_OCEAN_GOLD,
+            "custom_gradient": "",
+            "custom_image_url": "",
+            "updated_at": None,
+        }
+    return {
+        "theme_id": setting_obj.theme_id or BackgroundSetting.THEME_OCEAN_GOLD,
+        "custom_gradient": setting_obj.custom_gradient or "",
+        "custom_image_url": setting_obj.custom_image_url or "",
+        "updated_at": setting_obj.updated_at.isoformat() if setting_obj.updated_at else None,
+    }
+
+
+def _is_safe_image_url(value: str) -> bool:
+    if not value:
+        return True
+    lower = value.strip().lower()
+    return (
+        lower.startswith('/media/')
+        or lower.startswith('https://')
+        or lower.startswith('http://')
+        or lower.startswith('data:image/')
+    )
+
+
+def _broadcast_background_theme(payload):
+    channel_layer = get_channel_layer()
+    if not channel_layer:
+        return
+    codes = list(
+        QuizSession.objects.order_by('-id').values_list('code', flat=True)[:15]
+    )
+    for code in codes:
+        try:
+            async_to_sync(channel_layer.group_send)(
+                f"quiz_{code}",
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "theme_update",
+                        "theme": payload,
+                    },
+                },
+            )
+        except Exception:
+            logger.debug("Failed to broadcast theme_update to session=%s", code)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([AllowAny])
+def background_theme(request):
+    if request.method == 'GET':
+        setting_obj = BackgroundSetting.objects.filter(key='active').first()
+        return Response(_serialize_background_setting(setting_obj))
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            {"error": "Authentication credentials were not provided."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    if not getattr(request.user, 'is_staff', False):
+        return Response(
+            {"error": "Only admin users can update background design."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    theme_id = str(request.data.get('theme_id') or BackgroundSetting.THEME_OCEAN_GOLD).strip()
+    if theme_id not in ALLOWED_THEME_IDS:
+        return Response({"error": "Invalid background theme selected."}, status=status.HTTP_400_BAD_REQUEST)
+
+    custom_gradient = str(request.data.get('custom_gradient') or '').strip()[:500]
+    custom_image_url = str(request.data.get('custom_image_url') or '').strip()
+
+    if 'expression(' in custom_gradient.lower() or 'javascript:' in custom_gradient.lower() or 'url(' in custom_gradient.lower():
+        return Response({"error": "Invalid gradient value."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not _is_safe_image_url(custom_image_url):
+        return Response({"error": "Invalid image URL."}, status=status.HTTP_400_BAD_REQUEST)
+
+    persisted_custom_gradient = ''
+    if theme_id == BackgroundSetting.THEME_CUSTOM:
+        persisted_custom_gradient = custom_gradient
+    elif custom_gradient == 'no-overlay':
+        persisted_custom_gradient = 'no-overlay'
+
+    setting_obj, _ = BackgroundSetting.objects.update_or_create(
+        key='active',
+        defaults={
+            'theme_id': theme_id,
+            'custom_gradient': persisted_custom_gradient,
+            'custom_image_url': custom_image_url,
+            'updated_by': request.user,
+        },
+    )
+    payload = _serialize_background_setting(setting_obj)
+    _broadcast_background_theme(payload)
+    return Response(payload, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@parser_classes([MultiPartParser, FormParser])
+def upload_background_image(request):
+    if not getattr(request.user, 'is_staff', False):
+        return Response(
+            {"error": "Only admin users can upload background images."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    image = request.FILES.get('image')
+    if not image:
+        return Response({"error": "No image provided."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if getattr(image, 'size', 0) > MAX_BG_IMAGE_BYTES:
+        return Response({"error": "Image size must be 5 MB or smaller."}, status=status.HTTP_400_BAD_REQUEST)
+
+    import os
+    import uuid
+    from django.core.files.base import ContentFile
+    from django.core.files.storage import default_storage
+
+    ext = os.path.splitext(image.name or '')[1].lower()
+    if ext not in ALLOWED_BG_IMAGE_EXTS:
+        return Response({"error": "Unsupported image format. Use PNG, JPG, WEBP, or GIF."}, status=status.HTTP_400_BAD_REQUEST)
+
+    filename = f'backgrounds/{uuid.uuid4().hex}{ext}'
+    saved_path = default_storage.save(filename, ContentFile(image.read()))
+    media_url = f"{settings.MEDIA_URL.rstrip('/')}/{saved_path.lstrip('/')}"
+    return Response({"url": media_url}, status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def ai_generate_questions(request):
+    topic = str(request.data.get('topic') or '').strip()
+    if not topic:
+        return Response({"error": "Please provide a quiz topic."}, status=status.HTTP_400_BAD_REQUEST)
+
+    raw_count = request.data.get('count', 5)
+    try:
+        count = int(raw_count)
+    except (TypeError, ValueError):
+        return Response({"error": "Question count must be a whole number between 1 and 30."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if count < 1 or count > 30:
+        return Response({"error": "Please request between 1 and 30 questions."}, status=status.HTTP_400_BAD_REQUEST)
+
+    raw_timer = request.data.get('timer_seconds', 20)
+    try:
+        timer_seconds = max(5, min(300, int(raw_timer)))
+    except (TypeError, ValueError):
+        timer_seconds = 20
+
+    difficulty = str(request.data.get('difficulty') or 'mixed').strip().lower()
+    result = generate_questions_for_topic(
+        topic=topic,
+        count=count,
+        difficulty=difficulty,
+        timer_seconds=timer_seconds,
+    )
+    return Response(result, status=status.HTTP_200_OK)

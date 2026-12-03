@@ -4,7 +4,7 @@ import axios from "axios";
 import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 import { AVATARS } from "../assets/Avatar";
-import { Check, Copy, Gamepad2, Smartphone, Zap, BarChart3, Target, Clock } from "lucide-react";
+import { Check, Gamepad2, Smartphone, Zap, BarChart3, Target, Clock } from "lucide-react";
 import FinalStandingsShowcase from "../components/FinalStandingsShowcase";
 import {
   mergeParticipants,
@@ -16,6 +16,14 @@ import {
 } from "../realtimeParticipants";
 
 import { FlyingEmojiContainer } from "../components/FlyingEmoji";
+import LiveAvatar from "../components/LiveAvatar";
+import GameStartCountdown from "../components/GameStartCountdown";
+import { getDefaultQuestionImageSrc, resolveQuestionImageSrc } from "../utils/questionImage";
+import {
+  getThemeBackgroundStyle,
+  getThemeOverlayStyle,
+  useBackgroundTheme,
+} from "../backgroundThemes";
 
 const APP_BG    = "radial-gradient(circle at 12% 18%, rgba(1, 148, 180, 0.10) 0%, transparent 44%), radial-gradient(circle at 88% 14%, rgba(244, 190, 56, 0.14) 0%, transparent 42%), linear-gradient(160deg, #F8FAFC 0%, #E6F7FA 55%, #FFF8E6 100%)";
 const FINAL_BG  = "radial-gradient(circle at 12% 18%, rgba(1, 148, 180, 0.10) 0%, transparent 44%), radial-gradient(circle at 88% 14%, rgba(244, 190, 56, 0.14) 0%, transparent 42%), linear-gradient(160deg, #F8FAFC 0%, #E6F7FA 55%, #FFF8E6 100%)";
@@ -121,9 +129,25 @@ const GLOBAL_STYLES = `
   @keyframes avatarPop   { 0%{transform:scale(0) rotate(-20deg);opacity:0} 70%{transform:scale(1.12) rotate(2deg)} 100%{transform:scale(1) rotate(0);opacity:1} }
   @keyframes crownDrop   { 0%{opacity:0;transform:translateY(-30px) rotate(-10deg)} 70%{transform:translateY(4px) rotate(2deg)} 100%{opacity:1;transform:translateY(0) rotate(0)} }
   
+  @keyframes auroraFloat {
+    0%, 100% { transform: translate(0px, 0px) scale(1); }
+    50% { transform: translate(var(--ax, 18px), var(--ay, -14px)) scale(1.08); }
+  }
+  @keyframes bgGlyphFloat {
+    0%, 100% { transform: translate(0px, 0px) rotate(0deg) scale(0.95); opacity: 0.42; }
+    50% { transform: translate(var(--tx, 10px), var(--ty, -14px)) rotate(var(--rot, 16deg)) scale(1.12); opacity: 0.82; }
+  }
+  @keyframes bgWaveSway {
+    0%, 100% { transform: translateX(0px) translateY(0px); }
+    50% { transform: translateX(-2.5%) translateY(4px); }
+  }
   @keyframes radarSweep {
     0% { transform: translate(-50%, -50%) rotate(0deg); }
     100% { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+  @keyframes radarSweepLine {
+    0% { transform: translateY(-50%) rotate(0deg); }
+    100% { transform: translateY(-50%) rotate(360deg); }
   }
   @keyframes radarPulseWave {
     0% { transform: translate(-50%, -50%) scale(0.18); opacity: 0.85; }
@@ -151,8 +175,8 @@ const GLOBAL_STYLES = `
     100% { transform: scale(2.2); opacity: 0; }
   }
   @keyframes particleFloat {
-    0%, 100% { transform: translate(0, 0); opacity: 0.35; }
-    50% { transform: translate(var(--tx, 8px), var(--ty, -10px)); opacity: 0.8; }
+    0%, 100% { transform: translate(0, 0) scale(0.92); opacity: 0.35; }
+    50% { transform: translate(var(--tx, 8px), var(--ty, -10px)) scale(1.18); opacity: 0.88; }
   }
   @keyframes barSlide    { from{width:0} to{width:var(--target-w)} }
   @keyframes numberIn    { 0%{opacity:0;transform:translateY(8px)} 100%{opacity:1;transform:translateY(0)} }
@@ -167,10 +191,9 @@ const GLOBAL_STYLES = `
   @keyframes trophyBounce  { 0%,100%{transform:none} }
   @keyframes medalSpin     { 0%,100%{transform:none} }
   @keyframes laurelGlow    { 0%,100%{filter:none} }
-  
-  @keyframes radarSweep { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } }
+
   @keyframes radarBlip { 0% { transform: scale(0.6); opacity: 0.9; } 70% { transform: scale(2.2); opacity: 0.15; } 100% { transform: scale(3.0); opacity: 0; } }
-  
+
   @keyframes orbPulse {
     0%, 100% { transform: translate(-50%, -50%) scale(1); filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.7)); }
     50% { transform: translate(-50%, -50%) scale(1.08); filter: drop-shadow(0 0 24px rgba(250, 204, 21, 0.95)); }
@@ -210,17 +233,13 @@ const GLOBAL_STYLES = `
     50% { transform: translateY(-4px); }
   }
 
-  
-  @keyframes radarSweepLine {
-    0% { transform: translateY(-50%) rotate(0deg); }
-    100% { transform: translateY(-50%) rotate(360deg); }
-  }
-  @keyframes radarSweep {
-    0% { transform: translate(-50%, -50%) rotate(0deg); }
-    100% { transform: translate(-50%, -50%) rotate(360deg); }
-  }
-
   @keyframes rippleYellow { 0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.75; } 80% { opacity: 0.15; } 100% { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aud-radar-anim {
+      animation: none !important;
+    }
+  }
 
   @keyframes ringRotate    { to{transform:none} }
   @keyframes ringRevRot    { to{transform:none} }
@@ -365,6 +384,19 @@ function StarField() {
 }
 
 function FloatingOrbs() {
+  const auras = [
+    { top: "-8%", left: "22%", size: 420, color: "rgba(1, 148, 180, 0.13)", ax: "26px", ay: "18px", dur: "14s", delay: "0s" },
+    { top: "48%", left: "62%", size: 460, color: "rgba(244, 190, 56, 0.15)", ax: "-24px", ay: "-20px", dur: "16s", delay: "-4s" },
+    { top: "62%", left: "18%", size: 360, color: "rgba(6, 182, 212, 0.11)", ax: "18px", ay: "-16px", dur: "18s", delay: "-8s" },
+  ];
+  const outerGlyphs = [
+    { glyph: "▲", top: "10%", left: "24%", size: 15, color: "rgba(1, 148, 180, 0.28)", tx: "10px", ty: "-14px", rot: "16deg", dur: "7.4s", delay: "0s" },
+    { glyph: "◆", top: "14%", right: "6%", size: 16, color: "rgba(244, 190, 56, 0.48)", tx: "-12px", ty: "12px", rot: "-20deg", dur: "8.2s", delay: "-2s" },
+    { glyph: "●", bottom: "16%", left: "25%", size: 13, color: "rgba(16, 185, 129, 0.28)", tx: "10px", ty: "12px", rot: "12deg", dur: "6.8s", delay: "-1.2s" },
+    { glyph: "■", bottom: "12%", right: "7%", size: 14, color: "rgba(1, 115, 141, 0.26)", tx: "-10px", ty: "-12px", rot: "-14deg", dur: "7.8s", delay: "-3.4s" },
+    { glyph: "✦", top: "46%", left: "23%", size: 15, color: "rgba(244, 190, 56, 0.44)", tx: "8px", ty: "-10px", rot: "22deg", dur: "6.5s", delay: "-2.4s" },
+    { glyph: "✦", top: "38%", right: "5%", size: 14, color: "rgba(1, 148, 180, 0.34)", tx: "-8px", ty: "10px", rot: "-22deg", dur: "7.5s", delay: "-4.1s" },
+  ];
   const dots = [
     { top: "12%", left: "15%", size: 7, tx: "12px", ty: "-15px", dur: "7s", delay: "0s", color: "#0194B4" },
     { top: "22%", left: "78%", size: 9, tx: "-14px", ty: "10px", dur: "8.5s", delay: "1.2s", color: "#facc15" },
@@ -380,10 +412,52 @@ function FloatingOrbs() {
     { top: "20%", left: "68%", size: 6, tx: "-8px", ty: "10px", dur: "9.2s", delay: "0.4s", color: "#eab308" },
   ];
   return (
-    <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 1, overflow: "hidden" }}>
+    <div data-testid="radar-ambient-bg" style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 1, overflow: "hidden" }}>
+      {auras.map((a, idx) => (
+        <div
+          key={`aura-${idx}`}
+          className="aud-radar-anim"
+          style={{
+            position: "absolute",
+            top: a.top,
+            left: a.left,
+            width: a.size,
+            height: a.size,
+            borderRadius: "50%",
+            background: `radial-gradient(circle, ${a.color} 0%, transparent 70%)`,
+            animation: `auroraFloat ${a.dur} ${a.delay} ease-in-out infinite`,
+            "--ax": a.ax,
+            "--ay": a.ay,
+          }}
+        />
+      ))}
+      {outerGlyphs.map((g, idx) => (
+        <span
+          key={`glyph-${idx}`}
+          className="aud-radar-anim"
+          style={{
+            position: "absolute",
+            top: g.top,
+            bottom: g.bottom,
+            left: g.left,
+            right: g.right,
+            fontSize: g.size,
+            color: g.color,
+            fontWeight: 900,
+            userSelect: "none",
+            animation: `bgGlyphFloat ${g.dur} ${g.delay} ease-in-out infinite`,
+            "--tx": g.tx,
+            "--ty": g.ty,
+            "--rot": g.rot,
+          }}
+        >
+          {g.glyph}
+        </span>
+      ))}
       {dots.map((d, i) => (
         <div
           key={i}
+          className="aud-radar-anim"
           style={{
             position: "absolute",
             top: d.top,
@@ -400,6 +474,31 @@ function FloatingOrbs() {
           }}
         />
       ))}
+      <svg
+        viewBox="0 0 1440 200"
+        preserveAspectRatio="none"
+        className="aud-radar-anim"
+        style={{
+          position: "absolute",
+          bottom: 0,
+          left: "-3%",
+          width: "106%",
+          height: 150,
+          maxWidth: "none",
+          animation: "bgWaveSway 11s ease-in-out infinite",
+        }}
+      >
+        <path
+          d="M0,100 C320,180 640,55 980,130 C1220,185 1350,110 1440,85 L1440,200 L0,200 Z"
+          fill="#0194B4"
+          fillOpacity="0.08"
+        />
+        <path
+          d="M0,138 C360,195 720,105 1100,162 C1280,190 1380,145 1440,128 L1440,200 L0,200 Z"
+          fill="#F4BE38"
+          fillOpacity="0.09"
+        />
+      </svg>
     </div>
   );
 }
@@ -425,61 +524,6 @@ function ScoreBar({ score, maxScore, color = GOLD, delay = 0 }) {
   );
 }
 
-
-/* ─── INTERACTIVE COPY PIN BUTTON ────────────────────────────────────────── */
-function CopyPinButton({ code }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    if (!code) return;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(String(code));
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = String(code);
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
-    } catch (e) {
-      console.warn("Copy failed:", e);
-    }
-  };
-
-  return (
-    <button
-      onClick={handleCopy}
-      type="button"
-      title="Copy Game PIN to clipboard"
-      style={{
-        marginTop: 8,
-        background: copied ? "linear-gradient(135deg, #10b981 0%, #059669 100%)" : "rgba(255, 255, 255, 0.95)",
-        color: copied ? "#ffffff" : "#01738D",
-        border: copied ? "2px solid #059669" : "2px solid #eab308",
-        borderRadius: 99,
-        padding: "5px 14px",
-        fontSize: 11,
-        fontFamily: "'DM Mono',monospace",
-        fontWeight: 900,
-        letterSpacing: 1,
-        cursor: "pointer",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-        boxShadow: copied ? "0 4px 14px rgba(16, 185, 129, 0.4)" : "0 3px 10px rgba(234, 179, 8, 0.25)",
-        transition: "all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)",
-        transform: copied ? "scale(1.05)" : "scale(1)",
-        userSelect: "none"
-      }}
-    >
-      {copied ? <Check size={13} color="#16A34A" /> : <Copy size={13} color="#0194B4" />}
-      <span>{copied ? "COPIED!" : "COPY PIN"}</span>
-    </button>
-  );
-}
 
 /* ─── 3D CARTOON GAMING ILLUSTRATIONS ────────────────────────────────────── */
 
@@ -662,6 +706,32 @@ const StarGem3D = ({ size = 32, color = "#facc15" }) => (
 
 
 function QRPanel({ sessionCode }) {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  const handleCopyPin = () => {
+    if (!sessionCode) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(String(sessionCode));
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = String(sessionCode);
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch (e) {
+      console.warn("Copy failed:", e);
+    }
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, width: "100%" }}>
       {/* Game Station Header */}
@@ -748,19 +818,31 @@ function QRPanel({ sessionCode }) {
         </span>
       </div>
 
-      {/* Solid Ocean Blue GAME PIN Card */}
-      <div style={{
-        width: "100%",
-        background: "#0194B4",
-        border: "1.5px solid #01738D",
-        borderRadius: 14,
-        padding: "16px 10px",
-        textAlign: "center",
-        boxSizing: "border-box",
-        boxShadow: "0 6px 20px rgba(1, 148, 180, 0.20)",
-        position: "relative",
-        overflow: "hidden"
-      }}>
+      {/* Clickable Ocean Blue GAME PIN Card (Click PIN to Copy) */}
+      <button
+        type="button"
+        onClick={handleCopyPin}
+        data-testid="game-pin-copy-btn"
+        title="Click PIN to copy"
+        aria-label={`Copy game PIN ${sessionCode}`}
+        style={{
+          width: "100%",
+          background: copied ? "#059669" : "#0194B4",
+          border: copied ? "1.5px solid #047857" : "1.5px solid #01738D",
+          borderRadius: 14,
+          padding: "16px 10px",
+          textAlign: "center",
+          boxSizing: "border-box",
+          boxShadow: copied
+            ? "0 6px 20px rgba(16, 185, 129, 0.28)"
+            : "0 6px 20px rgba(1, 148, 180, 0.20)",
+          position: "relative",
+          overflow: "hidden",
+          cursor: "pointer",
+          transition: "background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease",
+          transform: copied ? "scale(1.02)" : "scale(1)",
+        }}
+      >
         <div style={{
           color: "#E6F7FA",
           fontFamily: "'DM Mono',monospace",
@@ -774,7 +856,15 @@ function QRPanel({ sessionCode }) {
           justifyContent: "center",
           gap: 6
         }}>
-          <Zap size={13} color="#F4BE38" /> <span>GAME PIN</span>
+          {copied ? (
+            <>
+              <Check size={13} color="#FFFFFF" /> <span>COPIED!</span>
+            </>
+          ) : (
+            <>
+              <Zap size={13} color="#F4BE38" /> <span>GAME PIN</span>
+            </>
+          )}
         </div>
         <div style={{
           color: "#FFFFFF",
@@ -786,9 +876,7 @@ function QRPanel({ sessionCode }) {
         }}>
           {sessionCode}
         </div>
-        <CopyPinButton code={sessionCode} />
-
-      </div>
+      </button>
     </div>
   );
 }
@@ -1321,6 +1409,7 @@ function deterministicPosition(username, sessionCode, index, total) {
 export default function AudienceDisplay() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
+  const { theme: activeBgTheme, setThemePayload } = useBackgroundTheme();
   const normCode = String(sessionCode || "").trim().toUpperCase();
   const isStoredEnded = () => {
     try {
@@ -1349,6 +1438,7 @@ export default function AudienceDisplay() {
   const [chatMessages, setChatMessages]       = useState([]);
   const [profileRerenderTick, setProfileRerenderTick] = useState(0);
   const [votedChoiceId, setVotedChoiceId]     = useState(null);
+  const [gameStartInfo, setGameStartInfo]     = useState(null);
   const [phase, setPhase]                     = useState(() => (isStoredEnded() ? "final" : "lobby"));
   const phaseRef                               = useRef(isStoredEnded() ? "final" : "lobby");
   const setPhaseGuarded = (next) => {
@@ -1644,6 +1734,10 @@ const fetchLeaderboard = async () => {
           fetchFinalResults();
           return;
         }
+        if(r.data?.state==="starting" && r.data?.game_start){
+          setGameStartInfo(r.data.game_start);
+          setPhaseGuarded("starting");
+        }
         if(r.data.started){stopAllPolling();fetchParticipants();fetchLeaderboard();}
       }catch{}
     };
@@ -1665,6 +1759,12 @@ const fetchLeaderboard = async () => {
       ws.onmessage=(ev)=>{
         let data=null; try{data=JSON.parse(ev.data);}catch{return;} if(!data||isFinalRef.current) return;
         if(data.action==="start_quiz"||data.type==="start_quiz"){stopAllPolling();fetchParticipants();fetchLeaderboard();return;}
+        if(data.type==="game_start" || ((data.type==="current_state" || data.type==="sync_state") && data.status==="starting")){
+          setGameStartInfo(data);
+          setPhaseGuarded("starting");
+          stopAllPolling();
+          return;
+        }
         if(data.type==="lobby_update"){setParticipants(prev=>mergeParticipants(prev,data.participants||[]));setQuizEnded(false);}
         else if(data.type==="participant_join"&&data.participant){setParticipants(prev=>upsertParticipant(prev,data.participant));}
         else if(data.type==="participant_leave"){setParticipants(prev=>removeParticipant(prev,data.username));}
@@ -1729,6 +1829,10 @@ const fetchLeaderboard = async () => {
           try{ws.close(1000,"final");}catch{}
         }
         else if(data.type==="emoji_reaction"){setEmojiReactions(p=>[...p.slice(-24),{id:Date.now()+Math.random(),emoji:data.emoji,username:data.username,timestamp:Date.now()}]);}
+        else if(data.type==="theme_update"&&data.theme){setThemePayload(data.theme);}
+        else if(data.type==="question_image_update"){
+          setCurrentQuestion(prev=>prev&&(!data.question_id||prev.id===data.question_id)?{...prev,image:data.image}:prev);
+        }
         else if(data.type==="chat_message"||(data.username&&(data.text||data.message))){
           const txt=(data.text||data.message||"");
           setChatMessages(p=>[...p.slice(-19),{id:Date.now(),username:data.username||"Host",message:txt,timestamp:new Date().toLocaleTimeString()}]);
@@ -1818,16 +1922,26 @@ const renderFinalPodium = () => {
 };
 
   if (phase === "final") return (
-    <div className="aud-final-page" style={{ minHeight:"100vh", background:FINAL_BG, fontFamily:"'DM Sans',sans-serif", position:"relative", overflowX:"hidden" }}>
+    <div className="aud-final-page" style={{ minHeight:"100vh", ...getThemeBackgroundStyle(activeBgTheme, "page"), fontFamily:"'DM Sans',sans-serif", position:"relative", overflowX:"hidden" }}>
       <style>{GLOBAL_STYLES}</style>
       <FlyingEmojiContainer emojis={emojiReactions} onEmojiComplete={(id)=>setEmojiReactions(p=>p.filter(e=>e.id!==id))} />
       {renderFinalPodium()}
     </div>
   );
 
+  if (phase === "starting" && gameStartInfo) return (
+    <GameStartCountdown
+      gameStart={gameStartInfo}
+      subtitle="Get ready — Question 1 starts automatically!"
+    />
+  );
+
   return (
-    <div className="aud-page" style={{ height: "100vh", maxHeight: "100vh", overflow: "hidden", display: "flex", flexDirection: "column", boxSizing: "border-box", background: APP_BG, fontFamily:"'DM Sans',sans-serif", position:"relative" }}>
+    <div className="aud-page" data-testid="audience-display-root" data-theme-id={activeBgTheme.id} style={{ height: "100vh", maxHeight: "100vh", overflow: "hidden", display: "flex", flexDirection: "column", boxSizing: "border-box", ...getThemeBackgroundStyle(activeBgTheme, "lobby"), fontFamily:"'DM Sans',sans-serif", position:"relative" }}>
       <style>{GLOBAL_STYLES}</style>
+      {getThemeOverlayStyle(activeBgTheme) && (
+        <div aria-hidden="true" style={getThemeOverlayStyle(activeBgTheme)} />
+      )}
       <StarField count={70} />
       <FloatingOrbs count={14} />
 
@@ -1888,10 +2002,10 @@ const renderFinalPodium = () => {
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                   </span>
                 </div>
-                <h1 style={{ fontSize: "clamp(26px, 3.6vw, 42px)", margin: "0 0 4px", fontFamily: "'DM Sans',sans-serif", fontWeight: 900, letterSpacing: "-0.02em", color: "#172B3A" }}>
-                  Waiting for Players
+                <h1 style={{ fontSize: "clamp(26px, 3.6vw, 42px)", margin: "0 0 4px", fontFamily: "'DM Sans',sans-serif", fontWeight: 900, letterSpacing: "-0.02em", color: activeBgTheme.headingColor }}>
+                  <span style={{ color: activeBgTheme.headingColor }}>Waiting for Players</span>
                 </h1>
-                <p style={{ color: "#64748b", fontFamily: "'DM Sans',sans-serif", fontSize: 14, margin: 0, letterSpacing: 0.2 }}>
+                <p style={{ color: activeBgTheme.subtextColor, fontFamily: "'DM Sans',sans-serif", fontSize: 14, margin: 0, letterSpacing: 0.2 }}>
                   Scan the QR code or enter Game PIN <strong style={{ color: "#172B3A", background: "#FFF6D9", padding: "3px 12px", borderRadius: 8, border: "1.5px solid #F4BE38", fontFamily: "'DM Mono',monospace", fontWeight: 900 }}>{sessionCode}</strong> to join
                 </p>
               </div>
@@ -1923,6 +2037,7 @@ const renderFinalPodium = () => {
                 ].map((cfg) => (
                   <div
                     key={cfg.r}
+                    data-testid="radar-ring"
                     style={{
                       position: "absolute",
                       width: cfg.r * 2,
@@ -1940,6 +2055,7 @@ const renderFinalPodium = () => {
 
                 {/* Full Circular Radar Sweep Cone */}
                 <div
+                  data-testid="radar-sweep-cone"
                   style={{
                     position: "absolute",
                     width: 550,
@@ -1957,6 +2073,7 @@ const renderFinalPodium = () => {
 
                 {/* Radar Sweep Leading Scanline Beam Needle */}
                 <div
+                  data-testid="radar-sweep-line"
                   style={{
                     position: "absolute",
                     width: 275,
@@ -2085,7 +2202,6 @@ const renderFinalPodium = () => {
                                   ? `conic-gradient(#10b981 ${accuracy}%, rgba(253,224,71,0.4) ${accuracy}%)`
                                   : "linear-gradient(135deg, #F4BE38 0%, #facc15 100%)",
                                 boxShadow: "0 6px 18px rgba(15, 23, 42, 0.12), 0 0 0 2px #0194B4",
-                                overflow: "hidden",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -2099,15 +2215,17 @@ const renderFinalPodium = () => {
                                   width: "100%",
                                   height: "100%",
                                   borderRadius: "50%",
-                                  overflow: "hidden",
                                   background: "#ffffff",
                                 }}
                               >
-                                <img
+                                <LiveAvatar
+                                  key={profileRerenderTick}
                                   src={pd.src}
                                   alt={safeName}
-                                  key={profileRerenderTick}
-                                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                  size={62}
+                                  mood="auto"
+                                  seed={safeName}
+                                  interactive={false}
                                 />
                               </div>
                             </div>
@@ -2295,20 +2413,27 @@ const renderFinalPodium = () => {
                 }}>
                   <Target size={13} color="#0194B4" /> <span>SELECT YOUR ANSWER</span>
                 </div>
-                {currentQuestion.image && (
+                <div style={{ marginBottom: 18, display: "flex", justifyContent: "center" }}>
                   <img
-                    src={currentQuestion.image}
-                    alt="Q"
+                    data-testid="live-question-image"
+                    src={resolveQuestionImageSrc(currentQuestion.image)}
+                    alt="Question visual"
+                    onError={(e) => {
+                      const fallback = getDefaultQuestionImageSrc();
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
+                    }}
                     style={{
                       maxWidth: "100%",
-                      maxHeight: 180,
+                      maxHeight: 190,
                       borderRadius: 14,
-                      marginBottom: 20,
                       objectFit: "contain",
-                      boxShadow: "0 4px 16px rgba(15, 23, 42, 0.08)",
+                      border: "1px solid rgba(1, 148, 180, 0.18)",
+                      boxShadow: "0 6px 18px rgba(15, 23, 42, 0.08)",
                     }}
                   />
-                )}
+                </div>
                 <h2
                   style={{
                     color: "#172B3A",

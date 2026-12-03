@@ -52,6 +52,20 @@
 
   import { AVATARS } from "../assets/Avatar";
   import VideoLoader from "../components/VideoLoader";
+  import LiveAvatar from "../components/LiveAvatar";
+  import QuestionImageField from "../components/QuestionImageField";
+  import {
+    computeCountdownDeadlines,
+    getCountdownPhaseState,
+  } from "../utils/countdownSync";
+  import {
+    DEFAULT_QUESTION_IMAGE_PATH,
+    getDefaultQuestionImageSrc,
+    isDefaultQuestionImage,
+    normalizeQuestionImageForSave,
+    readQuestionImageFile,
+    resolveQuestionImageSrc,
+  } from "../utils/questionImage";
 
   import {
 
@@ -175,13 +189,19 @@
 
         >
 
-          <img
+          <LiveAvatar
 
             src={avatarSrc}
 
             alt={participant.username}
 
-            className="w-full h-full rounded-full object-cover"
+            size={36}
+
+            badgePosition="top-left"
+
+            seed={participant.username}
+
+            interactive={false}
 
           />
 
@@ -335,7 +355,7 @@
 
     const [questions, setQuestions] = useState([
 
-      { text: "", timer_seconds: defTimer, choices: [emptyChoice(), emptyChoice()] },
+      { text: "", timer_seconds: defTimer, image: DEFAULT_QUESTION_IMAGE_PATH, choices: [emptyChoice(), emptyChoice()] },
 
     ]);
 
@@ -357,7 +377,7 @@
 
 
 
-    const addQ = () => setQuestions((p) => [...p, { text: "", timer_seconds: defTimer, choices: [emptyChoice(), emptyChoice()] }]);
+    const addQ = () => setQuestions((p) => [...p, { text: "", timer_seconds: defTimer, image: DEFAULT_QUESTION_IMAGE_PATH, choices: [emptyChoice(), emptyChoice()] }]);
 
     const updQ = (i, v) => setQuestions((p) => p.map((q, idx) => idx === i ? v : q));
 
@@ -407,6 +427,8 @@
 
           timer_seconds: q.timer_seconds || defTimer,
 
+          image: normalizeQuestionImageForSave(q.image),
+
           choices: (q.choices || []).map((c) => ({ text: c.text, is_correct: c.is_correct })),
 
         }));
@@ -453,7 +475,7 @@
 
         const data = await res.json();
 
-        setQuestions((data.questions || []).map((q) => ({ ...q, timer_seconds: defTimer })));
+        setQuestions((data.questions || []).map((q) => ({ ...q, timer_seconds: defTimer, image: normalizeQuestionImageForSave(q.image) })));
 
         setMode("create");
 
@@ -487,11 +509,16 @@
 
       try {
 
+        const normalizedQuestions = questions.map((q) => ({
+          ...q,
+          image: normalizeQuestionImageForSave(q.image),
+        }));
+
         await axios.post(
 
           apiUrl(`api/session/${sessionCode}/add-questions/`),
 
-          { questions },
+          { questions: normalizedQuestions },
 
           { headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" } }
 
@@ -839,6 +866,14 @@
 
                         className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-[#0194B4]"
 
+                      />
+
+                      <QuestionImageField
+                        compact
+                        image={q.image}
+                        onChange={(nextImage) => updQ(qi, { ...q, image: nextImage })}
+                        onError={(msg) => showToast(msg, false)}
+                        inputId={`host-modal-q-image-${qi}`}
                       />
 
 
@@ -1280,6 +1315,10 @@
     const [participants, setParticipants] = useState([]);
 
     const [phase, setPhase] = useState("lobby");
+    const [startingGame, setStartingGame] = useState(false);
+    const [gameStartInfo, setGameStartInfo] = useState(null);
+    const [hostCountdownBeat, setHostCountdownBeat] = useState(3);
+    const startingRef = useRef(false);
 
     const [currentQ, setCurrentQ] = useState(null);
 
@@ -1372,6 +1411,43 @@
     const [showAddModal, setShowAddModal] = useState(false);
 
     const [confirmRemove, setConfirmRemove] = useState(null); // participant pending removal
+
+    const [liveImageSaving, setLiveImageSaving] = useState(false);
+    const liveImageInputRef = useRef(null);
+
+    const applyQuestionImageLocally = useCallback((questionId, nextImage) => {
+      const normalized = normalizeQuestionImageForSave(nextImage);
+      setAllQs((prev) => {
+        const updated = prev.map((item) =>
+          item.id === questionId ? { ...item, image: normalized } : item
+        );
+        allQsRef.current = updated;
+        return updated;
+      });
+      setCurrentQ((prev) =>
+        prev && (!questionId || prev.id === questionId)
+          ? { ...prev, image: normalized }
+          : prev
+      );
+    }, []);
+
+    const updateLiveQuestionImage = useCallback(async (questionObj, nextImage) => {
+      if (!questionObj?.id) return;
+      const normalized = normalizeQuestionImageForSave(nextImage);
+      setLiveImageSaving(true);
+      applyQuestionImageLocally(questionObj.id, normalized);
+      try {
+        await axios.post(
+          apiUrl(`api/session/${sessionCode}/questions/${questionObj.id}/image/`),
+          { image: normalized },
+          { headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" } }
+        );
+      } catch (err) {
+        console.error("Failed to update live question image:", err);
+      } finally {
+        setLiveImageSaving(false);
+      }
+    }, [applyQuestionImageLocally, sessionCode, token]);
 
 
 
@@ -1533,6 +1609,13 @@
 
           allQsRef.current = qs;
 
+          if (r.data?.state === "starting" && r.data?.game_start) {
+            setGameStartInfo(r.data.game_start);
+            setPhase("starting");
+            startingRef.current = true;
+            setStartingGame(true);
+          }
+
           localStorage.setItem(`session_cache_${sessionCode}`, JSON.stringify(r.data));
 
           setLoading(false);
@@ -1627,11 +1710,21 @@
 
             }
 
+            if (d.type === "game_start" || ((d.type === "current_state" || d.type === "sync_state") && d.status === "starting")) {
+              setGameStartInfo(d);
+              setPhase("starting");
+              startingRef.current = true;
+              setStartingGame(true);
+            }
+
             if ((d.type === "question" || (d.type === "current_state" && d.status === "question")) && d.question) {
 
               const index = allQsRef.current.findIndex((q) => q.id === d.question.id);
 
               const t = Number(d.expires_in) || Number(d.question.timer_seconds) || 20;
+
+              setStartingGame(false);
+              startingRef.current = false;
 
               setCurrentQ(d.question);
 
@@ -1761,6 +1854,10 @@ if (d.type === "avatar_image_url") {
 
 }
 
+            if (d.type === "question_image_update" && d.question_id) {
+              applyQuestionImageLocally(d.question_id, d.image);
+            }
+
             if (d.type === "score_update") {
 
               setParticipants((prev) => {
@@ -1821,7 +1918,21 @@ if (d.type === "avatar_image_url") {
 
       };
 
-    }, [sessionCode, sessionReady, applyParticipants]);
+    }, [sessionCode, sessionReady, applyParticipants, applyQuestionImageLocally]);
+
+    useEffect(() => {
+      if (phase !== "starting" || !gameStartInfo) return undefined;
+      const deadlines = computeCountdownDeadlines(gameStartInfo);
+      if (!deadlines) return undefined;
+
+      const updateBeat = () => {
+        const next = getCountdownPhaseState(deadlines, Date.now());
+        setHostCountdownBeat(next.beat);
+      };
+      updateBeat();
+      const iv = setInterval(updateBeat, 80);
+      return () => clearInterval(iv);
+    }, [phase, gameStartInfo]);
 
 
 
@@ -1941,9 +2052,11 @@ if (d.type === "avatar_image_url") {
 
     const broadcast = async (index, { auto = false } = {}) => {
 
-      const q = allQsRef.current[index];
+      const rawQ = allQsRef.current[index];
 
-      if (!q) return false;
+      if (!rawQ) return false;
+
+      const q = { ...rawQ, image: normalizeQuestionImageForSave(rawQ.image) };
 
       const t = q.timer_seconds || 20;
 
@@ -1997,76 +2110,53 @@ if (d.type === "avatar_image_url") {
 
 
     const startQuiz = async () => {
+      if (startingRef.current || startingGame) return;
+      startingRef.current = true;
+      setStartingGame(true);
 
-    try {
+      try {
+        const resp = await axios.post(
+          apiUrl(`api/session/${sessionCode}/start/`),
+          {},
+          {
+            headers: { Authorization: `Token ${token}` },
+          }
+        );
 
-      await axios.post(
+        const gs = resp.data?.game_start || null;
+        setGameStartInfo(gs);
+        setCurrentQ(null);
+        setQIndex(0);
+        setCounts({});
+        setTimeLeft(0);
+        timeLeftRef.current = 0;
+        setAutoModeState("idle");
+        setPhase("starting");
 
-        apiUrl(`api/session/${sessionCode}/start/`),
-
-        {},
-
-        {
-
-          headers: { Authorization: `Token ${token}` }
-
-        }
-
-      );
-
-
-
-      // WAIT until websocket opens
-
-      const waitForSocket = () => {
+        try {
+          if (gs) {
+            const bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || "")}`);
+            bc.postMessage(gs);
+            bc.close();
+          }
+        } catch {}
 
         if (wsRef.current?.readyState === WebSocket.OPEN) {
-
-          try {
-            const bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || "")}`);
-            bc.postMessage({ type: "quiz_started", action: "start_quiz" });
-            bc.close();
-          } catch {}
-
           send({ action: "start_quiz" });
-
-          setCurrentQ(null);
-
-          setQIndex(0);
-
-          setCounts({});
-
-          setTimeLeft(0);
-
-          timeLeftRef.current = 0;
-
-          setAutoModeState("idle");
-
-          setPhase("hold");
-
-
-
-        } else {
-
-          setTimeout(waitForSocket, 100);
-
         }
-
-      };
-
-
-
-      waitForSocket();
-
-
-
-    } catch (e) {
-
-      alert(e.response?.data?.error || "Failed to start");
-
-    }
-
-  };
+      } catch (e) {
+        if (e.response?.status === 409) {
+          if (e.response?.data?.game_start) {
+            setGameStartInfo(e.response.data.game_start);
+            setPhase("starting");
+          }
+          return;
+        }
+        startingRef.current = false;
+        setStartingGame(false);
+        console.error("Failed to start quiz:", e);
+      }
+    };
 
 
 
@@ -2535,6 +2625,14 @@ if (d.type === "avatar_image_url") {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("/admin/background-design")}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CFE6EE] bg-[#F2FBFC] hover:bg-[#F4BE38] hover:border-[#F4BE38] text-[10px] font-bold uppercase text-[#01738D] hover:text-black transition-colors cursor-pointer"
+              title="Customize Display Background (Admin Only)"
+            >
+              <span>Background</span>
+            </button>
 
             {autoBroadcast && (
 
@@ -2682,7 +2780,70 @@ if (d.type === "avatar_image_url") {
 
                   </div>
 
-                  {currentQ.image && <img src={currentQ.image} alt="q" className="max-h-32 rounded-xl mb-3 mx-auto object-contain" />}
+                  <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50/75 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          data-testid="host-live-question-image"
+                          src={resolveQuestionImageSrc(currentQ.image)}
+                          alt="Question visual"
+                          onError={(e) => {
+                            const fallback = getDefaultQuestionImageSrc();
+                            if (e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
+                          className="h-14 w-24 rounded-lg border border-slate-200 bg-white object-cover flex-shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-slate-700">
+                            {isDefaultQuestionImage(currentQ.image) ? "Default Question Image" : "Custom Question Image"}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {liveImageSaving ? "Updating Audience Display..." : "Shown live on Audience Display & Players"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <input
+                          ref={liveImageInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            try {
+                              const dataUrl = await readQuestionImageFile(file);
+                              await updateLiveQuestionImage(currentQ, dataUrl);
+                            } catch (err) {
+                              console.error(err);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={liveImageSaving}
+                          onClick={() => liveImageInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg border border-[#0194B4] bg-white hover:bg-[#E6F7FA] text-[#01738D] text-[10.5px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {isDefaultQuestionImage(currentQ.image) ? "Upload Image" : "Change Image"}
+                        </button>
+                        {!isDefaultQuestionImage(currentQ.image) && (
+                          <button
+                            type="button"
+                            disabled={liveImageSaving}
+                            onClick={() => updateLiveQuestionImage(currentQ, DEFAULT_QUESTION_IMAGE_PATH)}
+                            className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[10.5px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            Use Default
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
 
@@ -2924,6 +3085,34 @@ if (d.type === "avatar_image_url") {
 
 
 
+              ) : phase === "starting" ? (
+                <div
+                  data-testid="host-starting-banner"
+                  className="rounded-3xl shadow-sm flex flex-col overflow-hidden border"
+                  style={{ background: "#081C2E", borderColor: "#0194B4", color: "#FFFFFF" }}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#0194B4]/30 border border-[#98E8DE]/40 text-[#98E8DE] mb-1.5">
+                        Game Started • Synchronized Countdown
+                      </span>
+                      <h3 className="text-lg font-black text-white m-0 truncate">
+                        {gameStartInfo?.topic || session?.current_quiz_set?.title || "Starting Quiz"}
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1 mb-0">
+                        All connected players are viewing the topic countdown and will automatically receive Question 1.
+                      </p>
+                    </div>
+                    <div className="flex-shrink-0 flex items-center justify-center w-20 h-20 rounded-2xl border-2 border-[#F4BE38] bg-[#0194B4]/25">
+                      <span
+                        data-testid="host-countdown-beat"
+                        className="text-3xl font-black text-[#F4BE38]"
+                      >
+                        {hostCountdownBeat}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               ) : phase === "hold" ? (
 
                 <div className="rounded-3xl shadow-sm flex flex-col overflow-hidden border"
@@ -3044,13 +3233,17 @@ if (d.type === "avatar_image_url") {
 
                       {allQs.length === 0 && <p className="text-red-200 text-xs w-full sm:w-auto">No questions found.</p>}
 
-                      <button onClick={startQuiz} disabled={!allQs.length || autoBroadcast || totalJoined === 0}
+                      <button
+                        type="button"
+                        data-testid="host-start-game-btn"
+                        onClick={startQuiz}
+                        disabled={startingGame || !allQs.length || autoBroadcast || totalJoined === 0}
 
                         style={{ backgroundColor: "#F4BE38", color: "#0F172A" }}
 
                         className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 min-h-[42px] rounded-xl font-extrabold text-xs border border-[#0F172A]/20 shadow-md hover:brightness-95 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer">
 
-                        <PlayArrowIcon sx={{ fontSize: 16, color: "#0F172A" }} /> Start Quiz
+                        <PlayArrowIcon sx={{ fontSize: 16, color: "#0F172A" }} /> {startingGame ? "Starting Game..." : "Start Game"}
 
                       </button>
 

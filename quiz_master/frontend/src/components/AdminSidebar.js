@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   MonitorPlay,
+  Palette,
 } from "lucide-react";
 
 const MENU = [
@@ -32,6 +33,7 @@ const MENU = [
   { name: "Host Live", icon: Radio, path: "/admin/quiz-management" },
   { name: "Library", icon: LibraryIcon, path: "/admin/library" },
   { name: "Reports & Stats", icon: BarChart3, path: "/admin/reports" },
+  { name: "Background Design", icon: Palette, path: "/admin/background-design" },
 ];
 
 const AdminSidebar = React.memo(function AdminSidebar() {

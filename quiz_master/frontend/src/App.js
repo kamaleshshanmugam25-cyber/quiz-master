@@ -23,6 +23,7 @@ const AudienceDisplay = lazy(() => import("./pages/AudienceDisplay"));
 const ParticipantBubbles = lazy(() => import("./pages/ParticipantBubbles"));
 const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
+const AdminBackgroundDesign = lazy(() => import("./pages/AdminBackgroundDesign"));
 const CreateQuiz = lazy(() => import("./pages/CreateQuiz"));
 const AudienceEnterCode = lazy(() => import("./pages/AudienceEnterCode"));
 const AlreadyJoined = lazy(() => import("./pages/AlreadyJoined"));
@@ -62,6 +63,7 @@ function AnimatedRoutes() {
                 element={<HostActiveQuiz />}
               />
               <Route path="/admin/reports" element={<AdminReports />} />
+              <Route path="/admin/background-design" element={<AdminBackgroundDesign />} />
               <Route path="/admin/settings" element={<AdminSettings />} />
             </Routes>
           </AdminLayout>

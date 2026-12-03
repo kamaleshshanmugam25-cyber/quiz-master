@@ -6,6 +6,13 @@ import { AnimatePresence } from "framer-motion";
 import { apiUrl } from "../config";
 import { Page, Header } from "./AdminPanel";
 import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
+import AiGenerateQuizModal from "../components/AiGenerateQuizModal";
+import QuestionImageField from "../components/QuestionImageField";
+import { Sparkles } from "lucide-react";
+import {
+  DEFAULT_QUESTION_IMAGE_PATH,
+  normalizeQuestionImageForSave,
+} from "../utils/questionImage";
 import logo from "../assets/VDlogo.png";
 
 // Material UI Icons
@@ -1820,6 +1827,7 @@ export default function CreateQuiz() {
   const [defTimer, setDefTimer] = useState(20);
   const [timerInput, setTimerInput] = useState(20);
   const [showTopicModal, setShowTopicModal] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
 
   const loadTopicQuestions = (topic) => {
     setTitle((prev) => (prev.trim() ? prev : topic.title));
@@ -1827,11 +1835,30 @@ export default function CreateQuiz() {
       topic.questions.map((q) => ({
         text: q.text,
         timer_seconds: defTimer,
+        image: normalizeQuestionImageForSave(q.image),
         choices: q.choices.map((c) => ({ text: c.text, is_correct: c.is_correct })),
       }))
     );
     setShowTopicModal(false);
     showToast(`Loaded ${topic.questions.length} ${topic.name} sample questions!`);
+  };
+
+  const handleAiGenerated = ({
+    title: generatedTitle,
+    topic: generatedTopic,
+    questions: generatedQuestions,
+    replace,
+  }) => {
+    setTitle((prev) => (prev.trim() ? prev : generatedTitle || `${generatedTopic} Quiz`));
+    setQuestions((prev) =>
+      replace ? generatedQuestions : [...prev, ...generatedQuestions]
+    );
+    setShowAiModal(false);
+    showToast(
+      `Generated ${generatedQuestions.length} ${generatedTopic} question${
+        generatedQuestions.length === 1 ? "" : "s"
+      }!`
+    );
   };
 
 
@@ -1854,6 +1881,7 @@ export default function CreateQuiz() {
       {
         text: "",
         timer_seconds: defTimer,
+        image: DEFAULT_QUESTION_IMAGE_PATH,
         choices: [empty("", true), empty("", false), empty("", false), empty("", false)],
       },
     ]);
@@ -1947,7 +1975,13 @@ export default function CreateQuiz() {
         showToast("No questions found in PDF", false);
         return;
       }
-      setQuestions(parsed.map((q) => ({ ...q, timer_seconds: defTimer })));
+      setQuestions(
+        parsed.map((q) => ({
+          ...q,
+          timer_seconds: defTimer,
+          image: normalizeQuestionImageForSave(q.image),
+        }))
+      );
       if (data.title) setTitle(data.title);
       showToast(`PDF imported (${parsed.length} questions)`);
     } catch {
@@ -2002,9 +2036,13 @@ export default function CreateQuiz() {
     }
     setSaving(true);
     try {
+      const normalizedQuestions = questions.map((q) => ({
+        ...q,
+        image: normalizeQuestionImageForSave(q.image),
+      }));
       await axios.post(
         apiUrl("api/quizsets/"),
-        { title: title.trim(), questions },
+        { title: title.trim(), questions: normalizedQuestions },
         { headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" } }
       );
       showToast("Quiz set published successfully");
@@ -2061,6 +2099,18 @@ export default function CreateQuiz() {
           >
             <AutoAwesomeIcon sx={{ fontSize: 14 }} className="text-[#172B3A]" />
             <span className="hidden md:inline">Sample Set ▾</span>
+          </button>
+
+          {/* AI Question Generator */}
+          <button
+            type="button"
+            data-testid="header-ai-generate-btn"
+            onClick={() => setShowAiModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-[#0194B4] hover:bg-[#01738D] text-white rounded-xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
+            title="Generate questions by topic with AI"
+          >
+            <Sparkles size={14} />
+            <span className="hidden sm:inline">AI Generate</span>
           </button>
 
           {/* Save / Publish Button */}
@@ -2147,6 +2197,16 @@ export default function CreateQuiz() {
             </p>
 
             <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
+              <button
+                type="button"
+                data-testid="empty-ai-generate-btn"
+                onClick={() => setShowAiModal(true)}
+                className="flex items-center gap-2 px-5 min-h-[42px] rounded-xl border border-[#0194B4] bg-[#F4BE38] hover:bg-[#0194B4] hover:text-white text-[#172B3A] text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
+              >
+                <Sparkles size={15} />
+                <span>AI Generate Questions</span>
+              </button>
+
               <button
                 type="button"
                 onClick={addQ}
@@ -2274,6 +2334,16 @@ export default function CreateQuiz() {
                         />
                       </div>
 
+                      {/* Question Image (Upload or Default) */}
+                      <div className="mb-4">
+                        <QuestionImageField
+                          image={q.image}
+                          onChange={(nextImage) => updQ(qi, { ...q, image: nextImage })}
+                          onError={(msg) => showToast(msg, false)}
+                          inputId={`create-quiz-q-image-${qi}`}
+                        />
+                      </div>
+
                       {/* Options List */}
                       <div className="space-y-2 mb-3">
                         <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide">
@@ -2381,14 +2451,26 @@ export default function CreateQuiz() {
 
             {/* Bottom Add Question Button */}
             <div className="pt-4 flex items-center justify-between flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={addQ}
-                className="flex items-center gap-2 px-5 py-3 bg-white border-2 border-dashed border-[#0194B4] hover:border-[#0194B4] hover:bg-[#E6F7FA] text-[#01738D] rounded-2xl text-xs font-black transition-all shadow-sm active:scale-95"
-              >
-                <AddIcon sx={{ fontSize: 18 }} />
-                <span>+ Add Another Question</span>
-              </button>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={addQ}
+                  className="flex items-center gap-2 px-5 py-3 bg-white border-2 border-dashed border-[#0194B4] hover:border-[#0194B4] hover:bg-[#E6F7FA] text-[#01738D] rounded-2xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
+                >
+                  <AddIcon sx={{ fontSize: 18 }} />
+                  <span>+ Add Another Question</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="bottom-ai-generate-btn"
+                  onClick={() => setShowAiModal(true)}
+                  className="flex items-center gap-2 px-5 py-3 bg-[#E6F7FA] hover:bg-[#0194B4] hover:text-white border border-[#0194B4] text-[#01738D] rounded-2xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
+                >
+                  <Sparkles size={15} />
+                  <span>AI Generate More</span>
+                </button>
+              </div>
 
               <div className="flex items-center gap-2">
                 <button
@@ -2479,6 +2561,16 @@ export default function CreateQuiz() {
           </AnimatedModal>
         )}
       </AnimatePresence>
+
+      {showAiModal && (
+        <AiGenerateQuizModal
+          onClose={() => setShowAiModal(false)}
+          onGenerated={handleAiGenerated}
+          onAuthError={() => navigate("/admin-login")}
+          defaultTimer={defTimer}
+          hasExistingQuestions={questions.length > 0}
+        />
+      )}
 
       </main>
     </Page>

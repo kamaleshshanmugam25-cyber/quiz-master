@@ -44,6 +44,7 @@ class Choice(models.Model):
 
 class QuizSession(models.Model):
     STATE_WAITING = 'waiting'
+    STATE_STARTING = 'starting'
     STATE_QUESTION = 'question'
     STATE_LEADERBOARD = 'leaderboard'
     STATE_ENDED = 'ended'
@@ -51,6 +52,7 @@ class QuizSession(models.Model):
     STATE_CLOSED = 'closed'
     STATE_CHOICES = [
         (STATE_WAITING, 'Waiting'),
+        (STATE_STARTING, 'Starting countdown'),
         (STATE_QUESTION, 'Question'),
         (STATE_LEADERBOARD, 'Leaderboard'),
         (STATE_ENDED, 'Ended'),
@@ -110,3 +112,31 @@ class AnswerRecord(models.Model):
     correct = models.BooleanField()
     response_time_ms = models.IntegerField()
     answered_at = models.DateTimeField(auto_now_add=True)
+
+
+class BackgroundSetting(models.Model):
+    THEME_OCEAN_GOLD = 'ocean-gold'
+    THEME_MIDNIGHT_AURORA = 'midnight-aurora'
+    THEME_ROYAL_SUNSET = 'royal-sunset'
+    THEME_EMERALD_ARENA = 'emerald-arena'
+    THEME_COSMIC_NEON = 'cosmic-neon'
+    THEME_CUSTOM = 'custom'
+
+    THEME_CHOICES = [
+        (THEME_OCEAN_GOLD, 'Ocean Teal & Gold'),
+        (THEME_MIDNIGHT_AURORA, 'Midnight Aurora'),
+        (THEME_ROYAL_SUNSET, 'Royal Sunset'),
+        (THEME_EMERALD_ARENA, 'Emerald Arena'),
+        (THEME_COSMIC_NEON, 'Cosmic Neon'),
+        (THEME_CUSTOM, 'Custom Design'),
+    ]
+
+    key = models.CharField(max_length=50, unique=True, default='active')
+    theme_id = models.CharField(max_length=50, choices=THEME_CHOICES, default=THEME_OCEAN_GOLD)
+    custom_gradient = models.CharField(max_length=500, blank=True, default='')
+    custom_image_url = models.TextField(blank=True, default='')
+    updated_by = models.ForeignKey('User', null=True, blank=True, on_delete=models.SET_NULL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Background ({self.theme_id})"

@@ -14,6 +14,14 @@ from .models import (
     Choice,
     AnswerRecord,
 )
+from .game_start_utils import (
+    COUNTDOWN_SECONDS,
+    TOTAL_START_DURATION_MS,
+    build_game_start_payload,
+    maybe_promote_expired_starting_session,
+    resolve_first_question,
+)
+from .question_image_utils import resolve_question_image
 
 # =========================================================
 # HIGH PERFORMANCE QUIZ CONSUMER
@@ -50,6 +58,11 @@ def _make_session():
 
         "_graph_task": None,
         "_lobby_task": None,
+        "_countdown_task": None,
+        "_countdown_nonce": None,
+        "countdown_started_at": None,
+        "topic": None,
+        "game_start_payload": None,
 
         # prevent old timers from closing new questions
         "close_task": None,
@@ -70,7 +83,7 @@ def _question_payload(question):
         "text": question.text,
         "timer_seconds": question.timer_seconds,
         "order": question.order,
-        "image": question.image,
+        "image": resolve_question_image(question.image),
         "choices": [
             {
                 "id": choice.id,
@@ -357,7 +370,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
     # =====================================================
     async def _handle_broadcast_question(self, data):
 
-        q = data.get("question")
+        q = dict(data.get("question") or {})
+        q["image"] = resolve_question_image(q.get("image"))
 
         expires_in = int(
             data.get(
@@ -655,37 +669,118 @@ class QuizConsumer(AsyncWebsocketConsumer):
     # =====================================================
     # QUIZ FLOW
     # =====================================================
+    def _ensure_countdown_task(self, session_code, started_at_ms):
+        if not started_at_ms:
+            return
+        rs = runtime_sessions.get(session_code)
+        if not rs or rs.get("status") != "starting":
+            return
+        existing_task = rs.get("_countdown_task")
+        if existing_task and not existing_task.done() and rs.get("_countdown_nonce") == started_at_ms:
+            return
+        if existing_task and not existing_task.done():
+            existing_task.cancel()
+        rs["_countdown_nonce"] = started_at_ms
+        rs["_countdown_task"] = asyncio.create_task(
+            self._countdown_then_open_q1(session_code, started_at_ms)
+        )
+
+    async def _countdown_then_open_q1(self, session_code, started_at_ms):
+        try:
+            target_ms = int(started_at_ms) + TOTAL_START_DURATION_MS
+            delay_sec = max(0.0, (target_ms - int(time.time() * 1000)) / 1000.0)
+            if delay_sec > 0:
+                await asyncio.sleep(delay_sec)
+
+            rs = runtime_sessions.get(session_code)
+            if not rs or rs.get("status") != "starting" or rs.get("_countdown_nonce") != started_at_ms:
+                return
+
+            q_payload = await self._activate_first_question_db(session_code)
+            if not q_payload:
+                return
+
+            q = self._shuffle_question_choices(q_payload)
+            expires_in = int(q.get("timer_seconds") or 20)
+            counts = {str(c["id"]): 0 for c in q.get("choices", [])}
+
+            old_close = rs.get("close_task")
+            if old_close and not old_close.done():
+                old_close.cancel()
+
+            rs["current_q"] = q
+            rs["last_q"] = q
+            rs["counts"] = counts
+            rs["question_index"] = 0
+            rs["question_start"] = int(time.time() * 1000)
+            rs["duration"] = expires_in
+            rs["status"] = "question"
+            rs["_countdown_task"] = None
+
+            await self.channel_layer.group_send(
+                f"quiz_{session_code}",
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "question",
+                        "question": q,
+                        "expires_in": expires_in,
+                        "duration": expires_in,
+                        "question_index": 0,
+                    },
+                },
+            )
+            await self.channel_layer.group_send(
+                f"quiz_{session_code}",
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "host_update",
+                        "status": "question",
+                        "question_index": 0,
+                    },
+                },
+            )
+
+            rs["close_task"] = asyncio.create_task(
+                self._close_question_after(session_code, expires_in)
+            )
+        except asyncio.CancelledError:
+            return
+
     async def _start_quiz(self):
+        game_start_payload, already_started = await self._start_quiz_db()
+        if not game_start_payload:
+            return
 
-        rs = runtime_sessions.get(self.session_code)
-
-        if rs:
+        rs = _init_session(self.session_code)
+        if not already_started:
             rs["active"] = True
-            rs["status"] = "waiting"
+            rs["status"] = "starting"
             rs["current_q"] = None
             rs["counts"] = {}
             rs["question_start"] = None
-        await self._set_session_state("waiting", clear_question=True)
+            rs["countdown_started_at"] = game_start_payload.get("started_at_ms")
+            rs["topic"] = game_start_payload.get("topic")
+            rs["game_start_payload"] = game_start_payload
 
-        await self.channel_layer.group_send(
-            self.group_name,
-            {
-                "type": "send_json",
-                "payload": {
-                    "type": "quiz_started"
-                }
-            }
-        )
-        await self.channel_layer.group_send(
-            self.group_name,
-            {
-                "type": "send_json",
-                "payload": {
-                    "type": "host_update",
-                    "status": "quiz_started",
-                }
-            }
-        )
+            await self.channel_layer.group_send(
+                self.group_name,
+                {"type": "send_json", "payload": game_start_payload},
+            )
+            await self.channel_layer.group_send(
+                self.group_name,
+                {
+                    "type": "send_json",
+                    "payload": {
+                        "type": "host_update",
+                        "status": "starting",
+                        "topic": game_start_payload.get("topic"),
+                    },
+                },
+            )
+        elif rs.get("status") == "starting":
+            self._ensure_countdown_task(self.session_code, game_start_payload.get("started_at_ms"))
 
     async def _end_quiz(self):
 
@@ -693,6 +788,11 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         if not rs:
             return
+
+        countdown_task = rs.get("_countdown_task")
+        if countdown_task and not countdown_task.done():
+            countdown_task.cancel()
+            rs["_countdown_task"] = None
 
         rs["active"] = False
         rs["status"] = "ended"
@@ -741,6 +841,10 @@ class QuizConsumer(AsyncWebsocketConsumer):
     async def _end_session(self):
         rs = runtime_sessions.get(self.session_code)
         if rs:
+            countdown_task = rs.get("_countdown_task")
+            if countdown_task and not countdown_task.done():
+                countdown_task.cancel()
+                rs["_countdown_task"] = None
             close_task = rs.get("close_task")
             if close_task and not close_task.done():
                 close_task.cancel()
@@ -880,22 +984,42 @@ class QuizConsumer(AsyncWebsocketConsumer):
         }
 
         status = rs.get("status", "waiting")
-        current_q = rs.get("current_q")
-        if current_q:
-            remaining = 0
-            if status == "question":
-                elapsed_sec = 0
-                if rs.get("question_start"):
-                    elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
-                remaining = max(1, int(rs.get("duration", 20) - elapsed_sec))
-            payload.update({
-                "status": status,
-                "question": current_q,
-                "expires_in": remaining,
-                "duration": rs.get("duration", 20),
-                "timer_remaining": remaining,
-                "answered": await self._has_answered(username, current_q.get("id")),
-            })
+        if status == "starting":
+            gs_payload = rs.get("game_start_payload")
+            if gs_payload:
+                started_at_ms = gs_payload.get("started_at_ms") or rs.get("countdown_started_at")
+                now_ms = int(time.time() * 1000)
+                elapsed_ms = max(0, now_ms - int(started_at_ms or now_ms))
+                countdown_ms = int(gs_payload.get("countdown_ms") or 3000)
+                go_ms = int(gs_payload.get("go_ms") or 650)
+                payload.update({
+                    **gs_payload,
+                    "type": "current_state" if legacy else "sync_state",
+                    "status": "starting",
+                    "state": "starting",
+                    "server_time_ms": now_ms,
+                    "countdown_remaining_ms": max(0, countdown_ms - elapsed_ms),
+                    "total_remaining_ms": max(0, (countdown_ms + go_ms) - elapsed_ms),
+                })
+                if started_at_ms:
+                    self._ensure_countdown_task(self.session_code, started_at_ms)
+        else:
+            current_q = rs.get("current_q")
+            if current_q:
+                remaining = 0
+                if status == "question":
+                    elapsed_sec = 0
+                    if rs.get("question_start"):
+                        elapsed_sec = (int(time.time() * 1000) - rs["question_start"]) / 1000
+                    remaining = max(1, int(rs.get("duration", 20) - elapsed_sec))
+                payload.update({
+                    "status": status,
+                    "question": current_q,
+                    "expires_in": remaining,
+                    "duration": rs.get("duration", 20),
+                    "timer_remaining": remaining,
+                    "answered": await self._has_answered(username, current_q.get("id")),
+                })
 
         await self.send(text_data=json.dumps(payload))
 
@@ -1045,6 +1169,8 @@ class QuizConsumer(AsyncWebsocketConsumer):
         payload = event.get("payload")
 
         if payload:
+            if payload.get("type") == "game_start" and payload.get("started_at_ms"):
+                self._ensure_countdown_task(self.session_code, payload["started_at_ms"])
             await self.send(
                 text_data=json.dumps(payload)
             )
@@ -1052,6 +1178,83 @@ class QuizConsumer(AsyncWebsocketConsumer):
     # =====================================================
     # DATABASE HELPERS
     # =====================================================
+    @sync_to_async
+    def _start_quiz_db(self):
+        try:
+            session = QuizSession.objects.select_related("current_quiz_set", "current_question").prefetch_related(
+                "quiz_sets__quiz_set__questions__choices"
+            ).get(code=self.session_code, finished=False)
+        except QuizSession.DoesNotExist:
+            return None, False
+
+        if session.state == QuizSession.STATE_STARTING and session.started:
+            return build_game_start_payload(session, first_question=session.current_question), True
+
+        if session.started and session.state in (
+            QuizSession.STATE_QUESTION,
+            QuizSession.STATE_ANSWER_REVEAL,
+            QuizSession.STATE_LEADERBOARD,
+            QuizSession.STATE_CLOSED,
+        ):
+            return None, True
+
+        first_question = resolve_first_question(session)
+        if not first_question:
+            return None, False
+
+        now = timezone.now()
+        session.current_quiz_set = first_question.quiz
+        session.current_question = first_question
+        session.current_question_index = 0
+        session.started = True
+        session.session_active = True
+        session.state = QuizSession.STATE_STARTING
+        session.timer_duration_seconds = COUNTDOWN_SECONDS
+        session.state_started_at = now
+        session.save(update_fields=[
+            "current_quiz_set",
+            "current_question",
+            "current_question_index",
+            "started",
+            "session_active",
+            "state",
+            "timer_duration_seconds",
+            "state_started_at",
+        ])
+        return build_game_start_payload(session, first_question=first_question, now=now), False
+
+    @sync_to_async
+    def _activate_first_question_db(self, session_code):
+        try:
+            session = QuizSession.objects.select_related(
+                "current_question", "current_quiz_set"
+            ).prefetch_related("current_question__choices").get(code=session_code, finished=False)
+        except QuizSession.DoesNotExist:
+            return None
+
+        question = session.current_question or resolve_first_question(session)
+        if not question:
+            return None
+
+        session.current_quiz_set = question.quiz
+        session.current_question = question
+        session.current_question_index = 0
+        session.started = True
+        session.session_active = True
+        session.state = QuizSession.STATE_QUESTION
+        session.timer_duration_seconds = int(question.timer_seconds or 20)
+        session.state_started_at = timezone.now()
+        session.save(update_fields=[
+            "current_quiz_set",
+            "current_question",
+            "current_question_index",
+            "started",
+            "session_active",
+            "state",
+            "timer_duration_seconds",
+            "state_started_at",
+        ])
+        return _question_payload(question)
     @sync_to_async
     def _set_session_state(self, state, question_id=None, question_index=None, duration=None, clear_question=False):
         try:
@@ -1105,11 +1308,22 @@ class QuizConsumer(AsyncWebsocketConsumer):
         except QuizSession.DoesNotExist:
             return
 
+        maybe_promote_expired_starting_session(session)
+        session.refresh_from_db()
+
         rs = _init_session(self.session_code)
         current_q = _question_payload(session.current_question)
         rs["status"] = session.state or "waiting"
         rs["active"] = bool(session.session_active)
-        rs["current_q"] = current_q if session.state in ("question", "answer_reveal", "leaderboard", "closed") else None
+        if session.state == QuizSession.STATE_STARTING:
+            gs_payload = build_game_start_payload(session, first_question=session.current_question)
+            rs["game_start_payload"] = gs_payload
+            rs["countdown_started_at"] = gs_payload.get("started_at_ms")
+            rs["topic"] = gs_payload.get("topic")
+            rs["current_q"] = current_q
+        else:
+            rs["game_start_payload"] = None
+            rs["current_q"] = current_q if session.state in ("question", "answer_reveal", "leaderboard", "closed") else None
         if current_q:
             rs["last_q"] = current_q
         rs["duration"] = int(session.timer_duration_seconds or (current_q or {}).get("timer_seconds") or 20)

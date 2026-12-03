@@ -1,6 +1,7 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, act } from "@testing-library/react";
 import FinalStandingsShowcase from "./FinalStandingsShowcase";
+import { persistAndBroadcastTheme } from "../backgroundThemes";
 
 const PLAYERS = [
   { id: 1, username: "kaml", score: 2680, correct_answers: 3, total_questions: 10, total_response_time: 12000, answered_count: 10 },
@@ -54,5 +55,62 @@ describe("FinalStandingsShowcase Rank 4+ list UI", () => {
     expect(within(table).getByText("1 / 10")).toBeInTheDocument();
     expect(within(table).getByText("00:07")).toBeInTheDocument();
     expect(within(table).getByText("Qualified")).toBeInTheDocument();
+
+    const firstCol = screen.getByTestId("podium-col-1");
+    const secondCol = screen.getByTestId("podium-col-2");
+    const thirdCol = screen.getByTestId("podium-col-3");
+    expect(within(firstCol).getByText("1ST")).toBeInTheDocument();
+    expect(within(firstCol).getByText("kaml")).toBeInTheDocument();
+    expect(within(firstCol).getByText("2,680 pts")).toBeInTheDocument();
+    expect(within(firstCol).getByText("3 / 10")).toBeInTheDocument();
+    expect(within(secondCol).getByText("2ND")).toBeInTheDocument();
+    expect(within(thirdCol).getByText("3RD")).toBeInTheDocument();
+    expect(screen.getByTestId("podium-stage-plinth")).toBeInTheDocument();
+  });
+
+  test("renders single-winner 3D podium cleanly without Rank 2/3 columns", () => {
+    render(
+      <FinalStandingsShowcase
+        participants={[{ id: 9, username: "km", score: 0 }]}
+        revealStep={3}
+      />
+    );
+
+    const firstCol = screen.getByTestId("podium-col-1");
+    expect(within(firstCol).getByText("km")).toBeInTheDocument();
+    expect(within(firstCol).getByText("0 pts")).toBeInTheDocument();
+    expect(within(firstCol).getByText("1ST")).toBeInTheDocument();
+    expect(screen.queryByTestId("podium-col-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("podium-col-3")).not.toBeInTheDocument();
+    expect(screen.getByTestId("podium-stage-plinth")).toBeInTheDocument();
+    expect(screen.getByTestId("stage-animated-bg")).toBeInTheDocument();
+  });
+
+  test("updates podium background theme dynamically when admin broadcasts a theme change", () => {
+    render(
+      <FinalStandingsShowcase
+        participants={[{ id: 9, username: "km", score: 100 }]}
+        revealStep={3}
+      />
+    );
+
+    const root = screen.getByTestId("final-standings-root");
+    expect(root).toHaveAttribute("data-theme-id", "ocean-gold");
+
+    act(() => {
+      persistAndBroadcastTheme({ theme_id: "midnight-aurora" });
+    });
+
+    expect(root).toHaveAttribute("data-theme-id", "midnight-aurora");
+
+    act(() => {
+      persistAndBroadcastTheme({
+        theme_id: "cosmic-neon",
+        custom_image_url: "/media/backgrounds/cosmic.jpg",
+      });
+    });
+
+    expect(root).toHaveAttribute("data-theme-id", "cosmic-neon");
+    expect(root.style.backgroundImage).toContain("/media/backgrounds/cosmic.jpg");
   });
 });

@@ -9,6 +9,11 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import TimerIcon from "@mui/icons-material/Timer";
 import AdminSidebar from "../components/AdminSidebar";
 import VideoLoader from "../components/VideoLoader";
+import QuestionImageField from "../components/QuestionImageField";
+import {
+  DEFAULT_QUESTION_IMAGE_PATH,
+  normalizeQuestionImageForSave,
+} from "../utils/questionImage";
 import { useIsInsideAdminLayout } from "../context/AdminUIContext";
 import logo from "../assets/VDlogo.png";
 
@@ -51,6 +56,7 @@ export default function QuizSetEditor() {
         const normalized = loadedQs.map((q) => ({
           ...q,
           timer_seconds: q.timer_seconds || defaultTimeLimit,
+          image: normalizeQuestionImageForSave(q.image),
         }));
         setQuestions(normalized);
       } catch (error) {
@@ -74,7 +80,12 @@ export default function QuizSetEditor() {
   const addQuestion = () => {
     setQuestions([
       ...questions,
-      { text: "", timer_seconds: commonTimer, image: null, choices: [emptyChoice(), emptyChoice()] },
+      {
+        text: "",
+        timer_seconds: commonTimer,
+        image: DEFAULT_QUESTION_IMAGE_PATH,
+        choices: [emptyChoice(), emptyChoice()],
+      },
     ]);
   };
 
@@ -115,7 +126,11 @@ export default function QuizSetEditor() {
     }
     setSaving(true);
     try {
-      await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), { title, questions }, {
+      const normalizedQuestions = questions.map((q) => ({
+        ...q,
+        image: normalizeQuestionImageForSave(q.image),
+      }));
+      await axios.put(apiUrl(`api/quizsets/${quizSetId}/`), { title, questions: normalizedQuestions }, {
         headers: { Authorization: `Token ${token}` },
       });
       alert("Quiz set updated successfully!");
@@ -267,30 +282,12 @@ export default function QuizSetEditor() {
                     />
 
                     {/* Question image */}
-                    <div>
-                      <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">Question Image (optional)</label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = () => updateQuestion(qi, { ...question, image: reader.result });
-                          reader.readAsDataURL(file);
-                        }}
-                        className="text-xs text-gray-500"
-                      />
-                      {question.image && (
-                        <div className="flex items-center gap-2 mt-2">
-                          <img src={question.image} alt="preview" className="h-16 w-24 object-cover rounded-lg border border-gray-200" />
-                          <button
-                            onClick={() => updateQuestion(qi, { ...question, image: null })}
-                            className="text-xs text-red-500 hover:underline"
-                          >Remove</button>
-                        </div>
-                      )}
-                    </div>
+                    <QuestionImageField
+                      image={question.image}
+                      onChange={(nextImage) => updateQuestion(qi, { ...question, image: nextImage })}
+                      onError={(msg) => alert(msg)}
+                      inputId={`editor-q-image-${qi}`}
+                    />
 
                     {/* Choices */}
                     <div>

@@ -13,60 +13,80 @@ import {
   Award,
   Clock,
   Target,
+  Crown,
+  Medal,
 } from "lucide-react";
 import { MOTION_EASE } from "./PageTransition";
+import LiveAvatar from "./LiveAvatar";
+import {
+  getThemeBackgroundStyle,
+  getThemeOverlayStyle,
+  useBackgroundTheme,
+} from "../backgroundThemes";
 
 const PODIUM_THEMES = {
   1: {
     tierLabel: "1ST",
-    width: 210,
-    height: 152,
-    avatarSize: 82,
+    width: 224,
+    height: 162,
+    avatarSize: 88,
     border: "#F4BE38",
-    trophyGradient: ["#FFF1A8", "#F4BE38", "#C88A0B"],
-    trophyStroke: "#A16207",
-    pedestalBg: "linear-gradient(180deg, #FFE17D 0%, #F4BE38 45%, #D99A12 100%)",
-    pedestalTop: "linear-gradient(90deg, #FFF7CC 0%, #FFE07D 50%, #F4BE38 100%)",
-    pedestalBorder: "#D99A12",
-    bannerBg: "linear-gradient(180deg, #FFF9DB 0%, #FDE047 100%)",
+    ringBg: "conic-gradient(from 0deg, #FFF7CC, #F4BE38, #D99A12, #FDE047, #FFF7CC)",
+    pedestalBg: "linear-gradient(180deg, #FFE48A 0%, #F4BE38 42%, #D48F0A 100%)",
+    pedestalTop: "linear-gradient(180deg, #FFFDF0 0%, #FFE694 60%, #F4BE38 100%)",
+    pedestalBorder: "#C88A0B",
+    cardBg: "rgba(255, 252, 238, 0.95)",
+    cardBorder: "#F4BE38",
+    scoreBg: "linear-gradient(135deg, #102A3A 0%, #07566B 100%)",
+    scoreText: "#FDE047",
     bannerText: "#102A3A",
-    bannerBorder: "#EAB308",
-    shadow: "0 12px 28px rgba(16, 42, 58, 0.14)",
-    delay: "0.08s",
+    badgeBg: "rgba(255, 255, 255, 0.28)",
+    badgeBorder: "rgba(255, 255, 255, 0.68)",
+    glow: "0 18px 38px -10px rgba(244, 190, 56, 0.55), 0 10px 26px rgba(16, 42, 58, 0.14)",
+    shineDelay: "0s",
+    motionDelay: 0.22,
   },
   2: {
     tierLabel: "2ND",
-    width: 172,
-    height: 112,
-    avatarSize: 66,
-    border: "#CBD5E1",
-    trophyGradient: ["#FFFFFF", "#E2E8F0", "#94A3B8"],
-    trophyStroke: "#64748B",
-    pedestalBg: "linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 48%, #94A3B8 100%)",
-    pedestalTop: "linear-gradient(90deg, #FFFFFF 0%, #E2E8F0 55%, #CBD5E1 100%)",
+    width: 184,
+    height: 118,
+    avatarSize: 70,
+    border: "#94A3B8",
+    ringBg: "conic-gradient(from 0deg, #FFFFFF, #CBD5E1, #64748B, #E2E8F0, #FFFFFF)",
+    pedestalBg: "linear-gradient(180deg, #F8FAFC 0%, #CBD5E1 46%, #94A3B8 100%)",
+    pedestalTop: "linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 65%, #CBD5E1 100%)",
     pedestalBorder: "#94A3B8",
-    bannerBg: "linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 100%)",
+    cardBg: "rgba(255, 255, 255, 0.94)",
+    cardBorder: "#94A3B8",
+    scoreBg: "linear-gradient(135deg, #0194B4 0%, #01738D 100%)",
+    scoreText: "#FFFFFF",
     bannerText: "#102A3A",
-    bannerBorder: "#94A3B8",
-    shadow: "0 10px 24px rgba(16, 42, 58, 0.12)",
-    delay: "0.22s",
+    badgeBg: "rgba(255, 255, 255, 0.34)",
+    badgeBorder: "rgba(255, 255, 255, 0.72)",
+    glow: "0 14px 30px -10px rgba(100, 116, 139, 0.36), 0 8px 20px rgba(16, 42, 58, 0.10)",
+    shineDelay: "1.1s",
+    motionDelay: 0.12,
   },
   3: {
     tierLabel: "3RD",
-    width: 164,
-    height: 92,
-    avatarSize: 62,
-    border: "#D99152",
-    trophyGradient: ["#FDE1C3", "#D98A4E", "#9A5218"],
-    trophyStroke: "#7C3F12",
-    pedestalBg: "linear-gradient(180deg, #F3B37A 0%, #CE7B3B 50%, #9E551C 100%)",
-    pedestalTop: "linear-gradient(90deg, #FDE2C8 0%, #F3B37A 55%, #D98A4E 100%)",
+    width: 176,
+    height: 94,
+    avatarSize: 64,
+    border: "#D98A4E",
+    ringBg: "conic-gradient(from 0deg, #FDE2C8, #D98A4E, #9A5218, #F3B37A, #FDE2C8)",
+    pedestalBg: "linear-gradient(180deg, #F5BB85 0%, #CE7B3B 50%, #9E551C 100%)",
+    pedestalTop: "linear-gradient(180deg, #FFF0DF 0%, #F5BB85 65%, #D98A4E 100%)",
     pedestalBorder: "#A3581E",
-    bannerBg: "linear-gradient(180deg, #FFF0DF 0%, #F3B37A 100%)",
+    cardBg: "rgba(255, 248, 240, 0.94)",
+    cardBorder: "#D98A4E",
+    scoreBg: "linear-gradient(135deg, #7C3F12 0%, #9E551C 100%)",
+    scoreText: "#FFF3E0",
     bannerText: "#102A3A",
-    bannerBorder: "#C26D2D",
-    shadow: "0 10px 22px rgba(16, 42, 58, 0.12)",
-    delay: "0.34s",
+    badgeBg: "rgba(255, 255, 255, 0.24)",
+    badgeBorder: "rgba(255, 255, 255, 0.58)",
+    glow: "0 14px 28px -10px rgba(158, 85, 28, 0.34), 0 8px 20px rgba(16, 42, 58, 0.10)",
+    shineDelay: "2.2s",
+    motionDelay: 0.04,
   },
 };
 
@@ -124,6 +144,23 @@ const STAGE_SHAPES = [
   { id: 10, top: "11%", left: "73%", Icon: Star, color: "#D99A12", size: 18, dur: "7.1s", delay: "0.8s", depth: 14 },
 ];
 
+const STAGE_RISING_SPARKLES = [
+  { id: 1, left: "8%", size: 8, color: "#F4BE38", dur: "9s", delay: "-1s", drift: "18px" },
+  { id: 2, left: "14%", size: 6, color: "#0194B4", dur: "11s", delay: "-4.5s", drift: "-14px" },
+  { id: 3, left: "20%", size: 9, color: "#FDE047", dur: "8.4s", delay: "-2.2s", drift: "22px" },
+  { id: 4, left: "26%", size: 7, color: "#06B6D4", dur: "10.2s", delay: "-6.8s", drift: "-16px" },
+  { id: 5, left: "32%", size: 6, color: "#F4BE38", dur: "9.6s", delay: "-3.1s", drift: "12px" },
+  { id: 6, left: "38%", size: 8, color: "#0194B4", dur: "11.5s", delay: "-7.4s", drift: "-20px" },
+  { id: 7, left: "44%", size: 7, color: "#10B981", dur: "8.8s", delay: "-0.8s", drift: "16px" },
+  { id: 8, left: "56%", size: 8, color: "#F4BE38", dur: "9.4s", delay: "-5.2s", drift: "-18px" },
+  { id: 9, left: "62%", size: 6, color: "#0194B4", dur: "10.8s", delay: "-2.9s", drift: "14px" },
+  { id: 10, left: "68%", size: 9, color: "#FDE047", dur: "8.6s", delay: "-6.1s", drift: "-22px" },
+  { id: 11, left: "74%", size: 7, color: "#06B6D4", dur: "10.4s", delay: "-1.7s", drift: "16px" },
+  { id: 12, left: "80%", size: 6, color: "#F4BE38", dur: "9.2s", delay: "-4.8s", drift: "-14px" },
+  { id: 13, left: "86%", size: 8, color: "#0194B4", dur: "11.2s", delay: "-7.9s", drift: "18px" },
+  { id: 14, left: "92%", size: 7, color: "#10B981", dur: "8.9s", delay: "-3.6s", drift: "-16px" },
+];
+
 const BURST_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
 
 /**
@@ -141,7 +178,9 @@ export default function FinalStandingsShowcase({
   middleSlot = null,
   footerSlot = null,
   yourRowRef = null,
+  backgroundTheme = null,
 }) {
+  const { theme: activeBgTheme } = useBackgroundTheme(backgroundTheme);
   const shouldReduceMotion = useReducedMotion();
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [clickBursts, setClickBursts] = useState([]);
@@ -186,199 +225,363 @@ export default function FinalStandingsShowcase({
     const isYou =
       currentUsername &&
       player?.username?.toLowerCase().trim() === currentUsername;
+    const hasActivity =
+      Number(player?.answered_count || 0) > 0 ||
+      Number(player?.score || 0) > 0 ||
+      Number(player?.total_response_time || 0) > 0;
+    const showStats =
+      player?.correct_answers !== undefined && player?.correct_answers !== null;
 
     return (
-      <div
+      <motion.div
         key={`podium-${place}-${player.id || player.username}`}
+        data-testid={`podium-col-${place}`}
         className={`qm-podium-col qm-podium-${place}`}
+        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.95 }}
+        animate={
+          visible
+            ? { opacity: 1, y: 0, scale: 1 }
+            : { opacity: 0, y: 24, scale: 0.96 }
+        }
+        whileHover={
+          !shouldReduceMotion && visible
+            ? { y: -6, transition: { duration: 0.2, ease: MOTION_EASE } }
+            : undefined
+        }
+        transition={{
+          duration: shouldReduceMotion ? 0.08 : 0.5,
+          delay: shouldReduceMotion ? 0 : theme.motionDelay,
+          ease: MOTION_EASE,
+        }}
         style={{
           width: theme.width,
-          maxWidth: "33%",
+          maxWidth: sortedList.length === 1 ? 240 : "33%",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           position: "relative",
           zIndex: isChamp ? 5 : 3,
-          opacity: visible ? 1 : 0,
-          transform: visible ? "translateY(0)" : "translateY(24px)",
-          transition: "opacity 0.5s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)",
-          animation: visible ? `fadeUp 0.6s ${theme.delay} ease both` : "none",
         }}
       >
-        {/* Avatar Headpiece */}
+        {/* Avatar Headpiece + Crown / Medal */}
         <div
           style={{
             position: "relative",
-            paddingTop: 0,
-            marginBottom: -10,
-            zIndex: 4,
+            width: "100%",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
+            zIndex: 4,
           }}
         >
-
-          <div
-            className={`qm-podium-avatar qm-podium-avatar-${place}`}
-            style={{
-              position: "relative",
-              width: theme.avatarSize,
-              height: theme.avatarSize,
-              borderRadius: "50%",
-              border: `4px solid ${theme.border}`,
-              background: "#FFFFFF",
-              overflow: "hidden",
-              boxShadow: theme.shadow,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 2,
-            }}
-          >
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt={player.username || ""}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
-              <User size={Math.round(theme.avatarSize * 0.45)} color="#0194B4" />
-            )}
-          </div>
-
-          {/* Curved Name Ribbon */}
-          <div
-            className="qm-podium-ribbon"
-            style={{
-              marginTop: -12,
-              background: theme.bannerBg,
-              border: `1.5px solid ${theme.bannerBorder}`,
-              borderRadius: 10,
-              padding: isChamp ? "4px 20px" : "3px 14px",
-              minWidth: isChamp ? 126 : 102,
-              maxWidth: "95%",
-              textAlign: "center",
-              boxShadow: "0 4px 12px rgba(16, 42, 58, 0.14)",
-              zIndex: 3,
-            }}
-          >
+          {/* Floating Crown for 1st Place */}
+          {isChamp ? (
             <div
-              className="qm-podium-ribbon-name"
+              className="qm-podium-anim"
               style={{
-                fontFamily: "'DM Sans', sans-serif",
-                fontWeight: 800,
-                fontSize: isChamp ? 16 : 14,
-                color: theme.bannerText,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {isYou ? `${player.username} (You)` : player.username || "—"}
-            </div>
-          </div>
-
-          {/* Score Pill */}
-          <div
-            className="qm-podium-score"
-            style={{
-              marginTop: 4,
-              background: "#102A3A",
-              color: "#FFFFFF",
-              borderRadius: 99,
-              padding: "3px 16px",
-              fontFamily: "'DM Mono', monospace",
-              fontWeight: 800,
-              fontSize: isChamp ? 15 : 13,
-              boxShadow: "0 4px 10px rgba(16, 42, 58, 0.22)",
-              zIndex: 3,
-            }}
-          >
-            {Number(player.score ?? 0).toLocaleString()} pts
-          </div>
-        </div>
-
-        {/* 3D Pedestal Block */}
-        <div
-          style={{
-            width: "100%",
-            marginTop: 14,
-            borderRadius: "14px 14px 0 0",
-            overflow: "hidden",
-            border: `1.5px solid ${theme.pedestalBorder}`,
-            borderBottom: "none",
-            boxShadow: theme.shadow,
-            position: "relative",
-            zIndex: 3,
-          }}
-        >
-          {/* Top 3D Bevel Lip */}
-          <div
-            style={{
-              height: 12,
-              background: theme.pedestalTop,
-              borderBottom: "1px solid rgba(255, 255, 255, 0.55)",
-            }}
-          />
-          {/* Front Face */}
-          <div
-            className={`qm-podium-block-${place}`}
-            style={{
-              height: theme.height,
-              background: theme.pedestalBg,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              position: "relative",
-            }}
-          >
-            <div
-              className="qm-podium-num-ring"
-              style={{
-                width: isChamp ? 66 : 52,
-                height: isChamp ? 66 : 52,
+                width: 38,
+                height: 38,
                 borderRadius: "50%",
-                background: "rgba(255, 255, 255, 0.22)",
-                border: "2px solid rgba(255, 255, 255, 0.55)",
+                background: "linear-gradient(135deg, #FFF7CC 0%, #F4BE38 100%)",
+                border: "2px solid #FFFFFF",
+                boxShadow: "0 6px 18px rgba(244, 190, 56, 0.55)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                boxShadow: "inset 0 2px 6px rgba(16, 42, 58, 0.12)",
+                marginBottom: -8,
+                zIndex: 6,
+                animation: "qmCrownFloat 2.8s ease-in-out infinite",
+              }}
+            >
+              <Crown size={20} color="#92400E" strokeWidth={2.4} />
+            </div>
+          ) : (
+            <div style={{ height: 14 }} />
+          )}
+
+          {/* Avatar Ring */}
+          <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div
+              className={`qm-podium-avatar qm-podium-avatar-${place}`}
+              style={{
+                position: "relative",
+                width: theme.avatarSize,
+                height: theme.avatarSize,
+                borderRadius: "50%",
+                padding: 3.5,
+                background: theme.ringBg,
+                boxShadow: theme.glow,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 3,
+              }}
+            >
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  borderRadius: "50%",
+                  background: "#FFFFFF",
+                  border: "2.5px solid #FFFFFF",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <LiveAvatar
+                  src={avatarUrl}
+                  alt={player.username || ""}
+                  size={theme.avatarSize}
+                  mood={isChamp ? "cheer" : place === 2 ? "smile" : "wave"}
+                  badgePosition={isChamp ? "top-right" : "top-left"}
+                  seed={player.username || place}
+                />
+              </div>
+
+              {!isChamp && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: -4,
+                    right: -4,
+                    width: 26,
+                    height: 26,
+                    borderRadius: "50%",
+                    background: place === 2 ? "#F1F5F9" : "#FFF0DF",
+                    border: `2px solid ${theme.border}`,
+                    boxShadow: "0 3px 10px rgba(16, 42, 58, 0.16)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    zIndex: 5,
+                  }}
+                >
+                  <Medal
+                    size={13}
+                    color={place === 2 ? "#475569" : "#9A5218"}
+                    strokeWidth={2.4}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Borderless Nameplate & Score Lockup */}
+          <div
+            className="qm-podium-ribbon"
+            style={{
+              marginTop: 6,
+              width: "100%",
+              background: "transparent",
+              border: "none",
+              padding: "2px 6px",
+              textAlign: "center",
+              boxShadow: "none",
+              zIndex: 4,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                maxWidth: "100%",
               }}
             >
               <span
-                className="qm-podium-num"
+                className="qm-podium-ribbon-name"
                 style={{
                   fontFamily: "'DM Sans', sans-serif",
-                  fontSize: isChamp ? 36 : 28,
                   fontWeight: 900,
-                  color: "#FFFFFF",
-                  textShadow: "0 2px 6px rgba(16, 42, 58, 0.25)",
+                  fontSize: isChamp ? 16 : 14,
+                  color: activeBgTheme.headingColor,
+                  textShadow: activeBgTheme.isDark ? "0 2px 10px rgba(0, 0, 0, 0.55)" : "none",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                 }}
               >
-                {place}
+                {player.username || "—"}
               </span>
+              {isYou && (
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 900,
+                    fontFamily: "'DM Mono', monospace",
+                    color: "#FFFFFF",
+                    background: "#0194B4",
+                    borderRadius: 99,
+                    padding: "1.5px 7px",
+                    flexShrink: 0,
+                  }}
+                >
+                  YOU
+                </span>
+              )}
             </div>
+
+            <div
+              className="qm-podium-score"
+              style={{
+                background: theme.scoreBg,
+                color: theme.scoreText,
+                borderRadius: 99,
+                padding: isChamp ? "3px 14px" : "2.5px 12px",
+                fontFamily: "'DM Mono', monospace",
+                fontWeight: 900,
+                fontSize: isChamp ? 14 : 12.5,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                boxShadow: "0 4px 12px rgba(16, 42, 58, 0.22)",
+              }}
+            >
+              {isChamp && <Trophy size={12} color="#FDE047" strokeWidth={2.5} />}
+              <span>{Number(player.score ?? 0).toLocaleString()} pts</span>
+            </div>
+
+            {showStats && (
+              <div
+                className="qm-podium-stats"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  flexWrap: "wrap",
+                  fontSize: 10.5,
+                  fontFamily: "'DM Mono', monospace",
+                  fontWeight: 700,
+                  color: activeBgTheme.subtextColor,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <Target size={10} color={activeBgTheme.accentColor} strokeWidth={2.4} />
+                  {formatCorrectAnswers(player)}
+                </span>
+                <span style={{ opacity: 0.4 }}>·</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                  <Clock size={10} color={activeBgTheme.accentColor} strokeWidth={2.4} />
+                  {formatTimeTaken(player?.total_response_time, hasActivity)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+
+        {/* Single Unified Pedestal Block */}
+        <div
+          className={`qm-podium-block-${place}`}
+          style={{
+            width: "100%",
+            height: theme.height,
+            marginTop: 10,
+            background: theme.pedestalBg,
+            border: `1.5px solid ${theme.pedestalBorder}`,
+            borderBottom: "none",
+            borderRadius: "16px 16px 0 0",
+            boxShadow: `${theme.glow}, inset 0 8px 14px rgba(255, 255, 255, 0.50)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            position: "relative",
+            overflow: "hidden",
+            zIndex: 3,
+          }}
+        >
+          {/* Animated Diagonal Gloss Sheen */}
+          <div
+            className="qm-podium-anim"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.34) 48%, transparent 72%)",
+              transform: "translateX(-120%)",
+              animation: `qmPodiumShine 4.5s ${theme.shineDelay} ease-in-out infinite`,
+              pointerEvents: "none",
+            }}
+          />
+
+          {/* Rank Medallion */}
+          <div
+            className="qm-podium-num-ring"
+            style={{
+              position: "relative",
+              zIndex: 2,
+              width: isChamp ? 64 : 52,
+              height: isChamp ? 64 : 52,
+              borderRadius: "50%",
+              background: theme.badgeBg,
+              border: `2px solid ${theme.badgeBorder}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow:
+                "0 8px 18px rgba(16, 42, 58, 0.16), inset 0 2px 6px rgba(255, 255, 255, 0.45)",
+            }}
+          >
+            <span
+              className="qm-podium-num"
+              style={{
+                fontFamily: "'DM Sans', sans-serif",
+                fontSize: isChamp ? 34 : 26,
+                fontWeight: 900,
+                color: "#FFFFFF",
+                textShadow: "0 2px 8px rgba(16, 42, 58, 0.32)",
+              }}
+            >
+              {place}
+            </span>
+          </div>
+
+          {/* Tier Label Chip */}
+          <span
+            style={{
+              position: "relative",
+              zIndex: 2,
+              fontSize: 10.5,
+              fontFamily: "'DM Mono', monospace",
+              fontWeight: 900,
+              letterSpacing: "0.14em",
+              color: "#FFFFFF",
+              background: "rgba(16, 42, 58, 0.22)",
+              border: "1px solid rgba(255, 255, 255, 0.35)",
+              borderRadius: 99,
+              padding: "2px 10px",
+            }}
+          >
+            {theme.tierLabel}
+          </span>
+        </div>
+      </motion.div>
     );
   };
 
   return (
     <div
+      data-testid="final-standings-root"
+      data-theme-id={activeBgTheme.id}
       onMouseMove={handleStageMouseMove}
       onClick={handleStageClick}
       style={{
         minHeight: "100vh",
         width: "100%",
-        background:
-          "radial-gradient(ellipse at 50% 18%, #FFFFFF 0%, #E8F7FC 44%, #CBEBF5 100%)",
+        ...getThemeBackgroundStyle(activeBgTheme, "page"),
         position: "relative",
         overflowX: "hidden",
         paddingBottom: 56,
         fontFamily: "'DM Sans', sans-serif",
-        color: "#102A3A",
+        color: activeBgTheme.headingColor,
       }}
     >
       <style>{`
@@ -402,6 +605,53 @@ export default function FinalStandingsShowcase({
           0% { transform: rotate(var(--ang)) translateY(-8px) scaleY(0.6); opacity: 1; }
           100% { transform: rotate(var(--ang)) translateY(-48px) scaleY(1.2); opacity: 0; }
         }
+        @keyframes qmCrownFloat {
+          0%, 100% { transform: translateY(0px) rotate(-4deg); }
+          50% { transform: translateY(-5px) rotate(4deg); }
+        }
+        @keyframes qmChampionAura {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @keyframes qmPodiumShine {
+          0%, 35% { transform: translateX(-125%); }
+          75%, 100% { transform: translateX(135%); }
+        }
+        @keyframes qmBeamSweepLeft {
+          0%, 100% { transform: rotate(-16deg) scaleX(0.95); opacity: 0.45; }
+          50% { transform: rotate(8deg) scaleX(1.08); opacity: 0.78; }
+        }
+        @keyframes qmBeamSweepRight {
+          0%, 100% { transform: rotate(16deg) scaleX(0.95); opacity: 0.45; }
+          50% { transform: rotate(-8deg) scaleX(1.08); opacity: 0.78; }
+        }
+        @keyframes qmRingSpinSlow {
+          from { transform: translate(-50%, -50%) rotate(0deg); }
+          to { transform: translate(-50%, -50%) rotate(360deg); }
+        }
+        @keyframes qmRingSpinRev {
+          from { transform: translate(-50%, -50%) rotate(360deg); }
+          to { transform: translate(-50%, -50%) rotate(0deg); }
+        }
+        @keyframes qmRiseSparkle {
+          0% { transform: translateY(15vh) translateX(0px) scale(0.5); opacity: 0; }
+          15% { opacity: 0.85; }
+          80% { opacity: 0.65; }
+          100% { transform: translateY(-95vh) translateX(var(--drift, 16px)) scale(1.25); opacity: 0; }
+        }
+        @keyframes qmStageAurora {
+          0%, 100% { transform: translate(0px, 0px) scale(1); opacity: 0.55; }
+          50% { transform: translate(var(--ax, 24px), var(--ay, -16px)) scale(1.1); opacity: 0.9; }
+        }
+        @keyframes qmRibbonWave {
+          0%, 100% { transform: translateX(0px) translateY(0px); }
+          50% { transform: translateX(-1.5%) translateY(6px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .qm-podium-anim {
+            animation: none !important;
+          }
+        }
         .qm-standings-mobile-list { display: none; }
         .qm-standings-row {
           transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
@@ -421,9 +671,10 @@ export default function FinalStandingsShowcase({
           .qm-podium-2, .qm-podium-3 { flex: 1 1 0 !important; width: auto !important; max-width: 112px !important; }
           .qm-podium-avatar-1 { width: 58px !important; height: 58px !important; }
           .qm-podium-avatar-2, .qm-podium-avatar-3 { width: 46px !important; height: 46px !important; }
-          .qm-podium-ribbon { min-width: 0 !important; max-width: 100% !important; padding: 3px 8px !important; }
+          .qm-podium-ribbon { min-width: 0 !important; width: 100% !important; max-width: 100% !important; padding: 6px 8px !important; border-radius: 12px !important; }
           .qm-podium-ribbon-name { font-size: 12px !important; }
-          .qm-podium-score { font-size: 11px !important; padding: 2px 10px !important; }
+          .qm-podium-score { font-size: 11px !important; padding: 2px 9px !important; }
+          .qm-podium-stats { font-size: 9.5px !important; gap: 4px !important; }
           .qm-podium-block-1 { height: 116px !important; }
           .qm-podium-block-2 { height: 92px !important; }
           .qm-podium-block-3 { height: 76px !important; }
@@ -437,6 +688,7 @@ export default function FinalStandingsShowcase({
 
       {/* Playable Game-Show Stage Background Layers */}
       <div
+        data-testid="stage-animated-bg"
         aria-hidden="true"
         style={{
           position: "fixed",
@@ -446,37 +698,107 @@ export default function FinalStandingsShowcase({
           overflow: "hidden",
         }}
       >
+        {getThemeOverlayStyle(activeBgTheme) && (
+          <div aria-hidden="true" style={getThemeOverlayStyle(activeBgTheme)} />
+        )}
+
         {/* Subtle Arena Grid Pattern */}
         <div
           style={{
             position: "absolute",
             inset: 0,
-            backgroundImage:
-              "radial-gradient(rgba(1, 148, 180, 0.14) 1.2px, transparent 1.2px)",
+            backgroundImage: `radial-gradient(${activeBgTheme.gridDotColor} 1.2px, transparent 1.2px)`,
             backgroundSize: "32px 32px",
             opacity: 0.45,
           }}
         />
 
-        {/* Animated Stage Spotlight Beams */}
+        {!activeBgTheme.isPureImage && (
+          <>
+            {/* Ambient Drifting Aurora Glows */}
+            <div
+              className="qm-podium-anim"
+              style={{
+                position: "absolute",
+                top: "-12%",
+                left: "-6%",
+                width: 460,
+                height: 460,
+                borderRadius: "50%",
+                background: `radial-gradient(circle, ${activeBgTheme.auroraPrimary} 0%, transparent 70%)`,
+                animation: "qmStageAurora 13s ease-in-out infinite",
+                "--ax": "28px",
+                "--ay": "18px",
+              }}
+            />
+            <div
+              className="qm-podium-anim"
+              style={{
+                position: "absolute",
+                top: "8%",
+                right: "-8%",
+                width: 480,
+                height: 480,
+                borderRadius: "50%",
+                background: `radial-gradient(circle, ${activeBgTheme.auroraSecondary} 0%, transparent 70%)`,
+                animation: "qmStageAurora 15s -4s ease-in-out infinite",
+                "--ax": "-26px",
+                "--ay": "20px",
+              }}
+            />
+          </>
+        )}
+
+        {/* Animated Stage Spotlight Beams (Center + Dual Sweeping Corner Beams) */}
         <div
+          className="qm-podium-anim"
           style={{
             position: "absolute",
             top: "-10%",
             left: "50%",
             width: "920px",
             height: "75vh",
-            background:
-              "conic-gradient(from 165deg at 50% 0%, transparent 0deg, rgba(1, 148, 180, 0.14) 16deg, rgba(244, 190, 56, 0.20) 28deg, rgba(1, 148, 180, 0.14) 40deg, transparent 58deg)",
+            background: `conic-gradient(from 165deg at 50% 0%, transparent 0deg, ${activeBgTheme.spotlightBeamLeft} 16deg, ${activeBgTheme.spotlightBeamRight} 28deg, ${activeBgTheme.spotlightBeamLeft} 40deg, transparent 58deg)`,
             filter: "blur(18px)",
             animation: "qmSpotlightSweep 5.5s ease-in-out infinite",
           }}
         />
+        <div
+          className="qm-podium-anim"
+          style={{
+            position: "absolute",
+            top: "-14%",
+            left: "14%",
+            width: 280,
+            height: "88vh",
+            background: `linear-gradient(180deg, ${activeBgTheme.spotlightBeamLeft} 0%, transparent 100%)`,
+            clipPath: "polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%)",
+            transformOrigin: "top center",
+            filter: "blur(14px)",
+            animation: "qmBeamSweepLeft 8s ease-in-out infinite",
+          }}
+        />
+        <div
+          className="qm-podium-anim"
+          style={{
+            position: "absolute",
+            top: "-14%",
+            right: "14%",
+            width: 280,
+            height: "88vh",
+            background: `linear-gradient(180deg, ${activeBgTheme.spotlightBeamRight} 0%, transparent 100%)`,
+            clipPath: "polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%)",
+            transformOrigin: "top center",
+            filter: "blur(14px)",
+            animation: "qmBeamSweepRight 8.5s -2s ease-in-out infinite",
+          }}
+        />
 
-        {/* Concentric Celebration Arena Rings Behind Podium */}
+        {/* Rotating Concentric Celebration Arena Rings Behind Podium */}
         {[380, 560, 740].map((dim, idx) => (
           <div
             key={dim}
+            className="qm-podium-anim"
             style={{
               position: "absolute",
               top: "33%",
@@ -486,60 +808,85 @@ export default function FinalStandingsShowcase({
               borderRadius: "50%",
               border:
                 idx === 1
-                  ? "1.5px dashed rgba(244, 190, 56, 0.36)"
-                  : "1.5px dashed rgba(1, 148, 180, 0.22)",
-              animation: `qmRingPulse ${4.5 + idx}s ease-in-out infinite`,
+                  ? `1.5px dashed ${activeBgTheme.ringSecondary}`
+                  : `1.5px dashed ${activeBgTheme.ringPrimary}`,
+              animation: `${idx % 2 === 0 ? "qmRingSpinSlow" : "qmRingSpinRev"} ${34 + idx * 14}s linear infinite`,
             }}
           />
         ))}
 
-        {/* Sweeping Ocean Teal & Gold Side / Bottom Stage Ribbons */}
-        <svg
-          viewBox="0 0 1440 500"
-          preserveAspectRatio="none"
-          style={{
-            position: "absolute",
-            bottom: 0,
-            left: 0,
-            width: "100%",
-            height: "52vh",
-            transform: `translate3d(${parallax.x * -10}px, ${parallax.y * -6}px, 0)`,
-            transition: "transform 0.25s ease-out",
-          }}
-        >
-          <defs>
-            <linearGradient id="qmRibbonTeal" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#01738D" stopOpacity="0.88" />
-              <stop offset="50%" stopColor="#0194B4" stopOpacity="0.55" />
-              <stop offset="100%" stopColor="#01738D" stopOpacity="0.88" />
-            </linearGradient>
-            <linearGradient id="qmRibbonGold" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#F4BE38" stopOpacity="0.92" />
-              <stop offset="50%" stopColor="#FDE047" stopOpacity="0.30" />
-              <stop offset="100%" stopColor="#F4BE38" stopOpacity="0.92" />
-            </linearGradient>
-          </defs>
-          {/* Left & Right sweeping wings */}
-          <path
-            d="M0,40 C160,210 380,290 720,275 C1060,260 1280,190 1440,35 L1440,500 L0,500 Z"
-            fill="url(#qmRibbonTeal)"
-            fillOpacity="0.32"
+        {/* Rising Celebration Sparkles & Glowing Bokeh Particles */}
+        {STAGE_RISING_SPARKLES.map((sp) => (
+          <span
+            key={`sparkle-${sp.id}`}
+            className="qm-podium-anim"
+            style={{
+              position: "absolute",
+              bottom: "-10%",
+              left: sp.left,
+              width: sp.size,
+              height: sp.size,
+              borderRadius: "50%",
+              background: sp.color,
+              boxShadow: `0 0 12px ${sp.color}, 0 0 22px ${sp.color}66`,
+              animation: `qmRiseSparkle ${sp.dur} ${sp.delay} linear infinite`,
+              "--drift": sp.drift,
+            }}
           />
-          <path
-            d="M0,120 C220,280 500,320 760,300 C1040,280 1260,235 1440,105 L1440,500 L0,500 Z"
-            fill="#0194B4"
-            fillOpacity="0.18"
-          />
-          <path
-            d="M0,210 C310,335 580,340 780,335 C1040,330 1260,285 1440,180 L1440,210 C1250,315 1030,355 780,360 C550,365 290,355 0,245 Z"
-            fill="url(#qmRibbonGold)"
-          />
-          <path
-            d="M0,390 C360,445 720,350 1120,425 C1280,455 1380,415 1440,395 L1440,500 L0,500 Z"
-            fill="#0194B4"
-            fillOpacity="0.22"
-          />
-        </svg>
+        ))}
+
+        {!activeBgTheme.isPureImage && (
+          /* Sweeping Ocean Teal & Gold Side / Bottom Stage Ribbons */
+          <svg
+            viewBox="0 0 1440 500"
+            preserveAspectRatio="none"
+            className="qm-podium-anim"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: "-2%",
+              width: "104%",
+              height: "52vh",
+              maxWidth: "none",
+              transform: `translate3d(${parallax.x * -10}px, ${parallax.y * -6}px, 0)`,
+              transition: "transform 0.25s ease-out",
+              animation: "qmRibbonWave 10s ease-in-out infinite",
+            }}
+          >
+            <defs>
+              <linearGradient id="qmRibbonTeal" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor={activeBgTheme.ribbonTealStart} stopOpacity="0.88" />
+                <stop offset="50%" stopColor={activeBgTheme.ribbonTealMid} stopOpacity="0.55" />
+                <stop offset="100%" stopColor={activeBgTheme.ribbonTealStart} stopOpacity="0.88" />
+              </linearGradient>
+              <linearGradient id="qmRibbonGold" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor={activeBgTheme.ribbonGold} stopOpacity="0.92" />
+                <stop offset="50%" stopColor={activeBgTheme.ribbonGoldMid} stopOpacity="0.30" />
+                <stop offset="100%" stopColor={activeBgTheme.ribbonGold} stopOpacity="0.92" />
+              </linearGradient>
+            </defs>
+            {/* Left & Right sweeping wings */}
+            <path
+              d="M0,40 C160,210 380,290 720,275 C1060,260 1280,190 1440,35 L1440,500 L0,500 Z"
+              fill="url(#qmRibbonTeal)"
+              fillOpacity="0.32"
+            />
+            <path
+              d="M0,120 C220,280 500,320 760,300 C1040,280 1260,235 1440,105 L1440,500 L0,500 Z"
+              fill={activeBgTheme.ribbonTealMid}
+              fillOpacity="0.18"
+            />
+            <path
+              d="M0,210 C310,335 580,340 780,335 C1040,330 1260,285 1440,180 L1440,210 C1250,315 1030,355 780,360 C550,365 290,355 0,245 Z"
+              fill="url(#qmRibbonGold)"
+            />
+            <path
+              d="M0,390 C360,445 720,350 1120,425 C1280,455 1380,415 1440,395 L1440,500 L0,500 Z"
+              fill={activeBgTheme.ribbonTealMid}
+              fillOpacity="0.22"
+            />
+          </svg>
+        )}
 
         {/* Parallax Floating Quiz Vector Icons */}
         {STAGE_SHAPES.map(({ id, top, left, Icon, color, size, dur, delay, depth }) => (
@@ -712,11 +1059,13 @@ export default function FinalStandingsShowcase({
               fontWeight: 900,
               letterSpacing: "-0.025em",
               margin: "0 0 8px",
-              color: "#102A3A",
+              color: activeBgTheme.headingColor,
               lineHeight: 1.1,
+              textShadow: activeBgTheme.isDark ? "0 3px 16px rgba(0, 0, 0, 0.45)" : "none",
             }}
           >
-            Final <span style={{ color: "#0194B4" }}>Standings</span>
+            <span style={{ color: activeBgTheme.headingColor }}>Final </span>
+            <span style={{ color: activeBgTheme.accentColor }}>Standings</span>
           </h1>
           <div
             style={{
@@ -726,18 +1075,18 @@ export default function FinalStandingsShowcase({
               gap: 14,
             }}
           >
-            <div className="qm-final-divider-line" style={{ width: 64, height: 1.5, background: "#94A3B8", opacity: 0.45 }} />
+            <div className="qm-final-divider-line" style={{ width: 64, height: 1.5, background: activeBgTheme.subtextColor, opacity: 0.45 }} />
             <span
               style={{
                 fontSize: 14,
                 fontWeight: 600,
-                color: "#334155",
+                color: activeBgTheme.subtextColor,
                 letterSpacing: "0.01em",
               }}
             >
               Quiz Completed Successfully
             </span>
-            <div className="qm-final-divider-line" style={{ width: 64, height: 1.5, background: "#94A3B8", opacity: 0.45 }} />
+            <div className="qm-final-divider-line" style={{ width: 64, height: 1.5, background: activeBgTheme.subtextColor, opacity: 0.45 }} />
           </div>
         </div>
 
@@ -752,11 +1101,11 @@ export default function FinalStandingsShowcase({
               display: "flex",
               alignItems: "flex-end",
               justifyContent: "center",
-              gap: sortedList.length === 1 ? 0 : 18,
+              gap: sortedList.length === 1 ? 0 : 14,
               width: "100%",
-              maxWidth: 660,
-              marginTop: 26,
-              paddingTop: 18,
+              maxWidth: 680,
+              marginTop: 18,
+              paddingTop: 12,
             }}
           >
             {sortedList.length >= 2 && renderPodiumColumn(second, 2)}
@@ -765,19 +1114,40 @@ export default function FinalStandingsShowcase({
           </div>
         )}
 
-        {/* Base Divider under Podium */}
+        {/* Sculpted 3D Stage Plinth Base under Podium */}
         {sortedList.length > 0 && (
           <div
+            data-testid="podium-stage-plinth"
             style={{
               width: "100%",
-              maxWidth: 620,
-              height: 4,
-              background: "#0194B4",
-              borderRadius: 99,
+              maxWidth: sortedList.length === 1 ? 300 : sortedList.length === 2 ? 460 : 680,
               marginBottom: 26,
-              boxShadow: "0 4px 12px rgba(1, 148, 180, 0.25)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
             }}
-          />
+          >
+            <div
+              style={{
+                width: "100%",
+                height: 5,
+                background:
+                  "linear-gradient(90deg, #01738D 0%, #0194B4 25%, #F4BE38 50%, #0194B4 75%, #01738D 100%)",
+                borderRadius: 99,
+                boxShadow: "0 4px 14px rgba(1, 148, 180, 0.35)",
+              }}
+            />
+            <div
+              style={{
+                width: "98%",
+                height: 16,
+                background:
+                  "linear-gradient(180deg, rgba(1, 148, 180, 0.24) 0%, rgba(1, 115, 141, 0.06) 100%)",
+                clipPath: "polygon(3% 0%, 97% 0%, 100% 100%, 0% 100%)",
+                borderBottom: "1px solid rgba(1, 148, 180, 0.20)",
+              }}
+            />
+          </div>
         )}
 
         {/* 2. Leaderboard List — Strictly Starts From Rank 4 (Excludes Ranks 1, 2, 3) */}
@@ -868,7 +1238,9 @@ export default function FinalStandingsShowcase({
                           padding: "12px 18px",
                           borderRadius: 14,
                           background: isYou
-                            ? "linear-gradient(90deg, rgba(226, 246, 251, 0.78) 0%, rgba(255, 255, 255, 0.62) 100%)"
+                            ? "linear-gradient(90deg, rgba(226, 246, 251, 0.90) 0%, rgba(255, 255, 255, 0.88) 100%)"
+                            : activeBgTheme.isDark
+                            ? "rgba(255, 255, 255, 0.90)"
                             : "rgba(255, 255, 255, 0.54)",
                           backdropFilter: "blur(12px)",
                           border: isYou
@@ -1109,7 +1481,9 @@ export default function FinalStandingsShowcase({
                       padding: "11px 12px",
                       borderRadius: 14,
                       background: isYou
-                        ? "linear-gradient(90deg, rgba(226, 246, 251, 0.78) 0%, rgba(255, 255, 255, 0.62) 100%)"
+                        ? "linear-gradient(90deg, rgba(226, 246, 251, 0.90) 0%, rgba(255, 255, 255, 0.88) 100%)"
+                        : activeBgTheme.isDark
+                        ? "rgba(255, 255, 255, 0.90)"
                         : "rgba(255, 255, 255, 0.54)",
                       backdropFilter: "blur(12px)",
                       border: isYou ? "1.5px solid #0194B4" : "1.5px solid rgba(1, 148, 180, 0.24)",

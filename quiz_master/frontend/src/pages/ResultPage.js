@@ -20,10 +20,18 @@ import {
   ChevronDown,
   ClipboardList,
   ArrowLeft,
+  Palette,
 } from "lucide-react";
 import { apiUrl, wsUrl } from "../config";
 import { AVATARS } from "../assets/Avatar";
 import VideoLoader from "../components/VideoLoader";
+import LiveAvatar, { usePlayerAvatarMood } from "../components/LiveAvatar";
+import PlayerBackgroundModal from "../components/PlayerBackgroundModal";
+import {
+  getThemeBackgroundStyle,
+  getThemeOverlayStyle,
+  usePlayerBackgroundTheme,
+} from "../backgroundThemes";
 
 function formatOrdinal(n) {
   const num = Number(n) || 0;
@@ -114,6 +122,8 @@ export default function ResultPage() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
+  const { theme: playerBgTheme } = usePlayerBackgroundTheme();
+  const { mood: playerAvatarMood } = usePlayerAvatarMood();
 
   const normalizedCode = String(sessionCode || "").trim().toUpperCase();
 
@@ -128,6 +138,7 @@ export default function ResultPage() {
   const [showAllStandings, setShowAllStandings] = useState(false);
   const [showAllReview, setShowAllReview] = useState(false);
   const [mobileSection, setMobileSection] = useState("leaderboard");
+  const [showBackgroundPicker, setShowBackgroundPicker] = useState(false);
 
   const wsRef = useRef(null);
   const { width, height } = useViewportSize();
@@ -326,9 +337,10 @@ export default function ResultPage() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "radial-gradient(circle at 50% 0%, #FFFFFF 0%, #EFF8FC 55%, #DCF1F9 100%)",
+          ...getThemeBackgroundStyle(playerBgTheme, "page"),
           fontFamily: "'DM Sans', sans-serif",
           padding: 20,
+          position: "relative",
         }}
       >
         <div
@@ -390,16 +402,21 @@ export default function ResultPage() {
       />
 
       <div
+        data-testid="result-page-root"
+        data-theme-id={playerBgTheme.id}
         style={{
           minHeight: "100vh",
-          background: "radial-gradient(ellipse at 50% 0%, #FFFFFF 0%, #EAF7FC 48%, #D3EEF7 100%)",
+          ...getThemeBackgroundStyle(playerBgTheme, "page"),
           position: "relative",
           overflowX: "hidden",
           fontFamily: "'DM Sans', sans-serif",
-          color: "#102A3A",
+          color: playerBgTheme.headingColor,
           paddingBottom: 64,
         }}
       >
+        {getThemeOverlayStyle(playerBgTheme) && (
+          <div aria-hidden="true" style={getThemeOverlayStyle(playerBgTheme)} />
+        )}
         <style>{`
           @keyframes qmResFloat {
             0%, 100% { transform: translateY(0px); }
@@ -420,36 +437,38 @@ export default function ResultPage() {
           }
         `}</style>
 
-        {/* Subtle Ocean Teal & Gold Celebration Backdrop */}
-        <svg
-          viewBox="0 0 1440 360"
-          preserveAspectRatio="none"
-          style={{
-            position: "fixed",
-            bottom: 0,
-            left: 0,
-            width: "100%",
-            height: "36vh",
-            pointerEvents: "none",
-            zIndex: 0,
-          }}
-        >
-          <path
-            d="M0,120 C280,250 560,290 880,240 C1140,200 1300,150 1440,70 L1440,360 L0,360 Z"
-            fill="#0194B4"
-            fillOpacity="0.16"
-          />
-          <path
-            d="M0,210 C320,300 640,310 960,285 C1180,268 1330,220 1440,165 L1440,190 C1310,245 1170,295 950,310 C620,335 300,320 0,240 Z"
-            fill="#F4BE38"
-            fillOpacity="0.55"
-          />
-          <path
-            d="M0,275 C380,330 740,240 1120,305 C1290,335 1380,295 1440,280 L1440,360 L0,360 Z"
-            fill="#01738D"
-            fillOpacity="0.14"
-          />
-        </svg>
+        {!playerBgTheme.isPureImage && (
+          /* Subtle Celebration Backdrop */
+          <svg
+            viewBox="0 0 1440 360"
+            preserveAspectRatio="none"
+            style={{
+              position: "fixed",
+              bottom: 0,
+              left: 0,
+              width: "100%",
+              height: "36vh",
+              pointerEvents: "none",
+              zIndex: 0,
+            }}
+          >
+            <path
+              d="M0,120 C280,250 560,290 880,240 C1140,200 1300,150 1440,70 L1440,360 L0,360 Z"
+              fill={playerBgTheme.ribbonTealMid}
+              fillOpacity="0.16"
+            />
+            <path
+              d="M0,210 C320,300 640,310 960,285 C1180,268 1330,220 1440,165 L1440,190 C1310,245 1170,295 950,310 C620,335 300,320 0,240 Z"
+              fill={playerBgTheme.ribbonGold}
+              fillOpacity="0.55"
+            />
+            <path
+              d="M0,275 C380,330 740,240 1120,305 C1290,335 1380,295 1440,280 L1440,360 L0,360 Z"
+              fill={playerBgTheme.ribbonTealStart}
+              fillOpacity="0.14"
+            />
+          </svg>
+        )}
 
         {isTopThree && showConfetti && (
           <Confetti
@@ -528,6 +547,28 @@ export default function ResultPage() {
               <span>Session Completed</span>
             </div>
             <button
+              type="button"
+              onClick={() => setShowBackgroundPicker(true)}
+              data-testid="result-background-design-btn"
+              title="Background Design"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                background: "rgba(255, 255, 255, 0.94)",
+                border: "1px solid #0194B4",
+                borderRadius: 99,
+                padding: "7px 13px",
+                fontSize: 12,
+                fontWeight: 700,
+                color: "#01738D",
+                cursor: "pointer",
+              }}
+            >
+              <Palette size={14} strokeWidth={2.2} />
+              <span>Background Design</span>
+            </button>
+            <button
               onClick={() => navigate("/")}
               aria-label="Back to Home"
               title="Back to Home"
@@ -571,12 +612,12 @@ export default function ResultPage() {
                 fontWeight: 900,
                 letterSpacing: "-0.025em",
                 margin: "0 0 6px",
-                color: "#102A3A",
               }}
             >
-              Your Quiz <span style={{ color: "#0194B4" }}>Result</span>
+              <span style={{ color: playerBgTheme.headingColor }}>Your Quiz </span>
+              <span style={{ color: playerBgTheme.accentColor }}>Result</span>
             </h1>
-            <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "#475569" }}>
+            <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: playerBgTheme.subtextColor }}>
               Your placement summary &amp; full session standings
             </p>
           </motion.div>
@@ -645,7 +686,6 @@ export default function ResultPage() {
                   borderRadius: "50%",
                   border: `3.5px solid ${isSpotlightFirst ? "#F4BE38" : "#0194B4"}`,
                   background: "#FFFFFF",
-                  overflow: "hidden",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -655,15 +695,21 @@ export default function ResultPage() {
                     : "0 0 0 5px rgba(152, 232, 222, 0.45)",
                 }}
               >
-                {spotlightEntry.player ? (
-                  <img
-                    src={getAvatarSrc(spotlightEntry.player)}
-                    alt={spotlightEntry.player.username}
-                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                  />
-                ) : (
-                  <User size={30} color="#0194B4" />
-                )}
+                <LiveAvatar
+                  src={spotlightEntry.player ? getAvatarSrc(spotlightEntry.player) : null}
+                  alt={spotlightEntry.player?.username || "Player"}
+                  size={82}
+                  mood={
+                    isYourEntryMatched
+                      ? playerAvatarMood === "auto" && spotlightEntry.rank === 1
+                        ? "cheer"
+                        : playerAvatarMood
+                      : spotlightEntry.rank === 1
+                      ? "cheer"
+                      : "smile"
+                  }
+                  seed={spotlightEntry.player?.username || spotlightEntry.rank}
+                />
               </div>
 
               {/* Player Name */}
@@ -1323,6 +1369,10 @@ export default function ResultPage() {
           </div>
         </div>
       </div>
+
+      {showBackgroundPicker && (
+        <PlayerBackgroundModal onClose={() => setShowBackgroundPicker(false)} />
+      )}
     </>
   );
 }

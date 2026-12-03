@@ -7,6 +7,15 @@
   import { useProfile } from "../context/ProfileContext";
   import { AVATARS } from "../assets/Avatar";
   import { QRCodeSVG } from "qrcode.react";
+  import { Palette } from "lucide-react";
+  import LiveAvatar, { AVATAR_MOODS, usePlayerAvatarMood } from "../components/LiveAvatar";
+  import PlayerBackgroundModal from "../components/PlayerBackgroundModal";
+  import GameStartCountdown from "../components/GameStartCountdown";
+  import {
+    getThemeBackgroundStyle,
+    getThemeOverlayStyle,
+    usePlayerBackgroundTheme,
+  } from "../backgroundThemes";
   import {
     mergeParticipants,
     removeParticipant,
@@ -96,7 +105,14 @@
   }
 
   /* ─── Executive Persona Avatar Picker Modal ─── */
-  function AvatarPicker({ currentIndex, onSelect, onClose, onGalleryPick }) {
+  function AvatarPicker({
+    currentIndex,
+    currentMood = "auto",
+    onMoodChange,
+    onSelect,
+    onClose,
+    onGalleryPick,
+  }) {
     const fileRef = useRef(null);
     return (
       <div style={{
@@ -105,15 +121,19 @@
         backdropFilter: "blur(8px)",
         display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
       }}>
-        <div style={{
+        <div
+          data-testid="avatar-picker-modal"
+          style={{
           background: "#ffffff",
           border: "1px solid #e2e8f0",
-          borderRadius: 24, padding: "32px 28px",
-          maxWidth: 440, width: "100%",
+          borderRadius: 24, padding: "28px 24px",
+          maxWidth: 460, width: "100%",
+          maxHeight: "90vh",
+          overflowY: "auto",
           boxShadow: "0 24px 60px rgba(15, 23, 42, 0.16)",
           position: "relative",
         }}>
-          <button onClick={onClose} style={{
+          <button onClick={onClose} aria-label="Close avatar picker" style={{
             position: "absolute", top: 16, right: 16,
             background: "#f1f5f9",
             border: "1px solid #e2e8f0",
@@ -122,7 +142,7 @@
             cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
             fontWeight: 700,
           }}>✕</button>
-          <div style={{ textAlign: "center", marginBottom: 20 }}>
+          <div style={{ textAlign: "center", marginBottom: 16 }}>
             <span style={{ fontSize: 10, letterSpacing: 2, textTransform: "uppercase", color: "#64748b", fontFamily: "'DM Mono',monospace", fontWeight: 700 }}>
               PROFILE PERSONALIZATION
             </span>
@@ -130,24 +150,80 @@
               Choose Executive Persona
             </h2>
             <p style={{ color: "#64748b", fontSize: 13, margin: 0 }}>
-              Select a professional portrait or upload your photo
+              Select a live animated avatar or upload your photo
             </p>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 22 }}>
-            {AVATARS.map((av, i) => (
-              <button key={i} onClick={() => onSelect(i)} style={{
-                border: i === currentIndex ? "2.5px solid #0194B4" : "1.5px solid #e2e8f0",
-                borderRadius: 16,
-                background: i === currentIndex ? "#E6F7FA" : "#ffffff",
-                padding: 6, cursor: "pointer", transition: "all 0.15s ease",
-                transform: i === currentIndex ? "scale(1.05)" : "scale(1)",
-                boxShadow: i === currentIndex ? "0 4px 16px rgba(15, 23, 42, 0.12)" : "0 1px 3px rgba(15, 23, 42, 0.04)",
-              }}>
-                <img src={`${process.env.PUBLIC_URL}${av}?v=3`} alt={`avatar-${i}`}
-                  style={{ width: "100%", height: "auto", display: "block", borderRadius: 10 }} />
-              </button>
-            ))}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
+            {AVATARS.map((av, i) => {
+              const isSelected = i === currentIndex;
+              return (
+                <button key={i} type="button" onClick={() => onSelect(i)} style={{
+                  border: isSelected ? "2.5px solid #0194B4" : "1.5px solid #e2e8f0",
+                  borderRadius: 16,
+                  background: isSelected ? "#E6F7FA" : "#ffffff",
+                  padding: 6, cursor: "pointer", transition: "all 0.15s ease",
+                  transform: isSelected ? "scale(1.05)" : "scale(1)",
+                  boxShadow: isSelected ? "0 4px 16px rgba(15, 23, 42, 0.12)" : "0 1px 3px rgba(15, 23, 42, 0.04)",
+                  aspectRatio: "1 / 1",
+                }}>
+                  <LiveAvatar
+                    src={`${process.env.PUBLIC_URL}${av}?v=3`}
+                    alt={`avatar-${i}`}
+                    size={72}
+                    seed={i}
+                    mood={isSelected ? currentMood : "auto"}
+                    variant={isSelected ? "expressive" : "minimal"}
+                    showBadge={isSelected}
+                    interactive={false}
+                  />
+                </button>
+              );
+            })}
           </div>
+
+          {/* Live Avatar Action / Expression Selector */}
+          <div
+            data-testid="avatar-mood-selector"
+            style={{
+              background: "#F8FAFC",
+              border: "1px solid #E2E8F0",
+              borderRadius: 14,
+              padding: "10px 12px",
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ fontSize: 11, fontWeight: 800, color: "#172B3A", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              Live Avatar Action
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {AVATAR_MOODS.map((m) => {
+                const active = currentMood === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`avatar-mood-${m.id}`}
+                    aria-pressed={active}
+                    onClick={() => onMoodChange?.(m.id)}
+                    style={{
+                      padding: "5px 10px",
+                      borderRadius: 99,
+                      border: active ? "1.5px solid #0194B4" : "1px solid #CBD5E1",
+                      background: active ? "#0194B4" : "#FFFFFF",
+                      color: active ? "#FFFFFF" : "#334155",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      transition: "all 0.15s ease",
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}
             onChange={(e) => { const f = e.target.files?.[0]; if (f) onGalleryPick(f); }} />
           <button onClick={() => fileRef.current?.click()} style={{
@@ -246,10 +322,14 @@
     const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
     const [showAvatarPicker, setShowAvatarPicker] = useState(false);
     const [showShareQR,      setShowShareQR]      = useState(false);
+    const [showBackgroundPicker, setShowBackgroundPicker] = useState(false);
+    const { theme: playerBgTheme } = usePlayerBackgroundTheme();
+    const { mood: playerAvatarMood, updateMood: updatePlayerAvatarMood } = usePlayerAvatarMood();
     const [selectedAvatar,   setSelectedAvatar]   = useState(profile?.selectedAvatar ?? 0);
     const [customAvatarUrl,  setCustomAvatarUrl]  = useState(null);
     const [galleryAvatars,   setGalleryAvatars]   = useState([]);  // uploaded URLs stored as extra avatar slots
     const [pageIndex,        setPageIndex]        = useState(0);
+    const [gameStartPayload, setGameStartPayload] = useState(null);
     const [sessionEnded,     setSessionEnded]     = useState(
       () => !!sessionStorage.getItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`)
     );
@@ -319,6 +399,20 @@
       }
       let isMounted = true;
       let socketClosedByCleanup = false;
+      const applyGameStart = (payload) => {
+        if (!isMounted || !payload) return;
+        setGameStartPayload((prev) => {
+          if (
+            prev?.started_at_ms &&
+            payload.started_at_ms &&
+            prev.started_at_ms === payload.started_at_ms
+          ) {
+            return prev;
+          }
+          return payload;
+        });
+        setLoading(false);
+      };
 
       const connectWebSocket = () => {
         const ws = new WebSocket(wsUrl(`ws/quiz/${normalizedSessionCode}/`));
@@ -389,11 +483,27 @@
             }
 
             if (
+              data.type === "game_start" ||
+              ((data.type === "current_state" || data.type === "sync_state") &&
+                (data.status === "starting" || data.state === "starting"))
+            ) {
+              applyGameStart(data);
+              return;
+            }
+
+            if (data.type === "question" || data.type === "broadcast_question") {
+              navigate(`/answer/${normalizedSessionCode}`, {
+                state: data.question
+                  ? { preloadedQuestion: data.question, preloadedExpiresIn: data.expires_in }
+                  : undefined,
+              });
+              return;
+            }
+
+            if (
               data.type === "quiz_started" ||
-              data.type === "question" ||
-              data.type === "broadcast_question" ||
-              (data.type === "current_state" && (data.status === "question" || data.state === "question" || data.started || data.session_active)) ||
-              (data.type === "host_update" && (data.status === "quiz_started" || data.status === "question"))
+              (data.type === "current_state" && (data.status === "question" || data.state === "question" || data.session_active)) ||
+              (data.type === "host_update" && data.status === "question")
             ) {
               navigate(`/answer/${normalizedSessionCode}`);
               return;
@@ -426,6 +536,10 @@
 
       axios.get(apiUrl(`api/session/${normalizedSessionCode}/`))
         .then((r) => {
+          if (r.data?.state === "starting" && r.data?.game_start) {
+            applyGameStart(r.data.game_start);
+            return;
+          }
           if (r.data?.started) {
             navigate(`/answer/${normalizedSessionCode}`);
             return;
@@ -443,6 +557,10 @@
         axios.get(apiUrl(`api/session/${normalizedSessionCode}/`))
           .then((r) => {
             if (!isMounted) return;
+            if (r.data?.state === "starting" && r.data?.game_start) {
+              applyGameStart(r.data.game_start);
+              return;
+            }
             if (r.data?.started || r.data?.session_active || r.data?.state === "question" || r.data?.state === "leaderboard") {
               navigate(`/answer/${normalizedSessionCode}`);
               return;
@@ -472,12 +590,25 @@
           try {
             const data = ev?.data;
             if (!data) return;
+            if (data.type === "game_start") {
+              applyGameStart(data);
+              return;
+            }
             if (
-              data.type === "quiz_started" ||
-              data.action === "start_quiz" ||
               data.type === "question" ||
               data.action === "broadcast_question" ||
               data.action === "question"
+            ) {
+              navigate(`/answer/${normalizedSessionCode}`, {
+                state: data.question
+                  ? { preloadedQuestion: data.question, preloadedExpiresIn: data.expires_in }
+                  : undefined,
+              });
+              return;
+            }
+            if (
+              data.type === "quiz_started" ||
+              data.action === "start_quiz"
             ) {
               navigate(`/answer/${normalizedSessionCode}`);
               return;
@@ -657,6 +788,28 @@ const handleGalleryPick = async (file) => {
       return <VideoLoader title="Loading lobby..." subtitle="Syncing live participants" />;
     }
 
+    if (gameStartPayload) {
+      return (
+        <GameStartCountdown
+          gameStart={gameStartPayload}
+          playerName={playerName}
+          playerAvatarSrc={getAvatarSrc(selectedAvatar)}
+          onComplete={() => {
+            axios
+              .get(apiUrl(`api/session/${normalizedSessionCode}/`))
+              .then((r) => {
+                if (r.data?.started && r.data?.state !== "starting") {
+                  navigate(`/answer/${normalizedSessionCode}`, {
+                    state: { gameStart: gameStartPayload },
+                  });
+                }
+              })
+              .catch(() => {});
+          }}
+        />
+      );
+    }
+
     const ringStyle = (ringIdx) => ({
       border: `2px solid ${RINGS[ringIdx].borderColor}99`,
       background: `${RINGS[ringIdx].color}0.1)`,
@@ -665,9 +818,11 @@ const handleGalleryPick = async (file) => {
 
     return (
       <div
+        data-testid="lobby-root"
+        data-theme-id={playerBgTheme.id}
         style={{
           minHeight: "100vh",
-          background: "linear-gradient(180deg, #ffffff 0%, #F7FAFC 40%, #E6F7FA 100%)",
+          ...getThemeBackgroundStyle(playerBgTheme, "lobby"),
           fontFamily: "'Plus Jakarta Sans', 'Outfit', 'Montserrat', -apple-system, sans-serif",
           position: "relative",
           overflow: "hidden",
@@ -675,8 +830,12 @@ const handleGalleryPick = async (file) => {
           flexDirection: "column",
           alignItems: "center",
           paddingBottom: 36,
+          color: playerBgTheme.headingColor,
         }}
       >
+        {getThemeOverlayStyle(playerBgTheme) && (
+          <div aria-hidden="true" style={getThemeOverlayStyle(playerBgTheme)} />
+        )}
         <style>{`
           @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&display=swap');
           
@@ -695,21 +854,23 @@ const handleGalleryPick = async (file) => {
           }
         `}</style>
 
-        {/* Ambient Warm Glow */}
-        <div
-          style={{
-            position: "absolute",
-            top: "-15%",
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: "800px",
-            height: "550px",
-            background: "radial-gradient(ellipse at center, rgba(255, 252, 121, 0.45) 0%, rgba(253, 224, 71, 0.15) 50%, transparent 75%)",
-            filter: "blur(40px)",
-            pointerEvents: "none",
-            zIndex: 0,
-          }}
-        />
+        {!playerBgTheme.isPureImage && (
+          /* Ambient Warm Glow */
+          <div
+            style={{
+              position: "absolute",
+              top: "-15%",
+              left: "50%",
+              transform: "translateX(-50%)",
+              width: "800px",
+              height: "550px",
+              background: `radial-gradient(ellipse at center, ${playerBgTheme.auroraSecondary} 0%, ${playerBgTheme.auroraPrimary} 50%, transparent 75%)`,
+              filter: "blur(40px)",
+              pointerEvents: "none",
+              zIndex: 0,
+            }}
+          />
+        )}
 
         {/* Header: PIN & Share QR */}
         <div style={{ textAlign: "center", paddingTop: 32, zIndex: 5, position: "relative" }}>
@@ -755,18 +916,20 @@ const handleGalleryPick = async (file) => {
           {/* Session Code Display */}
           <div
             style={{
-              color: "#172B3A",
+              color: playerBgTheme.headingColor,
               fontSize: 54,
               fontFamily: "'Outfit', 'Plus Jakarta Sans', sans-serif",
               fontWeight: 900,
               lineHeight: 1.1,
               letterSpacing: "0.18em",
-              textShadow: "0 2px 10px rgba(15, 23, 42, 0.05)",
+              textShadow: playerBgTheme.isDark
+                ? "0 2px 14px rgba(0, 0, 0, 0.35)"
+                : "0 2px 10px rgba(15, 23, 42, 0.05)",
             }}
           >
             {normalizedSessionCode}
           </div>
-          <p style={{ color: "#172B3A", fontSize: 13, marginTop: 4, letterSpacing: "0.02em", fontWeight: 800 }}>
+          <p style={{ color: playerBgTheme.subtextColor, fontSize: 13, marginTop: 4, letterSpacing: "0.02em", fontWeight: 800 }}>
             Share this code with friends!
           </p>
         </div>
@@ -860,14 +1023,16 @@ const handleGalleryPick = async (file) => {
                       borderRadius: "50%",
                       border: "2.5px solid #0194B4",
                       background: "#FFFFFF",
-                      overflow: "hidden",
                       boxShadow: "0 4px 12px rgba(1, 148, 180, 0.22)",
                     }}
                   >
-                    <img
+                    <LiveAvatar
                       src={avatarSrc}
                       alt={p.username || "Player"}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      size={44}
+                      mood="auto"
+                      seed={p.username || idx}
+                      interactive={false}
                     />
                   </div>
                   <span
@@ -919,11 +1084,14 @@ const handleGalleryPick = async (file) => {
                 onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
                 onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
               >
-                <div style={{ width: "100%", height: "100%", borderRadius: "50%", overflow: "hidden", background: "#F7FAFC" }}>
-                  <img
+                <div style={{ width: "100%", height: "100%", borderRadius: "50%", background: "#F7FAFC" }}>
+                  <LiveAvatar
                     src={getAvatarSrc(selectedAvatar)}
                     alt="You"
-                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    size={82}
+                    mood={playerAvatarMood}
+                    seed={playerName || "you"}
+                    interactive={false}
                   />
                 </div>
                 <div
@@ -1077,6 +1245,61 @@ const handleGalleryPick = async (file) => {
                 <span>Leave</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowBackgroundPicker(true)}
+              data-testid="player-background-design-btn"
+              style={{
+                width: "100%",
+                minHeight: 40,
+                padding: "0 14px",
+                background: "#E6F7FA",
+                border: "1.5px solid #0194B4",
+                borderRadius: 9,
+                color: "#01738D",
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                transition: "all 200ms ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "#F4BE38";
+                e.currentTarget.style.borderColor = "#F4BE38";
+                e.currentTarget.style.color = "#172B3A";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "#E6F7FA";
+                e.currentTarget.style.borderColor = "#0194B4";
+                e.currentTarget.style.color = "#01738D";
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Palette size={15} strokeWidth={2.2} />
+                <span>Background Design</span>
+              </span>
+              <span
+                style={{
+                  background: "rgba(255, 255, 255, 0.94)",
+                  border: "1px solid rgba(1, 148, 180, 0.28)",
+                  color: "#172B3A",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: 99,
+                  maxWidth: 150,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {playerBgTheme.name}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1084,6 +1307,8 @@ const handleGalleryPick = async (file) => {
         {showAvatarPicker && (
           <AvatarPicker
             currentIndex={selectedAvatar}
+            currentMood={playerAvatarMood}
+            onMoodChange={updatePlayerAvatarMood}
             onSelect={handleAvatarSelect}
             onClose={() => setShowAvatarPicker(false)}
             onGalleryPick={handleGalleryPick}
@@ -1095,6 +1320,13 @@ const handleGalleryPick = async (file) => {
           <ShareQRModal
             code={normalizedSessionCode}
             onClose={() => setShowShareQR(false)}
+          />
+        )}
+
+        {/* Player Background Design Modal */}
+        {showBackgroundPicker && (
+          <PlayerBackgroundModal
+            onClose={() => setShowBackgroundPicker(false)}
           />
         )}
 

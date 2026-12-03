@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import QuizSet, Question, Choice, User, Participant
+from .models import QuizSet, Question, Choice, User, Participant, BackgroundSetting
 
 
 # Choice inline under Question
@@ -53,3 +53,8 @@ class ParticipantAdmin(admin.ModelAdmin):
     list_display = ("username", "session", "score", "total_response_time", "joined_at")
     list_filter = ("session",)
     search_fields = ("username", "session__code")
+
+
+@admin.register(BackgroundSetting)
+class BackgroundSettingAdmin(admin.ModelAdmin):
+    list_display = ("key", "theme_id", "updated_by", "updated_at")

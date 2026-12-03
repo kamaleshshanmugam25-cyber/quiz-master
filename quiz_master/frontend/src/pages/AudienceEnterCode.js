@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import axios from "axios";
 import { apiUrl } from "../config";
+import JoinAnimatedBackdrop, { JOIN_PAGE_BG } from "../components/JoinAnimatedBackdrop";
 import logo from "../assets/VDlogo.png";
 
 export default function AudienceEnterCode() {
@@ -60,7 +61,7 @@ export default function AudienceEnterCode() {
   return (
     <div style={{
       minHeight: "100vh",
-      background: "#F8FAF9",
+      background: JOIN_PAGE_BG,
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
@@ -69,26 +70,17 @@ export default function AudienceEnterCode() {
       position: "relative",
       overflow: "hidden",
     }}>
-      {/* Subtle warm orange ambient light */}
-      <div style={{
-        position: "fixed", width: 450, height: 450, borderRadius: "50%",
-        top: "-10%", right: "-5%", pointerEvents: "none", zIndex: 0,
-        background: "radial-gradient(circle, rgba(249,115,22,0.06) 0%, transparent 70%)",
-      }} />
-      <div style={{
-        position: "fixed", width: 400, height: 400, borderRadius: "50%",
-        bottom: "-5%", left: "-5%", pointerEvents: "none", zIndex: 0,
-        background: "radial-gradient(circle, rgba(251,146,60,0.04) 0%, transparent 70%)",
-      }} />
+      <JoinAnimatedBackdrop />
 
-      <div style={{ position: "relative", zIndex: 1, width: "100%", maxWidth: 390 }}>
+      <div style={{ position: "relative", zIndex: 1, width: "100%", maxWidth: 390, animation: "joinCardIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both" }}>
         {/* Card */}
         <div style={{
-          background: "#F8FAF9",
+          background: "rgba(255, 255, 255, 0.94)",
+          backdropFilter: "blur(12px)",
           border: "1.5px solid #0194B4",
           borderRadius: 28,
           padding: "clamp(28px, 6vw, 42px)",
-          boxShadow: "0 20px 60px -10px rgba(234, 88, 12, 0.08), 0 4px 16px rgba(15, 23, 42, 0.03)",
+          boxShadow: "0 24px 60px -12px rgba(1, 148, 180, 0.18), 0 8px 24px -6px rgba(15, 23, 42, 0.06)",
           textAlign: "center",
         }}>
           {/* Logo container */}

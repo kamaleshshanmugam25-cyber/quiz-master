@@ -5,6 +5,8 @@ import { apiUrl } from "../config";
 import { normalizeQuestionImageForSave } from "../utils/questionImage";
 
 const TOPIC_SUGGESTIONS = [
+  "Maths",
+  "Science",
   "Python",
   "JavaScript & React",
   "SQL & Databases",
@@ -18,11 +20,13 @@ const TOPIC_SUGGESTIONS = [
 const COUNT_PRESETS = [5, 10, 15, 20, 25];
 
 const DIFFICULTIES = [
+  { id: "easy", label: "Easy" },
+  { id: "medium", label: "Medium" },
+  { id: "hard", label: "Hard" },
   { id: "mixed", label: "Mixed" },
-  { id: "easy", label: "Beginner" },
-  { id: "medium", label: "Intermediate" },
-  { id: "hard", label: "Advanced" },
 ];
+
+const QUESTION_TYPES = [{ id: "MCQ", label: "MCQ (4 Options)" }];
 
 export default function AiGenerateQuizModal({
   onClose,
@@ -32,8 +36,10 @@ export default function AiGenerateQuizModal({
   hasExistingQuestions = false,
 }) {
   const [topic, setTopic] = useState("");
+  const [subject, setSubject] = useState("");
   const [count, setCount] = useState(5);
-  const [difficulty, setDifficulty] = useState("mixed");
+  const [difficulty, setDifficulty] = useState("medium");
+  const [questionType, setQuestionType] = useState("MCQ");
   const [mode, setMode] = useState(hasExistingQuestions ? "append" : "replace");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
@@ -43,8 +49,9 @@ export default function AiGenerateQuizModal({
   const handleGenerate = async (e) => {
     e?.preventDefault();
     const trimmedTopic = topic.trim();
+    const trimmedSubject = subject.trim() || trimmedTopic;
     if (!trimmedTopic) {
-      setError("Please enter a quiz topic (for example: Python, SQL, or History).");
+      setError("Please enter a quiz topic (for example: Python, Maths, or Science).");
       return;
     }
     const numericCount = parseInt(count, 10);
@@ -61,15 +68,20 @@ export default function AiGenerateQuizModal({
 
     setGenerating(true);
     setError("");
+
     try {
+      const requestBody = {
+        topic: trimmedTopic,
+        subject: trimmedSubject,
+        count: numericCount,
+        difficulty,
+        question_type: questionType,
+        timer_seconds: defaultTimer,
+      };
+
       const res = await axios.post(
         apiUrl("api/quiz/ai-generate/"),
-        {
-          topic: trimmedTopic,
-          count: numericCount,
-          difficulty,
-          timer_seconds: defaultTimer,
-        },
+        requestBody,
         {
           headers: {
             Authorization: `Token ${token}`,
@@ -79,7 +91,8 @@ export default function AiGenerateQuizModal({
       );
 
       const generatedQuestions = (res.data?.questions || []).map((q) => ({
-        text: q.text,
+        text: q.text || q.question,
+        explanation: q.explanation || "",
         timer_seconds: Number(q.timer_seconds) || defaultTimer,
         image: normalizeQuestionImageForSave(q.image),
         choices: (q.choices || []).map((c) => ({
@@ -96,7 +109,8 @@ export default function AiGenerateQuizModal({
       onGenerated?.({
         title: res.data?.title || `${trimmedTopic} Quiz`,
         topic: trimmedTopic,
-        source: res.data?.source || "built-in-ai",
+        subject: trimmedSubject,
+        source: res.data?.source || "gemini",
         questions: generatedQuestions,
         replace: !hasExistingQuestions || mode === "replace",
       });
@@ -169,7 +183,7 @@ export default function AiGenerateQuizModal({
                 setTopic(e.target.value);
                 setError("");
               }}
-              placeholder="e.g. Python, SQL, React, Cybersecurity, Space..."
+              placeholder="e.g. Maths, Science, Python, SQL, Space..."
               className="w-full bg-white border border-slate-300 focus:border-[#0194B4] rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#98E8DE]"
               autoFocus
             />
@@ -286,6 +300,51 @@ export default function AiGenerateQuizModal({
                 </div>
               </div>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="ai-subject-input"
+                className="block text-xs font-extrabold text-[#172B3A] uppercase tracking-wider mb-1.5"
+              >
+                Subject
+              </label>
+              <input
+                id="ai-subject-input"
+                data-testid="ai-subject-input"
+                type="text"
+                value={subject}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  setError("");
+                }}
+                placeholder="e.g. Computer Science, Mathematics, Physics"
+                className="w-full bg-white border border-slate-300 focus:border-[#0194B4] rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#98E8DE]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="ai-question-type-select"
+                className="block text-xs font-extrabold text-[#172B3A] uppercase tracking-wider mb-1.5"
+              >
+                Question Type
+              </label>
+              <select
+                id="ai-question-type-select"
+                data-testid="ai-question-type-select"
+                value={questionType}
+                onChange={(e) => setQuestionType(e.target.value)}
+                className="w-full bg-white border border-slate-300 focus:border-[#0194B4] rounded-xl px-3.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#98E8DE]"
+              >
+                {QUESTION_TYPES.map((qt) => (
+                  <option key={qt.id} value={qt.id}>
+                    {qt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {error && (

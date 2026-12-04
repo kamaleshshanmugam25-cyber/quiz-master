@@ -148,6 +148,29 @@ describe("AnswerPage synchronized countdown recovery & Q1 transition", () => {
       await screen.findByText("Which keyword defines a function in Python?")
     ).toBeInTheDocument();
     expect(screen.getByText(/Question 1/i)).toBeInTheDocument();
+    // Without an admin-uploaded image, no image should be displayed on the live player question card
+    expect(screen.queryByTestId("player-question-image")).not.toBeInTheDocument();
+
+    // When admin adds an image live (or a question has one), it displays centered
+    act(() => {
+      latestSocket.onmessage({
+        data: JSON.stringify({
+          type: "question_image_update",
+          question_id: 101,
+          image: "data:image/png;base64,CUSTOMQIMG",
+        }),
+      });
+    });
+
+    const qImg = await screen.findByTestId("player-question-image");
+    expect(qImg.getAttribute("src")).toBe("data:image/png;base64,CUSTOMQIMG");
+    expect(screen.getByTestId("player-question-image-wrapper")).toHaveStyle({
+      display: "flex",
+      justifyContent: "center",
+    });
+    expect(qImg).toHaveStyle({
+      margin: "0 auto",
+    });
 
     fireEvent.click(screen.getByText("def"));
     expect(latestSocket.send).toHaveBeenCalledWith(
@@ -183,6 +206,8 @@ describe("AnswerPage synchronized countdown recovery & Q1 transition", () => {
 
     await waitFor(() => {
       expect(global.WebSocket).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
       expect(latestSocket && latestSocket.onmessage).toBeTruthy();
     });
 

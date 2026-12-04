@@ -1680,7 +1680,11 @@
 
         if (cancelled) return;
 
-        ws = new WebSocket(wsUrl(`ws/quiz/${sessionCode}/`));
+        const wsToken = localStorage.getItem("authToken") || "";
+        const wsPath = wsToken
+          ? `ws/quiz/${sessionCode}/?token=${encodeURIComponent(wsToken)}`
+          : `ws/quiz/${sessionCode}/`;
+        ws = new WebSocket(wsUrl(wsPath));
 
         wsRef.current = ws;
 
@@ -1690,7 +1694,7 @@
 
           console.log("WS CONNECTED: host quiz socket");
 
-          send({ action: "join", username: "Host", role: "host" });
+          send({ action: "join", username: "Host", role: "host", token: wsToken });
 
           send({ action: "get_state", username: "Host" });
 

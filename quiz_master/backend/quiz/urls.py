@@ -16,6 +16,7 @@ router = DefaultRouter()
 router.register(r'quizsets', QuizSetViewSet, basename='quizset')
 
 urlpatterns = [
+    path('quizsets/parse-pdf/', upload_pdf),
     path('', include(router.urls)),
     path('create_session/', create_session),
     path('admin-login/', csrf_exempt(admin_login)),

@@ -79,7 +79,7 @@ describe("AudienceDisplay Live Radar Arena", () => {
     });
   });
 
-  test("renders default image for questions without custom upload and updates on question_image_update", async () => {
+  test("hides image when admin did not upload one and shows it when admin adds an image", async () => {
     let createdSocket = null;
     global.WebSocket = jest.fn(() => {
       createdSocket = {
@@ -115,7 +115,7 @@ describe("AudienceDisplay Live Radar Arena", () => {
           question: {
             id: 42,
             text: "What color is the sky on a sunny day?",
-            image: null,
+            image: DEFAULT_QUESTION_IMAGE_PATH,
             choices: [
               { id: 1, text: "Red" },
               { id: 2, text: "Blue" },
@@ -125,8 +125,8 @@ describe("AudienceDisplay Live Radar Arena", () => {
       });
     });
 
-    const imgEl = await screen.findByTestId("live-question-image");
-    expect(imgEl.getAttribute("src")).toContain(DEFAULT_QUESTION_IMAGE_PATH);
+    expect(await screen.findByText("What color is the sky on a sunny day?")).toBeInTheDocument();
+    expect(screen.queryByTestId("live-question-image")).not.toBeInTheDocument();
 
     act(() => {
       createdSocket.onmessage({

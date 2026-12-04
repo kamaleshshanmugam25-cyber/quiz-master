@@ -21,6 +21,8 @@ import {
   ClipboardList,
   ArrowLeft,
   Palette,
+  Smile,
+  Sparkles,
 } from "lucide-react";
 import { apiUrl, wsUrl } from "../config";
 import { AVATARS } from "../assets/Avatar";
@@ -122,10 +124,9 @@ export default function ResultPage() {
   const { sessionCode } = useParams();
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
-  const { theme: playerBgTheme } = usePlayerBackgroundTheme();
-  const { mood: playerAvatarMood } = usePlayerAvatarMood();
-
   const normalizedCode = String(sessionCode || "").trim().toUpperCase();
+  const { theme: playerBgTheme } = usePlayerBackgroundTheme(null, normalizedCode);
+  const { mood: playerAvatarMood } = usePlayerAvatarMood();
 
   const [participants, setParticipants] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -139,8 +140,14 @@ export default function ResultPage() {
   const [showAllReview, setShowAllReview] = useState(false);
   const [mobileSection, setMobileSection] = useState("leaderboard");
   const [showBackgroundPicker, setShowBackgroundPicker] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [floatingReactions, setFloatingReactions] = useState([]);
+  const [lastEmojiSent, setLastEmojiSent] = useState("");
 
   const wsRef = useRef(null);
+  const emojiDockRef = useRef(null);
+  const reactionTimersRef = useRef([]);
+  const lastLocalReactionRef = useRef({ emoji: "", at: 0 });
   const { width, height } = useViewportSize();
   const effectiveWidth =
     typeof width === "number" && Number.isFinite(width) && width > 0
@@ -212,12 +219,41 @@ export default function ResultPage() {
     ws.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data);
-        if (data.type === "leaderboard")
+        if (data.type === "leaderboard") {
           setParticipants(Array.isArray(data.data) ? data.data : []);
+        } else if (data.type === "emoji_reaction" && data.emoji) {
+          const senderLower = String(data.username || "").trim().toLowerCase();
+          const activeUserLower = String(
+            sessionStorage.getItem(`playerName_${normalizedCode}`) ||
+              sessionStorage.getItem("playerName") ||
+              localStorage.getItem("playerName") ||
+              ""
+          )
+            .trim()
+            .toLowerCase();
+          const isRecentLocalEcho =
+            lastLocalReactionRef.current.emoji === data.emoji &&
+            Date.now() - lastLocalReactionRef.current.at < 1500 &&
+            (!senderLower || senderLower === activeUserLower || senderLower === "player");
+          if (!isRecentLocalEcho) {
+            const reactionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            const offsetX = Math.round((Math.random() - 0.5) * 140);
+            setFloatingReactions((prev) => [
+              ...prev.slice(-14),
+              { id: reactionId, emoji: data.emoji, username: data.username || "", x: offsetX },
+            ]);
+            const timerId = setTimeout(() => {
+              setFloatingReactions((prev) => prev.filter((item) => item.id !== reactionId));
+            }, 1700);
+            reactionTimersRef.current.push(timerId);
+          }
+        }
       } catch {}
     };
     return () => {
       socketClosedByCleanup = true;
+      reactionTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+      reactionTimersRef.current = [];
       if (ws.readyState === WebSocket.OPEN) {
         ws.close(1000, "Leaving page");
       } else if (ws.readyState === WebSocket.CONNECTING) {
@@ -227,6 +263,21 @@ export default function ResultPage() {
       if (wsRef.current === ws) wsRef.current = null;
     };
   }, [normalizedCode]);
+
+  useEffect(() => {
+    if (!emojiPickerOpen) return undefined;
+    const handleOutside = (event) => {
+      if (emojiDockRef.current && !emojiDockRef.current.contains(event.target)) {
+        setEmojiPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
+  }, [emojiPickerOpen]);
 
   const sorted = Array.isArray(participants)
     ? [...participants].sort(
@@ -295,6 +346,43 @@ export default function ResultPage() {
 
   const spotlightTheme = spotlightEntry ? getRankTheme(spotlightEntry.rank) : getRankTheme(1);
   const isSpotlightFirst = spotlightEntry?.rank === 1;
+
+  const RESULT_EMOJIS = [
+    { emoji: "👏", label: "Clap" },
+    { emoji: "🔥", label: "Fire" },
+    { emoji: "🎉", label: "Celebrate" },
+    { emoji: "🚀", label: "Rocket" },
+    { emoji: "🤩", label: "Amazed" },
+    { emoji: "💯", label: "100" },
+  ];
+
+  const handleSendResultReaction = (emojiChar) => {
+    const senderName =
+      spotlightEntry?.player?.username || currentUsername || "Player";
+    lastLocalReactionRef.current = { emoji: emojiChar, at: Date.now() };
+    setLastEmojiSent(emojiChar);
+    const reactionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const offsetX = Math.round((Math.random() - 0.5) * 140);
+    setFloatingReactions((prev) => [
+      ...prev.slice(-14),
+      { id: reactionId, emoji: emojiChar, username: senderName, x: offsetX },
+    ]);
+    const timerId = setTimeout(() => {
+      setFloatingReactions((prev) => prev.filter((item) => item.id !== reactionId));
+    }, 1700);
+    reactionTimersRef.current.push(timerId);
+
+    const activeWs = wsRef.current;
+    if (activeWs && activeWs.readyState === WebSocket.OPEN && typeof activeWs.send === "function") {
+      activeWs.send(
+        JSON.stringify({
+          action: "emoji_reaction",
+          username: senderName,
+          emoji: emojiChar,
+        })
+      );
+    }
+  };
   const showLeaderboard =
     balanceEntries.length > 0 && (!isMobile || mobileSection === "leaderboard");
   const showQuestionReview =
@@ -422,6 +510,43 @@ export default function ResultPage() {
             0%, 100% { transform: translateY(0px); }
             50% { transform: translateY(-10px); }
           }
+          @keyframes qmResAuroraDrift {
+            0%, 100% { transform: translate(0px, 0px) scale(1); }
+            50% { transform: translate(var(--tx, 22px), var(--ty, -18px)) scale(1.08); }
+          }
+          @keyframes qmResGridBreath {
+            0%, 100% { opacity: 0.45; }
+            50% { opacity: 0.80; }
+          }
+          @keyframes qmResOrbitSpin {
+            from { transform: translate(-50%, -50%) rotate(0deg); }
+            to { transform: translate(-50%, -50%) rotate(360deg); }
+          }
+          @keyframes qmResOrbitReverse {
+            from { transform: translate(-50%, -50%) rotate(360deg); }
+            to { transform: translate(-50%, -50%) rotate(0deg); }
+          }
+          @keyframes qmResPulseRing {
+            0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.48; }
+            65% { opacity: 0.16; }
+            100% { transform: translate(-50%, -50%) scale(1.24); opacity: 0; }
+          }
+          @keyframes qmResParticleFloat {
+            0%, 100% { transform: translate(0px, 0px) rotate(0deg) scale(0.95); opacity: 0.48; }
+            50% { transform: translate(var(--tx, 10px), var(--ty, -14px)) rotate(var(--rot, 16deg)) scale(1.16); opacity: 0.90; }
+          }
+          @keyframes qmResWaveSway {
+            0%, 100% { transform: translateX(0px) translateY(0px); }
+            50% { transform: translateX(-2.2%) translateY(4px); }
+          }
+          @keyframes qmResEmojiRise {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.65); }
+            18% { opacity: 1; transform: translate(-50%, -18px) scale(1.18); }
+            100% { opacity: 0; transform: translate(-50%, -115px) scale(0.92); }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .qm-res-bg-anim { animation: none !important; }
+          }
           @media (max-width: 640px) {
             .qm-res-nav { padding: 14px 14px 0 !important; }
             .qm-res-main { padding: 18px 14px 0 !important; }
@@ -438,36 +563,169 @@ export default function ResultPage() {
         `}</style>
 
         {!playerBgTheme.isPureImage && (
-          /* Subtle Celebration Backdrop */
-          <svg
-            viewBox="0 0 1440 360"
-            preserveAspectRatio="none"
+          <div
+            data-testid="result-animated-backdrop"
+            aria-hidden="true"
             style={{
               position: "fixed",
-              bottom: 0,
-              left: 0,
-              width: "100%",
-              height: "36vh",
+              inset: 0,
               pointerEvents: "none",
               zIndex: 0,
+              overflow: "hidden",
             }}
           >
-            <path
-              d="M0,120 C280,250 560,290 880,240 C1140,200 1300,150 1440,70 L1440,360 L0,360 Z"
-              fill={playerBgTheme.ribbonTealMid}
-              fillOpacity="0.16"
+            {/* Breathing celebratory dot-matrix grid */}
+            <div
+              className="qm-res-bg-anim"
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundImage: `radial-gradient(${playerBgTheme.ribbonTealMid} 1.3px, transparent 1.3px)`,
+                backgroundSize: "28px 28px",
+                opacity: 0.25,
+                maskImage: "radial-gradient(circle at center, rgba(0,0,0,0.85) 28%, transparent 88%)",
+                WebkitMaskImage: "radial-gradient(circle at center, rgba(0,0,0,0.85) 28%, transparent 88%)",
+                animation: "qmResGridBreath 7s ease-in-out infinite",
+              }}
             />
-            <path
-              d="M0,210 C320,300 640,310 960,285 C1180,268 1330,220 1440,165 L1440,190 C1310,245 1170,295 950,310 C620,335 300,320 0,240 Z"
-              fill={playerBgTheme.ribbonGold}
-              fillOpacity="0.55"
+
+            {/* Soft drifting aurora glow orbs */}
+            {[
+              { top: "-8%", left: "-6%", size: 420, color: playerBgTheme.ribbonTealMid, tx: "26px", ty: "20px", dur: "14s", delay: "0s", opacity: 0.22 },
+              { top: "14%", right: "-7%", size: 390, color: playerBgTheme.ribbonGold, tx: "-24px", ty: "18px", dur: "16s", delay: "-4s", opacity: 0.24 },
+              { bottom: "8%", left: "26%", size: 360, color: playerBgTheme.ribbonTealStart, tx: "18px", ty: "-22px", dur: "18s", delay: "-8s", opacity: 0.16 },
+            ].map((orb, idx) => (
+              <div
+                key={`res-orb-${idx}`}
+                className="qm-res-bg-anim"
+                style={{
+                  position: "absolute",
+                  top: orb.top,
+                  bottom: orb.bottom,
+                  left: orb.left,
+                  right: orb.right,
+                  width: orb.size,
+                  height: orb.size,
+                  borderRadius: "50%",
+                  background: `radial-gradient(circle, ${orb.color} 0%, transparent 70%)`,
+                  opacity: orb.opacity,
+                  animation: `qmResAuroraDrift ${orb.dur} ${orb.delay} ease-in-out infinite`,
+                  "--tx": orb.tx,
+                  "--ty": orb.ty,
+                }}
+              />
+            ))}
+
+            {/* Rotating celebration orbital halos & sonar rings behind spotlight */}
+            <div
+              className="qm-res-bg-anim"
+              style={{
+                position: "absolute",
+                top: "38%",
+                left: "50%",
+                width: 600,
+                height: 600,
+                borderRadius: "50%",
+                border: `1.5px dashed ${playerBgTheme.ribbonTealMid}`,
+                opacity: 0.22,
+                animation: "qmResOrbitSpin 46s linear infinite",
+              }}
             />
-            <path
-              d="M0,275 C380,330 740,240 1120,305 C1290,335 1380,295 1440,280 L1440,360 L0,360 Z"
-              fill={playerBgTheme.ribbonTealStart}
-              fillOpacity="0.14"
+            <div
+              className="qm-res-bg-anim"
+              style={{
+                position: "absolute",
+                top: "38%",
+                left: "50%",
+                width: 760,
+                height: 760,
+                borderRadius: "50%",
+                border: `1.5px dashed ${playerBgTheme.ribbonGold}`,
+                opacity: 0.26,
+                animation: "qmResOrbitReverse 60s linear infinite",
+              }}
             />
-          </svg>
+            <div
+              className="qm-res-bg-anim"
+              style={{
+                position: "absolute",
+                top: "38%",
+                left: "50%",
+                width: 640,
+                height: 640,
+                borderRadius: "50%",
+                border: `1.5px solid ${playerBgTheme.ribbonGold}`,
+                opacity: 0.24,
+                animation: "qmResPulseRing 5.5s ease-out infinite",
+              }}
+            />
+
+            {/* Floating celebratory motifs */}
+            {[
+              { glyph: "✦", top: "14%", left: "9%", size: 18, color: playerBgTheme.ribbonGold, tx: "12px", ty: "-16px", rot: "20deg", dur: "7s", delay: "0s" },
+              { glyph: "◆", top: "18%", right: "10%", size: 18, color: playerBgTheme.ribbonTealMid, tx: "-14px", ty: "14px", rot: "-22deg", dur: "8.2s", delay: "-2s" },
+              { glyph: "★", top: "46%", left: "6%", size: 17, color: playerBgTheme.ribbonGold, tx: "10px", ty: "-12px", rot: "18deg", dur: "6.8s", delay: "-1.5s" },
+              { glyph: "▲", top: "48%", right: "7%", size: 16, color: playerBgTheme.ribbonTealStart, tx: "-10px", ty: "-14px", rot: "-18deg", dur: "7.6s", delay: "-3s" },
+              { glyph: "●", bottom: "26%", left: "12%", size: 14, color: playerBgTheme.ribbonTealMid, tx: "8px", ty: "14px", rot: "12deg", dur: "6.5s", delay: "-2.2s" },
+              { glyph: "✦", bottom: "24%", right: "13%", size: 16, color: playerBgTheme.ribbonGold, tx: "-12px", ty: "-12px", rot: "-24deg", dur: "7.4s", delay: "-3.8s" },
+            ].map((item, idx) => (
+              <span
+                key={`res-motif-${idx}`}
+                className="qm-res-bg-anim"
+                style={{
+                  position: "absolute",
+                  top: item.top,
+                  bottom: item.bottom,
+                  left: item.left,
+                  right: item.right,
+                  fontSize: item.size,
+                  color: item.color,
+                  fontWeight: 900,
+                  userSelect: "none",
+                  opacity: 0.55,
+                  animation: `qmResParticleFloat ${item.dur} ${item.delay} ease-in-out infinite`,
+                  "--tx": item.tx,
+                  "--ty": item.ty,
+                  "--rot": item.rot,
+                }}
+              >
+                {item.glyph}
+              </span>
+            ))}
+
+            {/* Animated bottom celebratory horizon waves */}
+            <svg
+              viewBox="0 0 1440 360"
+              preserveAspectRatio="none"
+              className="qm-res-bg-anim"
+              style={{
+                position: "fixed",
+                bottom: 0,
+                left: "-2%",
+                width: "104%",
+                height: "36vh",
+                maxWidth: "none",
+                pointerEvents: "none",
+                animation: "qmResWaveSway 11s ease-in-out infinite",
+              }}
+            >
+              <path
+                d="M0,120 C280,250 560,290 880,240 C1140,200 1300,150 1440,70 L1440,360 L0,360 Z"
+                fill={playerBgTheme.ribbonTealMid}
+                fillOpacity="0.18"
+              />
+              <path
+                d="M0,210 C320,300 640,310 960,285 C1180,268 1330,220 1440,165 L1440,190 C1310,245 1170,295 950,310 C620,335 300,320 0,240 Z"
+                fill={playerBgTheme.ribbonGold}
+                fillOpacity="0.55"
+              />
+              <path
+                d="M0,275 C380,330 740,240 1120,305 C1290,335 1380,295 1440,280 L1440,360 L0,360 Z"
+                fill={playerBgTheme.ribbonTealStart}
+                fillOpacity="0.16"
+              />
+            </svg>
+          </div>
         )}
 
         {isTopThree && showConfetti && (
@@ -813,6 +1071,156 @@ export default function ResultPage() {
               </div>
             </motion.div>
           )}
+
+          {/* ── Interactive React Emoji Celebration Dock ── */}
+          <div
+            ref={emojiDockRef}
+            data-testid="result-emoji-dock"
+            style={{
+              position: "relative",
+              maxWidth: 460,
+              margin: "0 auto 22px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            {/* Floating emoji burst overlay */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                top: -8,
+                left: "50%",
+                transform: "translateX(-50%)",
+                width: 240,
+                height: 0,
+                pointerEvents: "none",
+                zIndex: 25,
+              }}
+            >
+              {floatingReactions.map((item) => (
+                <div
+                  key={item.id}
+                  data-testid="result-floating-emoji"
+                  style={{
+                    position: "absolute",
+                    left: `calc(50% + ${item.x}px)`,
+                    bottom: 0,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "rgba(255, 255, 255, 0.96)",
+                    border: "1px solid #CFE6EE",
+                    borderRadius: 99,
+                    padding: "4px 10px",
+                    boxShadow: "0 8px 20px rgba(1, 148, 180, 0.20)",
+                    animation: "qmResEmojiRise 1.65s ease-out forwards",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span style={{ fontSize: 20, lineHeight: 1 }}>{item.emoji}</span>
+                  {item.username && (
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: "#102A3A",
+                        maxWidth: 90,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {item.username}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="result-react-emoji-btn"
+              onClick={() => setEmojiPickerOpen((prev) => !prev)}
+              aria-expanded={emojiPickerOpen}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                background: "rgba(255, 255, 255, 0.96)",
+                border: emojiPickerOpen ? "1.5px solid #0194B4" : "1.5px solid #CFE6EE",
+                borderRadius: 99,
+                padding: "9px 18px",
+                fontSize: 13.5,
+                fontWeight: 800,
+                color: "#01738D",
+                cursor: "pointer",
+                boxShadow: emojiPickerOpen
+                  ? "0 8px 22px rgba(1, 148, 180, 0.22)"
+                  : "0 4px 14px rgba(16, 42, 58, 0.08)",
+                transition: "all 0.2s ease",
+              }}
+            >
+              <Smile size={17} color="#0194B4" strokeWidth={2.2} />
+              <span>React Emoji</span>
+              {lastEmojiSent ? (
+                <span style={{ fontSize: 16, lineHeight: 1 }}>{lastEmojiSent}</span>
+              ) : (
+                <Sparkles size={14} color="#F4BE38" strokeWidth={2.3} />
+              )}
+            </button>
+
+            <AnimatePresence>
+              {emojiPickerOpen && (
+                <motion.div
+                  data-testid="result-emoji-tray"
+                  initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.95 }}
+                  transition={{ duration: shouldReduceMotion ? 0.08 : 0.18 }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    background: "rgba(255, 255, 255, 0.98)",
+                    border: "1.5px solid #98E8DE",
+                    borderRadius: 99,
+                    padding: "8px 14px",
+                    boxShadow: "0 12px 28px rgba(1, 148, 180, 0.16)",
+                  }}
+                >
+                  {RESULT_EMOJIS.map((item, idx) => (
+                    <button
+                      key={item.emoji}
+                      type="button"
+                      data-testid={`result-emoji-option-${idx}`}
+                      aria-label={`Send ${item.label} reaction`}
+                      onClick={() => handleSendResultReaction(item.emoji)}
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: "50%",
+                        border: "1px solid #E2E8F0",
+                        background: lastEmojiSent === item.emoji ? "#E6F7FA" : "#F8FAFC",
+                        fontSize: 20,
+                        lineHeight: 1,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        transition: "transform 0.14s ease, background 0.14s ease",
+                      }}
+                    >
+                      {item.emoji}
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* ── 2 & 3. Desktop Split (Left: Leaderboard, Right: Question Review) / Mobile Toggle ── */}
           <div
@@ -1371,7 +1779,10 @@ export default function ResultPage() {
       </div>
 
       {showBackgroundPicker && (
-        <PlayerBackgroundModal onClose={() => setShowBackgroundPicker(false)} />
+        <PlayerBackgroundModal
+          sessionCode={normalizedCode}
+          onClose={() => setShowBackgroundPicker(false)}
+        />
       )}
     </>
   );

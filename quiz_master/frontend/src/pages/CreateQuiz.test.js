@@ -32,17 +32,7 @@ jest.mock("./AdminPanel", () => ({
 
 jest.mock("../components/MotionContainers", () => ({
   AnimatedCard: ({ children, className }) => <div className={className}>{children}</div>,
-  AnimatedModal: ({ children }) => <div>{children}</div>,
   AnimatedSection: ({ children, className }) => <section className={className}>{children}</section>,
-}));
-
-jest.mock("jspdf", () => ({
-  jsPDF: function MockJsPDF() {
-    this.setFontSize = jest.fn();
-    this.text = jest.fn();
-    this.splitTextToSize = jest.fn(() => []);
-    this.save = jest.fn();
-  },
 }));
 
 describe("CreateQuiz question images", () => {
@@ -210,5 +200,85 @@ describe("CreateQuiz question images", () => {
     expect(screen.getByDisplayValue("Which Python type is immutable?")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Which symbol begins a Python comment?")).toBeInTheDocument();
     expect(screen.getAllByText("Default Image")).toHaveLength(3);
+  });
+
+  test("removes sample-topic and PDF import controls while preserving AI Maths/Science generation and clean DB save", async () => {
+    render(
+      <MemoryRouter>
+        <CreateQuiz />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/Choose Sample Topic/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Import from PDF/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Or pick a topic to auto-fill 20 questions/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Template$/i)).not.toBeInTheDocument();
+
+    axios.post.mockResolvedValueOnce({
+      data: {
+        title: "Maths Quiz",
+        topic: "Maths",
+        subject: "Mathematics",
+        difficulty: "hard",
+        question_type: "MCQ",
+        count: 1,
+        source: "gemini",
+        questions: [
+          {
+            question: "What is 15% of 200?",
+            text: "What is 15% of 200?",
+            explanation: "15% of 200 equals 0.15 x 200 = 30.",
+            timer_seconds: 20,
+            choices: [
+              { text: "30", is_correct: true },
+              { text: "25", is_correct: false },
+              { text: "35", is_correct: false },
+              { text: "40", is_correct: false },
+            ],
+          },
+        ],
+      },
+    });
+
+    fireEvent.click(screen.getByTestId("empty-ai-generate-btn"));
+    expect(screen.getByRole("button", { name: "Science" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Maths" }));
+
+    fireEvent.change(screen.getByTestId("ai-subject-input"), {
+      target: { value: "Mathematics" },
+    });
+    expect(screen.getByTestId("ai-question-type-select")).toHaveValue("MCQ");
+    fireEvent.click(screen.getByRole("button", { name: "Hard" }));
+    fireEvent.click(screen.getByTestId("ai-submit-btn"));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledTimes(1);
+    });
+    const [, aiBody] = axios.post.mock.calls[0];
+    expect(aiBody).toEqual(
+      expect.objectContaining({
+        topic: "Maths",
+        subject: "Mathematics",
+        difficulty: "hard",
+        question_type: "MCQ",
+      })
+    );
+    expect(aiBody).not.toHaveProperty("gemini_api_key");
+
+    expect(
+      await screen.findByText("15% of 200 equals 0.15 x 200 = 30.")
+    ).toBeInTheDocument();
+
+    // Publish confirmed quiz and verify explanation metadata is stripped cleanly for QuizSet DB API
+    axios.post.mockResolvedValueOnce({ data: { id: 99 } });
+    fireEvent.click(screen.getByText("Save & Publish Quiz"));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledTimes(2);
+    });
+    const [, savedPayload] = axios.post.mock.calls[1];
+    expect(savedPayload.questions[0]).not.toHaveProperty("explanation");
   });
 });

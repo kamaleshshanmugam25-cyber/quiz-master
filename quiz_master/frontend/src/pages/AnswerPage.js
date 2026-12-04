@@ -9,7 +9,7 @@ import { Trophy, Zap, Target, Clock } from "lucide-react";
 import VideoLoader from "../components/VideoLoader";
 import LiveAvatar, { usePlayerAvatarMood } from "../components/LiveAvatar";
 import GameStartCountdown from "../components/GameStartCountdown";
-import { getDefaultQuestionImageSrc, resolveQuestionImageSrc } from "../utils/questionImage";
+import { isDefaultQuestionImage, resolveQuestionImageSrc } from "../utils/questionImage";
 import {
   getThemeBackgroundStyle,
   getThemeOverlayStyle,
@@ -109,7 +109,8 @@ const StarField = () => (
 
 /* ─── Shared page wrapper ─── */
 const PageWrap = ({ children, style }) => {
-  const { theme: playerBgTheme } = usePlayerBackgroundTheme();
+  const { sessionCode } = useParams();
+  const { theme: playerBgTheme } = usePlayerBackgroundTheme(null, sessionCode);
   const overlayStyle = getThemeOverlayStyle(playerBgTheme);
 
   return (
@@ -159,7 +160,7 @@ export default function AnswerPage() {
   const preloadedQuestion = location.state?.preloadedQuestion || null;
   const preloadedExpiresIn = location.state?.preloadedExpiresIn || null;
   const initialGameStart = location.state?.gameStart || null;
-  const { theme: playerBgTheme } = usePlayerBackgroundTheme();
+  const { theme: playerBgTheme } = usePlayerBackgroundTheme(null, sessionCode);
   const { mood: playerAvatarMood } = usePlayerAvatarMood();
   const [currentQuestion, setCurrentQuestion] = useState(preloadedQuestion);
   const [shuffledChoices, setShuffledChoices] = useState([]);
@@ -1492,27 +1493,40 @@ const AvatarBubble = ({ username, avatarId = 0, avatarUrl = null, size = 40 }) =
               {currentQuestion.text}
             </p>
 
-            <div style={{ marginTop: 14, textAlign: "center" }}>
-              <img
-                data-testid="player-question-image"
-                src={resolveQuestionImageSrc(currentQuestion.image)}
-                alt="Question"
-                onError={(e) => {
-                  const fallback = getDefaultQuestionImageSrc();
-                  if (e.currentTarget.src !== fallback) {
-                    e.currentTarget.src = fallback;
-                  }
-                }}
+            {!isDefaultQuestionImage(currentQuestion.image) && (
+              <div
+                data-testid="player-question-image-wrapper"
                 style={{
-                  maxWidth: "100%",
-                  maxHeight: 200,
-                  borderRadius: 10,
-                  border: "1px solid rgba(1, 148, 180, 0.18)",
-                  boxShadow: "0 6px 18px rgba(15, 23, 42, 0.10)",
-                  objectFit: "contain",
+                  marginTop: 14,
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  width: "100%",
                 }}
-              />
-            </div>
+              >
+                <img
+                  data-testid="player-question-image"
+                  src={resolveQuestionImageSrc(currentQuestion.image)}
+                  alt="Question"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                    if (e.currentTarget.parentElement) {
+                      e.currentTarget.parentElement.style.display = "none";
+                    }
+                  }}
+                  style={{
+                    display: "block",
+                    margin: "0 auto",
+                    maxWidth: "100%",
+                    maxHeight: 200,
+                    borderRadius: 10,
+                    border: "1px solid rgba(1, 148, 180, 0.18)",
+                    boxShadow: "0 6px 18px rgba(15, 23, 42, 0.10)",
+                    objectFit: "contain",
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {/* Playful Gamified Choice Cards */}

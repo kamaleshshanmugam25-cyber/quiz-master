@@ -21,8 +21,8 @@ const ALLOWED_IMAGE_TYPES = new Set([
  * Modal dialog allowing individual players to personalize their own
  * lobby, live-answer, and result screen backgrounds without touching the admin stage theme.
  */
-export default function PlayerBackgroundModal({ onClose }) {
-  const { theme, themePayload } = usePlayerBackgroundTheme();
+export default function PlayerBackgroundModal({ onClose, sessionCode = "" }) {
+  const { theme, themePayload } = usePlayerBackgroundTheme(null, sessionCode);
   const [feedback, setFeedback] = useState(null);
   const [uploading, setUploading] = useState(false);
 
@@ -34,7 +34,7 @@ export default function PlayerBackgroundModal({ onClose }) {
 
   const applyPlayerTheme = (nextPayload, message) => {
     try {
-      persistAndBroadcastPlayerTheme(nextPayload);
+      persistAndBroadcastPlayerTheme(nextPayload, sessionCode);
       if (message) {
         setFeedback({ ok: true, msg: message });
       }

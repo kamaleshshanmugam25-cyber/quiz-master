@@ -1,4 +1,5 @@
 import logging
+import os
 import traceback
 import random
 import string
@@ -6,24 +7,29 @@ import re
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import DatabaseError
-from django.db.models import Q
+from django.db import DatabaseError, transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import viewsets, status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes, parser_classes
+from rest_framework.decorators import api_view, permission_classes, parser_classes, throttle_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 from .consumers import runtime_sessions, _init_session, _question_payload
-from .ai_question_generator import generate_questions_for_topic
+from .ai_question_generator import (
+    GeminiGenerationError,
+    generate_questions_for_topic,
+    generate_questions_from_context,
+)
 from .game_start_utils import (
     COUNTDOWN_SECONDS,
     build_game_start_payload,
@@ -41,7 +47,16 @@ User = get_user_model()
 logger = logging.getLogger(__name__)
 
 
-def _participant_payload(participant):
+def _participant_payload(participant, total_questions=None):
+    correct_count = getattr(participant, 'correct_answers_count', None)
+    if correct_count is None:
+        correct_count = participant.answers.filter(correct=True).count()
+    answered_count = getattr(participant, 'answered_count_val', None)
+    if answered_count is None:
+        answered_count = participant.answers.count()
+    if total_questions is None:
+        total_questions = _session_total_questions(participant.session)
+
     return {
         "id": participant.id,
         "username": participant.username,
@@ -49,29 +64,85 @@ def _participant_payload(participant):
         "total_response_time": participant.total_response_time or 0,
         "avatar_id": participant.avatar_id or 0,
         "avatar_url": participant.avatar_url or None,
-        "correct_answers": participant.answers.filter(correct=True).count(),
-        "answered_count": participant.answers.count(),
-        "total_questions": _session_total_questions(participant.session),
+        "correct_answers": correct_count,
+        "answered_count": answered_count,
+        "total_questions": total_questions,
     }
 
 
 def _session_participants_payload(session):
+    total_questions = _session_total_questions(session)
+    participants_qs = (
+        session.participants.annotate(
+            correct_answers_count=Count('answers', filter=Q(answers__correct=True), distinct=True),
+            answered_count_val=Count('answers', distinct=True),
+        )
+        .order_by('joined_at', 'id')
+    )
     return [
-        _participant_payload(participant)
-        for participant in session.participants.all().order_by('joined_at', 'id')
+        _participant_payload(participant, total_questions=total_questions)
+        for participant in participants_qs
     ]
 
 
-# ----------------- Utility: Parse extracted PDF text into questions -----------------
+# ----------------- Utility: Extract text and parse PDF questions -----------------
+def _extract_text_from_pdf(uploaded) -> str:
+    if hasattr(uploaded, 'seek'):
+        try:
+            uploaded.seek(0)
+        except Exception:
+            pass
+
+    reader_cls = None
+    try:
+        from pypdf import PdfReader as _PypdfReader
+        reader_cls = _PypdfReader
+    except ImportError:
+        from PyPDF2 import PdfReader as _PyPDF2Reader
+        reader_cls = _PyPDF2Reader
+
+    reader = reader_cls(uploaded)
+    parts = []
+    for page in reader.pages:
+        try:
+            parts.append(page.extract_text() or "")
+        except Exception:
+            continue
+    return "\n".join(parts)
+
+
+def _finalize_parsed_question(item):
+    choices = []
+    has_correct = False
+    for c in item.get("choices", []):
+        is_corr = bool(c.get("is_correct"))
+        if is_corr:
+            has_correct = True
+        choices.append({
+            "text": str(c.get("text") or "").strip(),
+            "is_correct": is_corr,
+        })
+    if choices and not has_correct:
+        choices[0]["is_correct"] = True
+    return {
+        "text": item["text"],
+        "timer_seconds": item.get("timer_seconds", 20),
+        "image": resolve_question_image(item.get("image")),
+        "choices": choices,
+    }
+
+
 def _parse_text_to_questions(raw_text: str):
     lines = [l.strip() for l in raw_text.splitlines()]
-    question_pattern = re.compile(r"^\s*Q?(\d{1,3})[\.\)]\s+(.*)", re.IGNORECASE)
-    option_pattern = re.compile(r"^\s*([A-Da-d])[\.\)]\s+(.*)")
-    answer_pattern = re.compile(r"^\s*Answer:\s*([A-Da-d])\s*$", re.IGNORECASE)
+    question_pattern = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})[\.\)\:]\s+(.*)", re.IGNORECASE)
+    option_pattern = re.compile(r"^\s*\(?([A-Da-d])\)?[\.\)\:]\s+(.*)")
+    answer_pattern = re.compile(
+        r"^\s*(?:Correct\s+Answer|Answer|Ans)\s*[:\-]\s*\(?([A-Da-d])\)?(?:[\.\)\:\s].*)?$",
+        re.IGNORECASE,
+    )
 
     questions = []
     current = None
-    correct_answer = None
 
     for line in lines:
         if not line:
@@ -88,35 +159,40 @@ def _parse_text_to_questions(raw_text: str):
         qmatch = question_pattern.match(line)
         if qmatch:
             if current is not None and current.get("text") and len(current.get("choices", [])) >= 2:
-                questions.append(current)
+                questions.append(_finalize_parsed_question(current))
             current = {
                 "text": qmatch.group(2).strip(),
                 "timer_seconds": 20,
                 "image": DEFAULT_QUESTION_IMAGE,
                 "choices": []
             }
-            correct_answer = None
             continue
 
         omatch = option_pattern.match(line)
         if omatch and current is not None:
-            opt_text = omatch.group(2).strip()
+            raw_opt = omatch.group(2).strip()
+            marked_correct = False
+            if raw_opt.endswith("*"):
+                raw_opt = raw_opt[:-1].strip()
+                marked_correct = True
             choice_letter = omatch.group(1).upper()
             current["choices"].append({
-                "text": opt_text,
-                "is_correct": False,
+                "text": raw_opt,
+                "is_correct": marked_correct,
                 "letter": choice_letter
             })
             continue
 
-        if current is not None and not option_pattern.match(line) and not answer_pattern.match(line):
-            if current.get("text"):
+        if current is not None:
+            if current.get("choices"):
+                current["choices"][-1]["text"] += " " + line
+            elif current.get("text"):
                 current["text"] += " " + line
             else:
                 current["text"] = line
 
     if current is not None and current.get("text") and len(current.get("choices", [])) >= 2:
-        questions.append(current)
+        questions.append(_finalize_parsed_question(current))
 
     return questions
 
@@ -125,9 +201,9 @@ def _parse_text_to_questions(raw_text: str):
 def _guess_title_from_text(raw_text: str) -> str:
     try:
         lines = [l.strip() for l in raw_text.splitlines()]
-        question_pattern = re.compile(r"^\s*(Q?\d{1,3}[\).])\s+", re.IGNORECASE)
-        option_pattern = re.compile(r"^\s*[A-Da-d][\).]\s+")
-        answer_pattern = re.compile(r"^\s*Answer:\s*[A-Da-d]\s*$", re.IGNORECASE)
+        question_pattern = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?\d{1,3}[\)\.:]\s+", re.IGNORECASE)
+        option_pattern = re.compile(r"^\s*\(?[A-Da-d]\)?[\)\.:]\s+")
+        answer_pattern = re.compile(r"^\s*(?:Correct\s+Answer|Answer|Ans)\s*[:\-]\s*\(?[A-Da-d]\)?", re.IGNORECASE)
         for line in lines:
             if not line:
                 continue
@@ -308,7 +384,7 @@ def validate_pin(request, code):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def join_session(request, code):
-    username = request.data.get('username')
+    username = str(request.data.get('username') or '').strip()
     avatar_id = request.data.get('avatar_id', 0)
     if not username:
         return Response({"error": "Username is required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -316,20 +392,30 @@ def join_session(request, code):
     code = code.strip().upper()
 
     try:
-        session = QuizSession.objects.get(code=code, finished=False)
+        with transaction.atomic():
+            session = QuizSession.objects.get(code=code, finished=False)
 
-        if session.started:
-            existing_participant = Participant.objects.filter(session=session, username=username).first()
+            if session.started:
+                existing_participant = Participant.objects.filter(
+                    session=session, username__iexact=username
+                ).first()
+                if existing_participant:
+                    return Response({"error": "You were already in the game session"}, status=status.HTTP_409_CONFLICT)
+                return Response(
+                    {"error": "The quiz has already started. New participants cannot join."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            existing_participant = Participant.objects.filter(
+                session=session, username__iexact=username
+            ).first()
             if existing_participant:
-                return Response({"error": "You were already in the game session"}, status=status.HTTP_409_CONFLICT)
-            else:
-                return Response({"error": "The quiz has already started. New participants cannot join."}, status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"error": "Username is already taken, please choose another."},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
-        existing_participant = Participant.objects.filter(session=session, username=username).first()
-        if existing_participant:
-            return Response({"error": "Username is already taken, please choose another."}, status=status.HTTP_409_CONFLICT)
-
-        participant = Participant.objects.create(session=session, username=username, avatar_id=avatar_id)
+            participant = Participant.objects.create(session=session, username=username, avatar_id=avatar_id)
 
         try:
             request.session['active_game_pin'] = session.code
@@ -345,13 +431,14 @@ def join_session(request, code):
             channel_layer = get_channel_layer()
             payload = {
                 "type": "participant_join",
-                "participant": _participant_payload(participant),
+                "participant": _participant_payload(participant, total_questions=_session_total_questions(session)),
             }
             async_to_sync(channel_layer.group_send)(f"quiz_{session.code}", {"type": "send_json", "payload": payload})
+            participants_list = _session_participants_payload(session)
             payload = {
                 "type": "lobby_update",
-                "participants": _session_participants_payload(session),
-                "count": session.participants.count(),
+                "participants": participants_list,
+                "count": len(participants_list),
             }
             async_to_sync(channel_layer.group_send)(f"quiz_{session.code}", {"type": "send_json", "payload": payload})
         except Exception:
@@ -389,8 +476,19 @@ def check_username_availability(request, code, username):
 def session_participants(request, code):
     try:
         session = QuizSession.objects.get(code=code)
-        participants = session.participants.all()
-        serializer = ParticipantSerializer(participants, many=True)
+        total_questions = _session_total_questions(session)
+        participants = (
+            session.participants.annotate(
+                correct_answers_count=Count('answers', filter=Q(answers__correct=True), distinct=True),
+                answered_count_val=Count('answers', distinct=True),
+            )
+            .order_by('joined_at', 'id')
+        )
+        serializer = ParticipantSerializer(
+            participants,
+            many=True,
+            context={'total_questions': total_questions},
+        )
         return Response(serializer.data)
     except QuizSession.DoesNotExist:
         return Response({"error": "Invalid session code"}, status=status.HTTP_404_NOT_FOUND)
@@ -876,14 +974,10 @@ def admin_login(request):
         return Response({'error': 'username/email and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        candidates = User.objects.filter(
-            Q(username__icontains=identifier) | Q(email__icontains=identifier),
+        user = User.objects.filter(
+            Q(username__iexact=identifier) | Q(email__iexact=identifier),
             is_staff=True
-        )
-        user = next(
-            (u for u in candidates if u.username.lower() == identifier.lower() or u.email.lower() == identifier.lower()),
-            None
-        )
+        ).first()
         if not user:
             logger.warning("admin_login failed: user not found identifier=%s", identifier)
             return Response({'error': 'invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
@@ -953,15 +1047,7 @@ def upload_pdf(request):
 
     try:
         try:
-            from PyPDF2 import PdfReader
-            reader = PdfReader(uploaded)
-            parts = []
-            for page in reader.pages:
-                try:
-                    parts.append(page.extract_text() or "")
-                except Exception:
-                    continue
-            extracted_text = "\n".join(parts)
+            extracted_text = _extract_text_from_pdf(uploaded)
         except Exception as e:
             return Response({"error": f"Failed to parse PDF: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -969,11 +1055,23 @@ def upload_pdf(request):
             return Response({"error": "No extractable text found in PDF"}, status=status.HTTP_400_BAD_REQUEST)
 
         questions = _parse_text_to_questions(extracted_text)
+        source = "pdf-parser"
+        if not questions:
+            ai_extracted = generate_questions_from_context(
+                extracted_text,
+                count=8,
+                timer_seconds=20,
+            )
+            if ai_extracted:
+                questions = ai_extracted
+                source = "gemini-pdf"
+
         guessed_title = _guess_title_from_text(extracted_text) or (uploaded.name.rsplit('.', 1)[0] if getattr(uploaded, 'name', None) else "")
         return Response({
             "questions": questions,
             "count": len(questions),
-            "title": guessed_title
+            "title": guessed_title,
+            "source": source,
         })
     except Exception as e:
         return Response({"error": f"Server error processing PDF: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1002,15 +1100,7 @@ def auto_create_questions_from_pdf(request):
 
     try:
         try:
-            from PyPDF2 import PdfReader
-            reader = PdfReader(uploaded)
-            parts = []
-            for page in reader.pages:
-                try:
-                    parts.append(page.extract_text() or "")
-                except Exception:
-                    continue
-            extracted_text = "\n".join(parts)
+            extracted_text = _extract_text_from_pdf(uploaded)
         except Exception as e:
             return Response({"error": f"Failed to parse PDF: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1374,21 +1464,56 @@ def upload_background_image(request):
     return Response({"url": media_url}, status=status.HTTP_201_CREATED)
 
 
+class AIGenerateRateThrottle(UserRateThrottle):
+    rate = os.getenv('DRF_THROTTLE_AI_GENERATE', '30/hour')
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([AIGenerateRateThrottle])
 def ai_generate_questions(request):
-    topic = str(request.data.get('topic') or '').strip()
-    if not topic:
-        return Response({"error": "Please provide a quiz topic."}, status=status.HTTP_400_BAD_REQUEST)
+    topic = " ".join(str(request.data.get('topic') or '').split()).strip()
+    if len(topic) < 2 or len(topic) > 120:
+        return Response(
+            {"error": "Please provide a valid quiz topic (2–120 characters)."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    subject = " ".join(str(request.data.get('subject') or topic).split()).strip()
+    if len(subject) > 100:
+        return Response(
+            {"error": "Subject must be 100 characters or fewer."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     raw_count = request.data.get('count', 5)
     try:
         count = int(raw_count)
     except (TypeError, ValueError):
-        return Response({"error": "Question count must be a whole number between 1 and 30."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"error": "Question count must be a whole number between 1 and 30."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     if count < 1 or count > 30:
-        return Response({"error": "Please request between 1 and 30 questions."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"error": "Please request between 1 and 30 questions."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    difficulty = str(request.data.get('difficulty') or 'medium').strip().lower()
+    if difficulty not in {'easy', 'medium', 'hard', 'mixed'}:
+        return Response(
+            {"error": "Difficulty must be Easy, Medium, Hard, or Mixed."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    question_type = str(request.data.get('question_type') or 'MCQ').strip().upper()
+    if question_type != 'MCQ':
+        return Response(
+            {"error": "Only MCQ question type is currently supported."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     raw_timer = request.data.get('timer_seconds', 20)
     try:
@@ -1396,11 +1521,18 @@ def ai_generate_questions(request):
     except (TypeError, ValueError):
         timer_seconds = 20
 
-    difficulty = str(request.data.get('difficulty') or 'mixed').strip().lower()
-    result = generate_questions_for_topic(
-        topic=topic,
-        count=count,
-        difficulty=difficulty,
-        timer_seconds=timer_seconds,
-    )
-    return Response(result, status=status.HTTP_200_OK)
+    try:
+        result = generate_questions_for_topic(
+            topic=topic,
+            count=count,
+            difficulty=difficulty,
+            timer_seconds=timer_seconds,
+            subject=subject,
+            question_type=question_type,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+    except GeminiGenerationError as exc:
+        return Response(
+            {"error": exc.message, "code": exc.error_code},
+            status=exc.status_code,
+        )

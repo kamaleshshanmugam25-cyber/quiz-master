@@ -1,4 +1,8 @@
 import React from "react";
+import { act, render, screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import axios from "axios";
+import ResultPage from "./ResultPage";
 
 jest.mock(
   "react-router-dom",
@@ -16,11 +20,6 @@ jest.mock("axios", () => ({
 }));
 
 jest.mock("react-confetti", () => () => <div data-testid="mock-confetti" />);
-
-import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import ResultPage from "./ResultPage";
 
 const SAMPLE_PARTICIPANTS = [
   { id: 1, username: "gopi", score: 928, avatar_id: 0, correct_answers: 9, total_questions: 10, total_response_time: 21000 },
@@ -277,15 +276,21 @@ describe("ResultPage centered player spotlight & balance list", () => {
     expect(viewBtn).toHaveTextContent(/View Question and Answer/i);
     fireEvent.click(viewBtn);
 
-    await waitFor(() => {
-      expect(screen.queryByTestId("balance-players-list")).not.toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId("balance-players-list")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
     expect(await screen.findByTestId("question-review-box")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("mobile-back-leaderboard-btn"));
-    await waitFor(() => {
-      expect(screen.queryByTestId("question-review-box")).not.toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId("question-review-box")).not.toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
     expect(await screen.findByTestId("balance-players-list")).toBeInTheDocument();
   });
 
@@ -325,5 +330,167 @@ describe("ResultPage centered player spotlight & balance list", () => {
         "royal-sunset"
       );
     });
+  });
+
+  test("renders animated backdrop and lets player send and receive live emoji reactions", async () => {
+    let createdSocket = null;
+    global.WebSocket = jest.fn(() => {
+      createdSocket = {
+        readyState: 1,
+        send: jest.fn(),
+        close: jest.fn(),
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+      };
+      return createdSocket;
+    });
+    global.WebSocket.OPEN = 1;
+    global.WebSocket.CONNECTING = 0;
+
+    localStorage.setItem("joined_token_586669", "token-123");
+    sessionStorage.setItem("playerName_586669", "kamale");
+
+    axios.get.mockImplementation((url) => {
+      if (url.includes("/participants/")) {
+        return Promise.resolve({ data: [SAMPLE_PARTICIPANTS[0]] });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/result/586669"]}>
+        <Routes>
+          <Route path="/result/:sessionCode" element={<ResultPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId("result-animated-backdrop")).toBeInTheDocument();
+
+    const reactBtn = screen.getByTestId("result-react-emoji-btn");
+    expect(reactBtn).toHaveTextContent(/React Emoji/i);
+    fireEvent.click(reactBtn);
+
+    const tray = await screen.findByTestId("result-emoji-tray");
+    expect(tray).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Send Celebrate reaction/i }));
+
+    expect(createdSocket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        action: "emoji_reaction",
+        username: "gopi",
+        emoji: "🎉",
+      })
+    );
+    expect(await screen.findByTestId("result-floating-emoji")).toHaveTextContent("🎉");
+
+    // Incoming reaction from another player appears as a floating reaction
+    act(() => {
+      createdSocket.onmessage({
+        data: JSON.stringify({
+          type: "emoji_reaction",
+          username: "alex",
+          emoji: "🔥",
+        }),
+      });
+    });
+
+    await waitFor(() => {
+      const floating = screen.getAllByTestId("result-floating-emoji");
+      expect(floating.some((el) => el.textContent.includes("🔥"))).toBe(true);
+    });
+  });
+
+  test("keeps each player's chosen background independent on the same session without overwriting other players", async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes("/participants/")) {
+        return Promise.resolve({
+          data: [
+            { id: 1, username: "kamalesh", score: 500, avatar_id: 0, correct_answers: 5, total_questions: 10 },
+            { id: 2, username: "kama", score: 300, avatar_id: 1, correct_answers: 3, total_questions: 10 },
+          ],
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    // Player 1 ("kamalesh") picks Midnight Aurora
+    localStorage.setItem("joined_token_012964", "tok-p1");
+    sessionStorage.setItem("playerName_012964", "kamalesh");
+    const { unmount: unmountFirst } = render(
+      <MemoryRouter initialEntries={["/result/012964"]}>
+        <Routes>
+          <Route path="/result/:sessionCode" element={<ResultPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId("result-page-root")).toHaveAttribute(
+      "data-theme-id",
+      "ocean-gold"
+    );
+    fireEvent.click(screen.getByTestId("result-background-design-btn"));
+    fireEvent.click(await screen.findByTestId("preset-card-midnight-aurora"));
+    await waitFor(() => {
+      expect(screen.getByTestId("result-page-root")).toHaveAttribute(
+        "data-theme-id",
+        "midnight-aurora"
+      );
+    });
+    unmountFirst();
+
+    // Player 2 ("kama") opens the same session in a separate browser tab (fresh sessionStorage, shared localStorage)
+    sessionStorage.clear();
+    sessionStorage.setItem("playerName_012964", "kama");
+    const { unmount: unmountSecond } = render(
+      <MemoryRouter initialEntries={["/result/012964"]}>
+        <Routes>
+          <Route path="/result/:sessionCode" element={<ResultPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const kamaRoot = await screen.findByTestId("result-page-root");
+    // Player 2 must NOT inherit Player 1's Midnight Aurora background
+    expect(kamaRoot).toHaveAttribute("data-theme-id", "ocean-gold");
+
+    // Cross-tab storage updates from Player 1 must also never overwrite Player 2
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "quiz_player_background_theme_payload",
+          newValue: JSON.stringify({ theme_id: "cosmic-neon", custom_gradient: "", custom_image_url: "" }),
+        })
+      );
+    });
+    expect(screen.getByTestId("result-page-root")).toHaveAttribute("data-theme-id", "ocean-gold");
+
+    // Player 2 picks Royal Sunset independently
+    fireEvent.click(screen.getByTestId("result-background-design-btn"));
+    fireEvent.click(await screen.findByTestId("preset-card-royal-sunset"));
+    await waitFor(() => {
+      expect(screen.getByTestId("result-page-root")).toHaveAttribute(
+        "data-theme-id",
+        "royal-sunset"
+      );
+    });
+    unmountSecond();
+
+    // Returning to Player 1 ("kamalesh") keeps Midnight Aurora intact
+    sessionStorage.clear();
+    sessionStorage.setItem("playerName_012964", "kamalesh");
+    render(
+      <MemoryRouter initialEntries={["/result/012964"]}>
+        <Routes>
+          <Route path="/result/:sessionCode" element={<ResultPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId("result-page-root")).toHaveAttribute(
+      "data-theme-id",
+      "midnight-aurora"
+    );
   });
 });

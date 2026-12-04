@@ -18,7 +18,7 @@ import {
 import { FlyingEmojiContainer } from "../components/FlyingEmoji";
 import LiveAvatar from "../components/LiveAvatar";
 import GameStartCountdown from "../components/GameStartCountdown";
-import { getDefaultQuestionImageSrc, resolveQuestionImageSrc } from "../utils/questionImage";
+import { isDefaultQuestionImage, resolveQuestionImageSrc } from "../utils/questionImage";
 import {
   getThemeBackgroundStyle,
   getThemeOverlayStyle,
@@ -2479,27 +2479,29 @@ const renderFinalPodium = () => {
                 }}>
                   <Target size={13} color="#0194B4" /> <span>SELECT YOUR ANSWER</span>
                 </div>
-                <div style={{ marginBottom: 18, display: "flex", justifyContent: "center" }}>
-                  <img
-                    data-testid="live-question-image"
-                    src={resolveQuestionImageSrc(currentQuestion.image)}
-                    alt="Question visual"
-                    onError={(e) => {
-                      const fallback = getDefaultQuestionImageSrc();
-                      if (e.currentTarget.src !== fallback) {
-                        e.currentTarget.src = fallback;
-                      }
-                    }}
-                    style={{
-                      maxWidth: "100%",
-                      maxHeight: 190,
-                      borderRadius: 14,
-                      objectFit: "contain",
-                      border: "1px solid rgba(1, 148, 180, 0.18)",
-                      boxShadow: "0 6px 18px rgba(15, 23, 42, 0.08)",
-                    }}
-                  />
-                </div>
+                {!isDefaultQuestionImage(currentQuestion.image) && (
+                  <div style={{ marginBottom: 18, display: "flex", justifyContent: "center" }}>
+                    <img
+                      data-testid="live-question-image"
+                      src={resolveQuestionImageSrc(currentQuestion.image)}
+                      alt="Question visual"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                        if (e.currentTarget.parentElement) {
+                          e.currentTarget.parentElement.style.display = "none";
+                        }
+                      }}
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: 190,
+                        borderRadius: 14,
+                        objectFit: "contain",
+                        border: "1px solid rgba(1, 148, 180, 0.18)",
+                        boxShadow: "0 6px 18px rgba(15, 23, 42, 0.08)",
+                      }}
+                    />
+                  </div>
+                )}
                 <h2
                   style={{
                     color: "#172B3A",

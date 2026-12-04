@@ -321,6 +321,62 @@ export function getThemeOverlayStyle(theme) {
   };
 }
 
+function getActiveSessionCode(explicitSessionCode = "") {
+  const explicit = String(explicitSessionCode || "").trim().toUpperCase();
+  if (explicit) return explicit;
+  if (typeof window === "undefined") return "";
+  const match = String(window.location?.pathname || "").match(
+    /\/(?:lobby|answer|result)\/([^/?#]+)/i
+  );
+  if (match && match[1]) {
+    try {
+      return decodeURIComponent(match[1]).trim().toUpperCase();
+    } catch {
+      return match[1].trim().toUpperCase();
+    }
+  }
+  try {
+    const sid = sessionStorage.getItem("sessionId");
+    if (sid) return String(sid).trim().toUpperCase();
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i) || "";
+      if (key.startsWith("playerName_") && key.length > "playerName_".length) {
+        return key.slice("playerName_".length).trim().toUpperCase();
+      }
+    }
+  } catch {}
+  return "";
+}
+
+export function getActivePlayerThemeKey(explicitSessionCode = "") {
+  if (typeof window === "undefined") return "";
+  try {
+    const code = getActiveSessionCode(explicitSessionCode);
+    const scopedName = code ? sessionStorage.getItem(`playerName_${code}`) : "";
+    const rawName = scopedName || sessionStorage.getItem("playerName") || "";
+    const normalizedName = rawName.trim().toLowerCase();
+    if (code && normalizedName && normalizedName !== "guest") {
+      return `${code}::${normalizedName}`;
+    }
+    if (normalizedName && normalizedName !== "guest") {
+      return `player::${normalizedName}`;
+    }
+    let tabId = sessionStorage.getItem("quiz_player_tab_id");
+    if (!tabId) {
+      tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem("quiz_player_tab_id", tabId);
+    }
+    return `tab::${tabId}`;
+  } catch {
+    return "";
+  }
+}
+
+export function getPlayerThemeStorageKey(playerKey = getActivePlayerThemeKey()) {
+  if (!playerKey) return PLAYER_THEME_STORAGE_KEY;
+  return `${PLAYER_THEME_STORAGE_KEY}__${playerKey.replace(/[^a-z0-9:_-]/gi, "_")}`;
+}
+
 function normalizeThemePayload(payload) {
   return {
     theme_id: payload?.theme_id || "ocean-gold",
@@ -352,13 +408,15 @@ function persistThemeByChannel(payload, { storageKey, eventName, channelName }) 
     window.dispatchEvent(new CustomEvent(eventName, { detail: normalized }));
   } catch {}
 
-  try {
-    if (typeof BroadcastChannel !== "undefined") {
-      const bc = new BroadcastChannel(channelName);
-      bc.postMessage({ type: "theme_update", theme: normalized });
-      bc.close();
-    }
-  } catch {}
+  if (channelName) {
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        const bc = new BroadcastChannel(channelName);
+        bc.postMessage({ type: "theme_update", theme: normalized });
+        bc.close();
+      }
+    } catch {}
+  }
 
   return normalized;
 }
@@ -375,16 +433,75 @@ export function persistAndBroadcastTheme(payload) {
   });
 }
 
-export function readStoredPlayerBackgroundTheme() {
-  return readStoredThemeByKey(PLAYER_THEME_STORAGE_KEY);
+export function readStoredPlayerBackgroundTheme(explicitSessionCode = "") {
+  const playerKey = getActivePlayerThemeKey(explicitSessionCode);
+  const scopedKey = getPlayerThemeStorageKey(playerKey);
+
+  try {
+    const sessionRaw = sessionStorage.getItem(scopedKey);
+    if (sessionRaw) {
+      const parsed = JSON.parse(sessionRaw);
+      if (parsed && typeof parsed === "object" && parsed.theme_id) {
+        return parsed;
+      }
+    }
+  } catch {}
+
+  try {
+    const scopedLocalRaw = localStorage.getItem(scopedKey);
+    if (scopedLocalRaw) {
+      const parsed = JSON.parse(scopedLocalRaw);
+      if (parsed && typeof parsed === "object" && parsed.theme_id) {
+        return parsed;
+      }
+    }
+  } catch {}
+
+  try {
+    const sharedRaw = localStorage.getItem(PLAYER_THEME_STORAGE_KEY);
+    if (sharedRaw) {
+      const parsed = JSON.parse(sharedRaw);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed.theme_id &&
+        (!parsed.player_key || parsed.player_key === playerKey)
+      ) {
+        return parsed;
+      }
+    }
+  } catch {}
+
+  return DEFAULT_THEME_PAYLOAD;
 }
 
-export function persistAndBroadcastPlayerTheme(payload) {
-  return persistThemeByChannel(payload, {
-    storageKey: PLAYER_THEME_STORAGE_KEY,
-    eventName: PLAYER_THEME_EVENT_NAME,
-    channelName: PLAYER_THEME_CHANNEL_NAME,
-  });
+export function persistAndBroadcastPlayerTheme(payload, explicitSessionCode = "") {
+  const playerKey = getActivePlayerThemeKey(explicitSessionCode);
+  const scopedKey = getPlayerThemeStorageKey(playerKey);
+  const normalized = {
+    ...normalizeThemePayload(payload),
+    ...(playerKey ? { player_key: playerKey } : {}),
+  };
+
+  try {
+    sessionStorage.setItem(scopedKey, JSON.stringify(normalized));
+  } catch {}
+
+  try {
+    localStorage.setItem(scopedKey, JSON.stringify(normalized));
+  } catch {}
+
+  try {
+    localStorage.setItem(PLAYER_THEME_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {}
+
+  try {
+    window.dispatchEvent(
+      new CustomEvent(PLAYER_THEME_EVENT_NAME, { detail: normalized })
+    );
+  } catch {}
+
+  return normalized;
 }
 
 function useSyncedTheme({
@@ -392,25 +509,38 @@ function useSyncedTheme({
   eventName,
   channelName,
   fetchRemote = false,
+  syncAcrossTabs = true,
+  isPlayerScoped = false,
+  sessionCode = "",
   overridePayload = null,
 }) {
   const [themePayload, setThemePayload] = useState(() =>
-    readStoredThemeByKey(storageKey)
+    isPlayerScoped
+      ? readStoredPlayerBackgroundTheme(sessionCode)
+      : readStoredThemeByKey(storageKey)
   );
 
   const applyThemePayload = useCallback(
     (next) => {
       if (!next || typeof next !== "object") return;
       setThemePayload(next);
+      if (isPlayerScoped) {
+        persistAndBroadcastPlayerTheme(next, sessionCode);
+        return;
+      }
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {}
     },
-    [storageKey]
+    [storageKey, isPlayerScoped, sessionCode]
   );
 
   useEffect(() => {
     if (overridePayload) return undefined;
+
+    if (isPlayerScoped) {
+      setThemePayload(readStoredPlayerBackgroundTheme(sessionCode));
+    }
 
     let active = true;
     const refreshFromApi = () => {
@@ -434,10 +564,17 @@ function useSyncedTheme({
 
     const onCustomEvent = (ev) => {
       if (ev?.detail?.theme_id) {
-        applyThemePayload(ev.detail);
+        if (isPlayerScoped) {
+          const activeKey = getActivePlayerThemeKey(sessionCode);
+          if (ev.detail.player_key && activeKey && ev.detail.player_key !== activeKey) {
+            return;
+          }
+        }
+        setThemePayload(ev.detail);
       }
     };
     const onStorage = (ev) => {
+      if (!syncAcrossTabs) return;
       if (ev.key === storageKey && ev.newValue) {
         try {
           const parsed = JSON.parse(ev.newValue);
@@ -457,7 +594,9 @@ function useSyncedTheme({
     };
 
     window.addEventListener(eventName, onCustomEvent);
-    window.addEventListener("storage", onStorage);
+    if (syncAcrossTabs) {
+      window.addEventListener("storage", onStorage);
+    }
     if (fetchRemote) {
       window.addEventListener("focus", refreshFromApi);
       document.addEventListener("visibilitychange", onVisibility);
@@ -472,22 +611,26 @@ function useSyncedTheme({
       : null;
 
     let bc = null;
-    try {
-      if (typeof BroadcastChannel !== "undefined") {
-        bc = new BroadcastChannel(channelName);
-        bc.onmessage = (ev) => {
-          if (ev?.data?.type === "theme_update" && ev?.data?.theme) {
-            applyThemePayload(ev.data.theme);
-          }
-        };
-      }
-    } catch {}
+    if (syncAcrossTabs && channelName) {
+      try {
+        if (typeof BroadcastChannel !== "undefined") {
+          bc = new BroadcastChannel(channelName);
+          bc.onmessage = (ev) => {
+            if (ev?.data?.type === "theme_update" && ev?.data?.theme) {
+              applyThemePayload(ev.data.theme);
+            }
+          };
+        }
+      } catch {}
+    }
 
     return () => {
       active = false;
       if (pollTimer) clearInterval(pollTimer);
       window.removeEventListener(eventName, onCustomEvent);
-      window.removeEventListener("storage", onStorage);
+      if (syncAcrossTabs) {
+        window.removeEventListener("storage", onStorage);
+      }
       if (fetchRemote) {
         window.removeEventListener("focus", refreshFromApi);
         document.removeEventListener("visibilitychange", onVisibility);
@@ -496,7 +639,17 @@ function useSyncedTheme({
         bc?.close();
       } catch {}
     };
-  }, [storageKey, eventName, channelName, fetchRemote, overridePayload, applyThemePayload]);
+  }, [
+    storageKey,
+    eventName,
+    channelName,
+    fetchRemote,
+    syncAcrossTabs,
+    isPlayerScoped,
+    sessionCode,
+    overridePayload,
+    applyThemePayload,
+  ]);
 
   const effectivePayload = overridePayload || themePayload;
   const theme = useMemo(
@@ -513,16 +666,22 @@ export function useBackgroundTheme(overridePayload = null) {
     eventName: THEME_EVENT_NAME,
     channelName: THEME_CHANNEL_NAME,
     fetchRemote: true,
+    syncAcrossTabs: true,
+    isPlayerScoped: false,
+    sessionCode: "",
     overridePayload,
   });
 }
 
-export function usePlayerBackgroundTheme(overridePayload = null) {
+export function usePlayerBackgroundTheme(overridePayload = null, sessionCode = "") {
   return useSyncedTheme({
     storageKey: PLAYER_THEME_STORAGE_KEY,
     eventName: PLAYER_THEME_EVENT_NAME,
-    channelName: PLAYER_THEME_CHANNEL_NAME,
+    channelName: null,
     fetchRemote: false,
+    syncAcrossTabs: false,
+    isPlayerScoped: true,
+    sessionCode,
     overridePayload,
   });
 }

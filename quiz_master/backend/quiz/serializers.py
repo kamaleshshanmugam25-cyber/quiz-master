@@ -131,12 +131,20 @@ class ParticipantSerializer(serializers.ModelSerializer):
         return None
 
     def get_correct_answers(self, obj):
+        annotated = getattr(obj, 'correct_answers_count', None)
+        if annotated is not None:
+            return annotated
         return obj.answers.filter(correct=True).count()
 
     def get_answered_count(self, obj):
+        annotated = getattr(obj, 'answered_count_val', None)
+        if annotated is not None:
+            return annotated
         return obj.answers.count()
 
     def get_total_questions(self, obj):
+        if 'total_questions' in self.context:
+            return self.context['total_questions']
         return _session_total_questions(obj.session)
 
 

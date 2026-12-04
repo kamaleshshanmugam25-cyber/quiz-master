@@ -1,9 +1,14 @@
 import asyncio
+import json
+import urllib.error
 from datetime import timedelta
+from io import BytesIO
+from unittest.mock import MagicMock, patch
 from asgiref.sync import async_to_sync, sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
@@ -12,7 +17,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from .consumers import runtime_sessions
-from .models import BackgroundSetting, Choice, Participant, Question, QuizSession, QuizSet, SessionQuizSet
+from .models import AnswerRecord, BackgroundSetting, Choice, Participant, Question, QuizSession, QuizSet, SessionQuizSet
 from .question_image_utils import DEFAULT_QUESTION_IMAGE
 from .routing import websocket_urlpatterns
 
@@ -264,6 +269,7 @@ class QuestionImageAPITests(TestCase):
 
 class AIGenerateQuestionsAPITests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.admin_user = User.objects.create_user(
             username='ai_admin',
@@ -273,45 +279,31 @@ class AIGenerateQuestionsAPITests(TestCase):
         )
         self.admin_token = Token.objects.create(user=self.admin_user)
 
+    def tearDown(self):
+        cache.clear()
+
+    def _gemini_response(self, questions_payload):
+        body = {
+            "candidates": [{
+                "content": {
+                    "parts": [{
+                        "text": json.dumps({"questions": questions_payload})
+                    }]
+                }
+            }]
+        }
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps(body).encode('utf-8')
+        mock_resp.__enter__.return_value = mock_resp
+        return mock_resp
+
     def test_ai_generate_requires_authentication(self):
         res = self.client.post('/api/quiz/ai-generate/', {'topic': 'Python', 'count': 5}, format='json')
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_generates_exact_count_for_python_topic(self):
+    def test_validates_inputs_and_missing_key(self):
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.admin_token.key}')
-        res = self.client.post(
-            '/api/quiz/ai-generate/',
-            {'topic': 'Python', 'count': 7, 'difficulty': 'mixed', 'timer_seconds': 30},
-            format='json',
-        )
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertEqual(res.data['title'], 'Python Quiz')
-        self.assertEqual(res.data['count'], 7)
-        questions = res.data['questions']
-        self.assertEqual(len(questions), 7)
-        for q in questions:
-            self.assertTrue(q['text'])
-            self.assertEqual(q['timer_seconds'], 30)
-            self.assertEqual(q['image'], DEFAULT_QUESTION_IMAGE)
-            self.assertEqual(len(q['choices']), 4)
-            correct_count = sum(1 for c in q['choices'] if c['is_correct'])
-            self.assertEqual(correct_count, 1)
 
-    def test_generates_exact_count_for_custom_topic(self):
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.admin_token.key}')
-        res = self.client.post(
-            '/api/quiz/ai-generate/',
-            {'topic': 'Kubernetes Microservices', 'count': 6},
-            format='json',
-        )
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertEqual(res.data['count'], 6)
-        texts = [q['text'] for q in res.data['questions']]
-        self.assertEqual(len(set(texts)), 6)
-        self.assertTrue(all('Kubernetes Microservices' in t for t in texts))
-
-    def test_validates_topic_and_count_bounds(self):
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.admin_token.key}')
         empty_topic = self.client.post('/api/quiz/ai-generate/', {'topic': '   ', 'count': 5}, format='json')
         self.assertEqual(empty_topic.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -320,6 +312,218 @@ class AIGenerateQuestionsAPITests(TestCase):
 
         too_many = self.client.post('/api/quiz/ai-generate/', {'topic': 'Python', 'count': 31}, format='json')
         self.assertEqual(too_many.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_type = self.client.post(
+            '/api/quiz/ai-generate/',
+            {'topic': 'Python', 'count': 5, 'question_type': 'ESSAY'},
+            format='json',
+        )
+        self.assertEqual(bad_type.status_code, status.HTTP_400_BAD_REQUEST)
+
+        with patch.dict('os.environ', {'GEMINI_API_KEY': '', 'GOOGLE_API_KEY': ''}):
+            no_key = self.client.post(
+                '/api/quiz/ai-generate/',
+                {'topic': 'Python', 'subject': 'Computer Science', 'difficulty': 'easy', 'count': 2, 'question_type': 'MCQ'},
+                format='json',
+            )
+            self.assertEqual(no_key.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(no_key.data['code'], 'GEMINI_NOT_CONFIGURED')
+
+    @patch.dict('os.environ', {'GEMINI_API_KEY': 'server-secret-key'})
+    @patch('quiz.ai_question_generator.urllib.request.urlopen')
+    def test_generates_validated_gemini_mcq_and_deduplicates_with_topup(self, mock_urlopen):
+        first_batch = [
+            {
+                "question": "What is Python?",
+                "options": {"A": "Programming language", "B": "Database", "C": "Operating system", "D": "Browser"},
+                "correct_answer": "A",
+                "explanation": "Python is a programming language.",
+            },
+            {
+                "question": "What is Python?",
+                "options": {"A": "Programming language", "B": "Database", "C": "Operating system", "D": "Browser"},
+                "correct_answer": "A",
+                "explanation": "Duplicate question must be filtered out.",
+            },
+            {
+                "question": "Broken missing option?",
+                "options": {"A": "Only one", "B": "Two"},
+                "correct_answer": "A",
+            },
+        ]
+        top_up_batch = [
+            {
+                "question": "Which keyword defines a function in Python?",
+                "options": {"A": "func", "B": "def", "C": "define", "D": "lambda"},
+                "correct_answer": "B",
+                "explanation": "Python functions are defined using def.",
+            }
+        ]
+        mock_urlopen.side_effect = [
+            self._gemini_response(first_batch),
+            self._gemini_response(top_up_batch),
+        ]
+
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.admin_token.key}')
+        res = self.client.post(
+            '/api/quiz/ai-generate/',
+            {
+                'topic': 'Python',
+                'subject': 'Computer Science',
+                'difficulty': 'easy',
+                'count': 2,
+                'question_type': 'MCQ',
+                'timer_seconds': 25,
+            },
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['source'], 'gemini')
+        self.assertEqual(res.data['subject'], 'Computer Science')
+        self.assertEqual(res.data['count'], 2)
+        self.assertEqual(len(res.data['questions']), 2)
+        # Ensure generation does NOT auto-save to QuizSet table before user confirms
+        self.assertEqual(QuizSet.objects.count(), 0)
+
+        q1 = res.data['questions'][0]
+        self.assertEqual(q1['question'], 'What is Python?')
+        self.assertEqual(q1['options'], {"A": "Programming language", "B": "Database", "C": "Operating system", "D": "Browser"})
+        self.assertEqual(q1['correct_answer'], 'A')
+        self.assertEqual(q1['explanation'], 'Python is a programming language.')
+        self.assertEqual(q1['timer_seconds'], 25)
+        self.assertEqual(len(q1['choices']), 4)
+        self.assertEqual(sum(1 for c in q1['choices'] if c['is_correct']), 1)
+
+        # Ensure key is passed via header and never leaked into URL or response body
+        req_obj = mock_urlopen.call_args_list[0][0][0]
+        self.assertNotIn('server-secret-key', req_obj.full_url)
+        self.assertEqual(req_obj.headers.get('X-goog-api-key'), 'server-secret-key')
+        self.assertNotIn('server-secret-key', json.dumps(res.data))
+
+    @patch.dict('os.environ', {'GEMINI_API_KEY': 'bad-key'})
+    @patch('quiz.ai_question_generator.urllib.request.urlopen')
+    def test_handles_gemini_errors_safely(self, mock_urlopen):
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.admin_token.key}')
+
+        # 1. Invalid API key (HTTP 403)
+        mock_urlopen.side_effect = urllib.error.HTTPError(
+            url='https://generativelanguage.googleapis.com/',
+            code=403,
+            msg='Forbidden',
+            hdrs=None,
+            fp=BytesIO(b'{"error":{"message":"API_KEY_INVALID"}}'),
+        )
+        r_key = self.client.post('/api/quiz/ai-generate/', {'topic': 'Maths', 'count': 2}, format='json')
+        self.assertEqual(r_key.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(r_key.data['code'], 'GEMINI_INVALID_KEY')
+        self.assertNotIn('bad-key', json.dumps(r_key.data))
+
+        # 2. Quota exceeded (HTTP 429)
+        mock_urlopen.side_effect = urllib.error.HTTPError(
+            url='https://generativelanguage.googleapis.com/',
+            code=429,
+            msg='Too Many Requests',
+            hdrs=None,
+            fp=BytesIO(b'{"error":{"status":"RESOURCE_EXHAUSTED"}}'),
+        )
+        r_quota = self.client.post('/api/quiz/ai-generate/', {'topic': 'Maths', 'count': 2}, format='json')
+        self.assertEqual(r_quota.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(r_quota.data['code'], 'GEMINI_QUOTA_EXCEEDED')
+
+        # 3. API timeout
+        mock_urlopen.side_effect = TimeoutError('timed out')
+        r_timeout = self.client.post('/api/quiz/ai-generate/', {'topic': 'Science', 'count': 2}, format='json')
+        self.assertEqual(r_timeout.status_code, status.HTTP_504_GATEWAY_TIMEOUT)
+        self.assertEqual(r_timeout.data['code'], 'GEMINI_TIMEOUT')
+
+        # 4. Network error
+        mock_urlopen.side_effect = urllib.error.URLError('network unreachable')
+        r_net = self.client.post('/api/quiz/ai-generate/', {'topic': 'Science', 'count': 2}, format='json')
+        self.assertEqual(r_net.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(r_net.data['code'], 'GEMINI_NETWORK_ERROR')
+
+        # 5. Empty response
+        empty_resp = MagicMock()
+        empty_resp.read.return_value = json.dumps({"candidates": []}).encode('utf-8')
+        empty_resp.__enter__.return_value = empty_resp
+        mock_urlopen.side_effect = [empty_resp]
+        r_empty = self.client.post('/api/quiz/ai-generate/', {'topic': 'Science', 'count': 2}, format='json')
+        self.assertEqual(r_empty.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(r_empty.data['code'], 'GEMINI_EMPTY_RESPONSE')
+
+        # 6. Invalid JSON response
+        bad_json_resp = MagicMock()
+        bad_json_resp.read.return_value = json.dumps({
+            "candidates": [{"content": {"parts": [{"text": "not valid json {{"}]}}]
+        }).encode('utf-8')
+        bad_json_resp.__enter__.return_value = bad_json_resp
+        mock_urlopen.side_effect = [bad_json_resp]
+        r_json = self.client.post('/api/quiz/ai-generate/', {'topic': 'Science', 'count': 2}, format='json')
+        self.assertEqual(r_json.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(r_json.data['code'], 'GEMINI_INVALID_JSON')
+
+
+def _make_minimal_pdf_bytes(lines):
+    escaped = []
+    y = 740
+    for line in lines:
+        safe = line.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+        escaped.append(f'1 0 0 1 72 {y} Tm ({safe}) Tj')
+        y -= 18
+    stream_data = ('BT\n/F1 12 Tf\n' + '\n'.join(escaped) + '\nET\n').encode('latin-1')
+    objs = [
+        b'1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+        b'2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+        b'3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >>\nendobj\n',
+        b'4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+        f'5 0 obj\n<< /Length {len(stream_data)} >>\nstream\n'.encode('latin-1') + stream_data + b'endstream\nendobj\n',
+    ]
+    out = bytearray(b'%PDF-1.4\n')
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f'xref\n0 {len(objs) + 1}\n0000000000 65535 f \n'.encode('latin-1'))
+    for off in offsets[1:]:
+        out.extend(f'{off:010d} 00000 n \n'.encode('latin-1'))
+    out.extend(f'trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF'.encode('latin-1'))
+    return bytes(out)
+
+
+class PDFUploadAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='pdf_admin',
+            email='pdf@example.com',
+            password='password123',
+            is_staff=True,
+        )
+        self.token = Token.objects.create(user=self.user)
+
+    def test_upload_pdf_and_parse_alias_extract_questions(self):
+        pdf_bytes = _make_minimal_pdf_bytes([
+            'Science Sample Quiz',
+            'Q1. What planet is closest to the Sun?',
+            'A) Venus',
+            'B) Mercury',
+            'C) Earth',
+            'D) Mars',
+            'Answer: B',
+        ])
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
+
+        for endpoint in ('/api/quiz/upload-pdf/', '/api/quizsets/parse-pdf/'):
+            uploaded = SimpleUploadedFile('science.pdf', pdf_bytes, content_type='application/pdf')
+            res = self.client.post(endpoint, {'file': uploaded}, format='multipart')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.data['count'], 1)
+            self.assertEqual(res.data['title'], 'Science Sample Quiz')
+            q = res.data['questions'][0]
+            self.assertEqual(q['text'], 'What planet is closest to the Sun?')
+            self.assertFalse(q['choices'][0]['is_correct'])
+            self.assertTrue(q['choices'][1]['is_correct'])
 
 
 class LiveGameStartAPITests(TestCase):
@@ -442,6 +646,7 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
             password='password123',
             is_staff=True,
         )
+        self.host_token = Token.objects.create(user=self.host)
         self.quiz1 = QuizSet.objects.create(title='Python Track', created_by=self.host)
         self.q1_s1 = Question.objects.create(quiz=self.quiz1, text='Q1 Python?', timer_seconds=15, order=1)
         Choice.objects.create(question=self.q1_s1, text='Yes', is_correct=True)
@@ -474,7 +679,7 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
         app = URLRouter(websocket_urlpatterns)
 
         async def scenario():
-            host1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
+            host1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/?token={self.host_token.key}')
             p1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
             p2 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
             other = WebsocketCommunicator(app, f'/ws/quiz/{self.s2.code}/')
@@ -560,7 +765,7 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
         c1 = self.q1_s1.choices.first()
 
         async def scenario():
-            host1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
+            host1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/?token={self.host_token.key}')
             ok, _ = await host1.connect()
             self.assertTrue(ok)
             await host1.send_json_to({'action': 'start_quiz'})
@@ -605,10 +810,61 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
                 'selected_choice_id': c1.id,
                 'response_time_ms': 450,
             })
-            await asyncio.sleep(0.1)
+            # Duplicate rapid answer submission by same player must be ignored
+            await p1_re.send_json_to({
+                'action': 'answer',
+                'username': 'PlayerA',
+                'selected_choice_id': c1.id,
+                'response_time_ms': 460,
+            })
+            await asyncio.sleep(0.15)
             self.assertEqual(rs['counts'][str(c1.id)], 1)
+
+            @sync_to_async
+            def count_answers():
+                return AnswerRecord.objects.filter(participant__session=self.s1, question=self.q1_s1).count()
+
+            self.assertEqual(await count_answers(), 1)
 
             await host1.disconnect()
             await p1_re.disconnect()
 
         async_to_sync(scenario)()
+
+    def test_unauthenticated_ws_client_cannot_execute_host_actions(self):
+        app = URLRouter(websocket_urlpatterns)
+
+        async def scenario():
+            player = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
+            ok, _ = await player.connect()
+            self.assertTrue(ok)
+            await player.send_json_to({'action': 'join', 'username': 'PlayerA', 'avatar_id': 0})
+            await player.send_json_to({'action': 'start_quiz'})
+
+            got_error = False
+            for _ in range(5):
+                if await player.receive_nothing(timeout=0.15):
+                    break
+                msg = await player.receive_json_from(timeout=1.0)
+                if msg.get('type') == 'error' and 'Host authentication' in msg.get('message', ''):
+                    got_error = True
+                    break
+            self.assertTrue(got_error)
+
+            @sync_to_async
+            def session_still_unstarted():
+                return not QuizSession.objects.get(code=self.s1.code).started
+
+            self.assertTrue(await session_still_unstarted())
+            await player.disconnect()
+
+        async_to_sync(scenario)()
+
+    def test_session_participants_avoids_n_plus_one_queries(self):
+        for idx in range(15):
+            Participant.objects.create(session=self.s1, username=f'LoadTester{idx}', avatar_id=idx % 5)
+        client = APIClient()
+        with self.assertNumQueries(4):
+            res = client.get(f'/api/session/{self.s1.code}/participants/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 17)

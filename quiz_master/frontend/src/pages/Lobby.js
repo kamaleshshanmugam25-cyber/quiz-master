@@ -323,7 +323,7 @@
     const [showAvatarPicker, setShowAvatarPicker] = useState(false);
     const [showShareQR,      setShowShareQR]      = useState(false);
     const [showBackgroundPicker, setShowBackgroundPicker] = useState(false);
-    const { theme: playerBgTheme } = usePlayerBackgroundTheme();
+    const { theme: playerBgTheme } = usePlayerBackgroundTheme(null, normalizedSessionCode);
     const { mood: playerAvatarMood, updateMood: updatePlayerAvatarMood } = usePlayerAvatarMood();
     const [selectedAvatar,   setSelectedAvatar]   = useState(profile?.selectedAvatar ?? 0);
     const [customAvatarUrl,  setCustomAvatarUrl]  = useState(null);
@@ -1360,6 +1360,7 @@ const handleGalleryPick = async (file) => {
         {/* Player Background Design Modal */}
         {showBackgroundPicker && (
           <PlayerBackgroundModal
+            sessionCode={normalizedSessionCode}
             onClose={() => setShowBackgroundPicker(false)}
           />
         )}

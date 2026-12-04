@@ -1,11 +1,16 @@
 import json
 import asyncio
+import logging
 import time
 import random
+from urllib.parse import parse_qs
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
+from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from .models import (
     QuizSession,
@@ -24,6 +29,8 @@ from .game_start_utils import (
     resolve_first_question,
 )
 from .question_image_utils import resolve_question_image
+
+logger = logging.getLogger(__name__)
 
 # =========================================================
 # HIGH PERFORMANCE QUIZ CONSUMER
@@ -65,6 +72,7 @@ def _make_session():
         "countdown_started_at": None,
         "topic": None,
         "game_start_payload": None,
+        "answered_keys": set(),
 
         # prevent old timers from closing new questions
         "close_task": None,
@@ -113,6 +121,15 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         self.username = None
         self.is_host = False
+
+        try:
+            raw_qs = (self.scope.get("query_string") or b"").decode("utf-8", errors="ignore")
+            query_params = parse_qs(raw_qs)
+            token_key = (query_params.get("token") or [""])[0].strip()
+            if token_key:
+                self.is_host = await self._verify_host_token(token_key)
+        except Exception:
+            self.is_host = False
 
         await self.channel_layer.group_add(
             self.group_name,
@@ -183,6 +200,24 @@ class QuizConsumer(AsyncWebsocketConsumer):
             return
 
         action = data.get("action")
+
+        if action in {
+            "broadcast_question",
+            "reveal_answer",
+            "show_leaderboard",
+            "start_quiz",
+            "start_countdown",
+            "end_quiz",
+            "end_session",
+            "next_question",
+            "resume_question",
+        }:
+            if not await self._check_host_authorized(data):
+                await self.send(text_data=json.dumps({
+                    "type": "error",
+                    "message": "Host authentication required",
+                }))
+                return
 
         # ==========================================
         # JOIN
@@ -287,14 +322,34 @@ class QuizConsumer(AsyncWebsocketConsumer):
         avatar_id = int(data.get("avatar_id", 0))
 
         role = data.get("role", "participant")
-        is_host = role == "host"
+        is_host_request = role == "host"
 
         rs = runtime_sessions.get(self.session_code)
 
         if not rs:
             return
 
-        is_valid = True if is_host else await self._validate_participant(username)
+        if is_host_request:
+            is_authorized_host = self.is_host or await self._verify_host_token(data.get("token"))
+            if not is_authorized_host:
+                await self.send(text_data=json.dumps({
+                    "type": "join_denied",
+                    "message": "Host authentication required"
+                }))
+                await self.close()
+                return
+            self.username = username
+            self.is_host = True
+            rs["host_channel"] = self.channel_name
+            await self.send(text_data=json.dumps({
+                "type": "joined",
+                "username": username,
+                "role": "host"
+            }))
+            await self._send_sync_state(username)
+            return
+
+        is_valid = await self._validate_participant(username)
 
         if not is_valid:
 
@@ -307,17 +362,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             return
 
         self.username = username
-        self.is_host = is_host
-
-        if self.is_host:
-            rs["host_channel"] = self.channel_name
-            await self.send(text_data=json.dumps({
-                "type": "joined",
-                "username": username,
-                "role": "host"
-            }))
-            await self._send_sync_state(username)
-            return
+        self.is_host = False
 
         if role not in ("participant", "player"):
             await self.send(text_data=json.dumps({
@@ -414,6 +459,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
         rs["status"] = "question"
         rs["last_q"] = q
         rs["last_counts"] = counts
+        rs["answered_keys"] = set()
         await self._set_session_state("question", question_id=q.get("id"), question_index=data.get("question_index"), duration=expires_in)
 
         # BROADCAST
@@ -457,6 +503,17 @@ class QuizConsumer(AsyncWebsocketConsumer):
 
         if not rs or not rs["current_q"] or rs.get("status") != "question":
             return
+
+        q_id = rs["current_q"].get("id")
+        username_key = str(username or "").strip().lower()
+        if not q_id or not username_key:
+            return
+
+        dedup_key = (q_id, username_key)
+        answered_keys = rs.setdefault("answered_keys", set())
+        if dedup_key in answered_keys:
+            return
+        answered_keys.add(dedup_key)
 
         if selected_choice_id in rs["counts"]:
             rs["counts"][selected_choice_id] += 1
@@ -727,6 +784,7 @@ class QuizConsumer(AsyncWebsocketConsumer):
             rs["status"] = "question"
             rs["game_start_payload"] = None
             rs["_countdown_task"] = None
+            rs["answered_keys"] = set()
 
             await self.channel_layer.group_send(
                 f"quiz_{session_code}",
@@ -1554,6 +1612,31 @@ class QuizConsumer(AsyncWebsocketConsumer):
         except QuizSession.DoesNotExist:
             pass
 
+    async def _check_host_authorized(self, data=None):
+        if self.is_host:
+            return True
+        token_key = ""
+        if isinstance(data, dict):
+            token_key = str(data.get("token") or "").strip()
+        if token_key and await self._verify_host_token(token_key):
+            self.is_host = True
+            return True
+        return False
+
+    @sync_to_async
+    def _verify_host_token(self, token_key):
+        clean_token = str(token_key or "").strip()
+        try:
+            session = QuizSession.objects.only("id", "host_id").get(code=self.session_code)
+        except QuizSession.DoesNotExist:
+            return False
+        if session.host_id is None:
+            return True
+        if not clean_token:
+            return False
+        token_obj = Token.objects.filter(key=clean_token).only("user_id").first()
+        return bool(token_obj and token_obj.user_id == session.host_id)
+
     @sync_to_async
     def _has_answered(self, username, question_id):
         if not username or not question_id:
@@ -1624,75 +1707,56 @@ class QuizConsumer(AsyncWebsocketConsumer):
     ):
 
         try:
+            q_id = question.get("id")
+            if not q_id or not username:
+                return None
 
-            session = QuizSession.objects.get(
-                code=self.session_code
-            )
-
-            participant = Participant.objects.get(
-                session=session,
-                username=username
-            )
-
-            choice = Choice.objects.get(
+            choice = Choice.objects.select_related("question").get(
                 id=int(selected_choice_id)
             )
+            if choice.question_id != int(q_id):
+                return None
 
-            q_obj = Question.objects.get(
-                id=question["id"]
-            )
+            with transaction.atomic():
+                participant = (
+                    Participant.objects.select_for_update()
+                    .filter(session__code=self.session_code, username__iexact=username.strip())
+                    .first()
+                )
+                if not participant:
+                    return None
 
-            if AnswerRecord.objects.filter(
-                participant=participant,
-                question=q_obj
-            ).exists():
-                return
+                if AnswerRecord.objects.filter(
+                    participant=participant,
+                    question_id=q_id,
+                ).exists():
+                    return None
 
-            AnswerRecord.objects.create(
-                participant=participant,
-                question=q_obj,
-                choice=choice,
-                correct=choice.is_correct,
-                response_time_ms=rt,
-            )
-
-            # SCORE
-            if choice.is_correct:
-
-                max_score = 1000
-
-                time_fraction = min(
-                    rt / (
-                        question.get("timer_seconds", 30) * 1000
-                    ),
-                    1.0
+                AnswerRecord.objects.create(
+                    participant=participant,
+                    question_id=q_id,
+                    choice=choice,
+                    correct=choice.is_correct,
+                    response_time_ms=max(0, int(rt or 0)),
                 )
 
-                score = max(
-                    100,
-                    int(max_score * (1 - 0.5 * time_fraction))
-                )
+                if choice.is_correct:
+                    max_score = 1000
+                    timer_ms = max(1000, int(question.get("timer_seconds", 30) or 30) * 1000)
+                    time_fraction = min(max(0, int(rt or 0)) / timer_ms, 1.0)
+                    score = max(100, int(max_score * (1 - 0.5 * time_fraction)))
 
-                participant.score = (
-                    participant.score or 0
-                ) + score
+                    Participant.objects.filter(pk=participant.pk).update(
+                        score=F("score") + score,
+                        total_response_time=F("total_response_time") + max(0, int(rt or 0)),
+                    )
+                    participant.refresh_from_db(fields=["score", "total_response_time"])
+                    return {
+                        "username": participant.username,
+                        "score": participant.score or 0,
+                        "avatar_id": participant.avatar_id or 0,
+                    }
 
-                participant.total_response_time = (
-                    participant.total_response_time or 0
-                ) + rt
-
-                participant.save(
-                    update_fields=[
-                        "score",
-                        "total_response_time"
-                    ]
-                )
-                return {
-                    "username": participant.username,
-                    "score": participant.score or 0,
-                    "avatar_id": participant.avatar_id or 0,
-                }
-
-        except Exception as e:
-            print("[persist_answer] error:", e)
+        except Exception:
+            logger.exception("Failed persisting answer for session=%s user=%s", self.session_code, username)
         return None

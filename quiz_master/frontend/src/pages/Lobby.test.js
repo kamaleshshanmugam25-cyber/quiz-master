@@ -391,4 +391,35 @@ describe("Player Lobby Background Design", () => {
       jest.useRealTimers();
     }
   });
+
+  test("keeps two players' lobby backgrounds isolated on the same session PIN", async () => {
+    const { unmount: unmountFirst } = renderLobby("827949");
+    await screen.findByTestId("lobby-root");
+
+    fireEvent.click(screen.getByTestId("player-background-design-btn"));
+    fireEvent.click(await screen.findByTestId("preset-card-cosmic-neon"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lobby-root")).toHaveAttribute("data-theme-id", "cosmic-neon");
+    });
+    unmountFirst();
+
+    // Second player in separate tab (new sessionStorage, same shared localStorage)
+    sessionStorage.clear();
+    sessionStorage.setItem("playerName_827949", "kama");
+    const { unmount: unmountSecond } = renderLobby("827949");
+    expect(await screen.findByTestId("lobby-root")).toHaveAttribute("data-theme-id", "ocean-gold");
+
+    fireEvent.click(screen.getByTestId("player-background-design-btn"));
+    fireEvent.click(await screen.findByTestId("preset-card-emerald-arena"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lobby-root")).toHaveAttribute("data-theme-id", "emerald-arena");
+    });
+    unmountSecond();
+
+    // Original player still retains Cosmic Neon
+    sessionStorage.clear();
+    sessionStorage.setItem("playerName_827949", "kml");
+    renderLobby("827949");
+    expect(await screen.findByTestId("lobby-root")).toHaveAttribute("data-theme-id", "cosmic-neon");
+  });
 });

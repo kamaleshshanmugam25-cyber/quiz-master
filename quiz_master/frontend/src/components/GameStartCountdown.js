@@ -51,7 +51,7 @@ export default function GameStartCountdown({
   subtitle = "Get ready to test your knowledge!",
   theme = null,
 }) {
-  const { theme: fallbackTheme } = usePlayerBackgroundTheme();
+  const { theme: fallbackTheme } = usePlayerBackgroundTheme(null, gameStart?.game_pin || "");
   const activeTheme = theme || fallbackTheme;
   const isDarkTheme = Boolean(activeTheme?.isDark);
   const overlayStyle = getThemeOverlayStyle(activeTheme);

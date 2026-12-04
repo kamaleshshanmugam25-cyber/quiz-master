@@ -1,6 +1,6 @@
 import React from "react";
-import { render, screen, within, act } from "@testing-library/react";
-import FinalStandingsShowcase from "./FinalStandingsShowcase";
+import { render, screen, within, act, fireEvent } from "@testing-library/react";
+import FinalStandingsShowcase, { PODIUM_REVEAL_TOTAL_MS, getPodiumRevealSchedule } from "./FinalStandingsShowcase";
 import { persistAndBroadcastTheme } from "../backgroundThemes";
 
 const PLAYERS = [
@@ -112,5 +112,56 @@ describe("FinalStandingsShowcase Rank 4+ list UI", () => {
 
     expect(root).toHaveAttribute("data-theme-id", "cosmic-neon");
     expect(root.style.backgroundImage).toContain("/media/backgrounds/cosmic.jpg");
+  });
+
+  test("follows 3 -> 2 -> 1 zoom flow with step callouts and Replay 3-2-1 button", () => {
+    jest.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <FinalStandingsShowcase participants={PLAYERS} revealStep={1} />
+      );
+
+      expect(screen.getByTestId("podium-col-3")).toHaveAttribute("data-zoom-order", "1");
+      expect(screen.getByTestId("podium-col-2")).toHaveAttribute("data-zoom-order", "2");
+      expect(screen.getByTestId("podium-col-1")).toHaveAttribute("data-zoom-order", "3");
+      expect(screen.getByTestId("podium-step-callout")).toHaveTextContent("3RD PLACE REVEAL");
+      expect(screen.getByTestId("podium-zoom-halo-3")).toBeInTheDocument();
+      expect(screen.queryByTestId("podium-zoom-halo-2")).not.toBeInTheDocument();
+      expect(screen.queryByRole("table", { name: /Leaderboard Standings/i })).not.toBeInTheDocument();
+
+      rerender(<FinalStandingsShowcase participants={PLAYERS} revealStep={2} />);
+      expect(screen.getByTestId("podium-step-callout")).toHaveTextContent("2ND PLACE REVEAL");
+      expect(screen.getByTestId("podium-zoom-halo-2")).toBeInTheDocument();
+      expect(screen.queryByTestId("podium-zoom-halo-1")).not.toBeInTheDocument();
+
+      rerender(<FinalStandingsShowcase participants={PLAYERS} revealStep={3} />);
+      expect(screen.queryByTestId("podium-step-callout")).not.toBeInTheDocument();
+      expect(screen.getByTestId("podium-zoom-halo-1")).toBeInTheDocument();
+      expect(screen.getByRole("table", { name: /Leaderboard Standings/i })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("podium-replay-btn"));
+
+      expect(PODIUM_REVEAL_TOTAL_MS).toBe(5000);
+      expect(getPodiumRevealSchedule(1).stepDurationSec).toBe(5);
+      expect(getPodiumRevealSchedule(2).stepIntervalMs).toBe(2500);
+      expect(getPodiumRevealSchedule(3).stepIntervalMs).toBe(1667);
+
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(screen.getByTestId("podium-step-callout")).toHaveTextContent("3RD PLACE REVEAL");
+
+      act(() => {
+        jest.advanceTimersByTime(1700);
+      });
+      expect(screen.getByTestId("podium-step-callout")).toHaveTextContent("2ND PLACE REVEAL");
+
+      act(() => {
+        jest.advanceTimersByTime(3400);
+      });
+      expect(screen.getByRole("table", { name: /Leaderboard Standings/i })).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

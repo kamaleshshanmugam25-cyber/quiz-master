@@ -20,7 +20,7 @@ jest.mock("axios", () => ({
   post: jest.fn(),
 }));
 
-describe("HostActiveQuiz start game lock and synchronized starting banner", () => {
+describe("HostActiveQuiz two-step Start Game -> Hold -> Broadcast -> 5s Countdown flow", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("authToken", "host-token");
@@ -73,30 +73,42 @@ describe("HostActiveQuiz start game lock and synchronized starting banner", () =
       });
     });
 
-    axios.post.mockResolvedValue({
-      data: {
-        code: "555111",
-        started: true,
-        state: "starting",
-        game_start: {
-          type: "game_start",
-          game_pin: "555111",
-          topic: "Python Basics",
-          countdown: 3,
-          question_id: 77,
-          status: "starting",
-          started_at_ms: Date.now(),
-          server_time_ms: Date.now(),
-          countdown_ms: 3000,
-          go_ms: 650,
-          countdown_remaining_ms: 3000,
-          total_remaining_ms: 3650,
+    axios.post.mockImplementation((url) => {
+      if (url.includes("/broadcast/")) {
+        return Promise.resolve({
+          data: {
+            code: "555111",
+            started: true,
+            state: "starting",
+            game_start: {
+              type: "game_start",
+              game_pin: "555111",
+              topic: "Python Basics",
+              countdown: 5,
+              question_id: 77,
+              status: "starting",
+              started_at_ms: Date.now(),
+              server_time_ms: Date.now(),
+              countdown_ms: 5000,
+              go_ms: 650,
+              countdown_remaining_ms: 5000,
+              total_remaining_ms: 5650,
+            },
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          code: "555111",
+          started: true,
+          state: "waiting",
+          game_start: null,
         },
-      },
+      });
     });
   });
 
-  test("disables START GAME immediately to block duplicate clicks and displays starting countdown status", async () => {
+  test("Start Game moves from Lobby to Hold (no Broadcast in Lobby), then Broadcast in Hold starts 5s countdown", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/active/555111"]}>
         <Routes>
@@ -105,19 +117,46 @@ describe("HostActiveQuiz start game lock and synchronized starting banner", () =
       </MemoryRouter>
     );
 
+    // Step 1: Lobby has Start Game, and Broadcast is NOT in the Lobby area
     const startBtn = await screen.findByTestId("host-start-game-btn");
     expect(startBtn).toHaveTextContent("Start Game");
+    expect(screen.queryByTestId("host-broadcast-btn")).not.toBeInTheDocument();
 
     fireEvent.click(startBtn);
-    fireEvent.click(startBtn);
+
+    // Enters Hold screen ("Question 1 on Hold") — countdown has NOT started yet
+    const holdPanel = await screen.findByTestId("host-hold-panel");
+    expect(holdPanel).toBeInTheDocument();
+    expect(screen.getByText("Question 1 on Hold")).toBeInTheDocument();
+    expect(screen.queryByTestId("host-starting-banner")).not.toBeInTheDocument();
+
+    // Step 2: Broadcast button appears in the Hold screen and starts 5s countdown when clicked
+    const broadcastBtn = within(holdPanel).getByTestId("host-broadcast-btn");
+    expect(broadcastBtn).toHaveTextContent("Broadcast");
+
+    fireEvent.click(broadcastBtn);
+    fireEvent.click(broadcastBtn);
 
     await waitFor(() => {
       expect(screen.getByTestId("host-starting-banner")).toBeInTheDocument();
     });
 
     const startingBanner = screen.getByTestId("host-starting-banner");
-    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    expect(axios.post).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/session/555111/start/"),
+      {},
+      expect.any(Object)
+    );
+    expect(axios.post).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("/session/555111/broadcast/"),
+      {},
+      expect.any(Object)
+    );
     expect(within(startingBanner).getByText("Python Basics")).toBeInTheDocument();
-    expect(screen.getByTestId("host-countdown-beat")).toBeInTheDocument();
+    expect(screen.getByTestId("host-countdown-beat")).toHaveTextContent("5");
+    expect(startingBanner).toHaveStyle({ background: "#0194B4" });
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   BrainCircuit,
@@ -23,6 +23,22 @@ import {
   getThemeOverlayStyle,
   useBackgroundTheme,
 } from "../backgroundThemes";
+
+export const PODIUM_REVEAL_TOTAL_MS = 5000;
+
+export function getPodiumRevealSchedule(participantCount = 0) {
+  const activeCount = participantCount >= 3 ? 3 : participantCount === 2 ? 2 : 1;
+  const steps =
+    activeCount === 3 ? [1, 2, 3] : activeCount === 2 ? [2, 3] : [3];
+  const stepIntervalMs = Math.round(PODIUM_REVEAL_TOTAL_MS / activeCount);
+  return {
+    totalMs: PODIUM_REVEAL_TOTAL_MS,
+    activeCount,
+    steps,
+    stepIntervalMs,
+    stepDurationSec: stepIntervalMs / 1000,
+  };
+}
 
 const PODIUM_THEMES = {
   1: {
@@ -199,9 +215,64 @@ export default function FinalStandingsShowcase({
       setClickBursts((prev) => prev.filter((b) => b.id !== id));
     }, 850);
   }, []);
+  const [localRevealStep, setLocalRevealStep] = useState(null);
+  const [replayNonce, setReplayNonce] = useState(0);
+  const replayTimersRef = useRef([]);
+  const isSteppedByCallerRef = useRef(revealStep < 3);
+  if (revealStep < 3) {
+    isSteppedByCallerRef.current = true;
+  }
+
+  useEffect(() => {
+    return () => {
+      replayTimersRef.current.forEach(clearTimeout);
+    };
+  }, []);
+
   const sortedList = Array.isArray(participants) ? participants : [];
   const [first, second, third] = sortedList;
   const remainingList = sortedList.slice(3);
+
+  const effectiveRevealStep = localRevealStep !== null ? localRevealStep : revealStep;
+
+  // Reveal sequence always follows 3 -> 2 -> 1 order (skipping absent ranks cleanly).
+  const placeSequence = useMemo(() => {
+    const seq = [];
+    if (sortedList.length >= 3) seq.push(3);
+    if (sortedList.length >= 2) seq.push(2);
+    if (sortedList.length >= 1) seq.push(1);
+    return seq;
+  }, [sortedList.length]);
+
+
+
+
+  const revealSchedule = useMemo(
+    () => getPodiumRevealSchedule(sortedList.length),
+    [sortedList.length]
+  );
+
+  const handleReplayReveal = useCallback(() => {
+    replayTimersRef.current.forEach(clearTimeout);
+    replayTimersRef.current = [];
+    if (!placeSequence.length) return;
+
+    const { steps, stepIntervalMs, totalMs } = revealSchedule;
+    setReplayNonce((n) => n + 1);
+    setLocalRevealStep(0);
+
+    steps.forEach((stepVal, idx) => {
+      const t = setTimeout(() => {
+        setLocalRevealStep(stepVal);
+      }, 60 + idx * stepIntervalMs);
+      replayTimersRef.current.push(t);
+    });
+
+    const settleTimer = setTimeout(() => {
+      setLocalRevealStep(null);
+    }, 60 + totalMs);
+    replayTimersRef.current.push(settleTimer);
+  }, [placeSequence.length, revealSchedule]);
 
   const totalCount = sortedList.length;
   const topScore =
@@ -210,17 +281,32 @@ export default function FinalStandingsShowcase({
       : 1;
 
   const isPodiumVisible = (place) => {
-    if (revealStep >= 3) return true;
-    if (place === 3) return revealStep >= 1;
-    if (place === 2) return revealStep >= 2;
-    return revealStep >= 3;
+    if (effectiveRevealStep >= 3) return true;
+    if (place === 3) return effectiveRevealStep >= 1;
+    if (place === 2) return effectiveRevealStep >= 2;
+    return effectiveRevealStep >= 3;
   };
+
+  const activeStepCallout =
+    effectiveRevealStep === 1 && sortedList.length >= 3
+      ? "3RD PLACE REVEAL"
+      : effectiveRevealStep === 2 && sortedList.length >= 2
+        ? "2ND PLACE REVEAL"
+        : null;
 
   const renderPodiumColumn = (player, place) => {
     if (!player) return null;
     const theme = PODIUM_THEMES[place];
     const isChamp = place === 1;
     const visible = isPodiumVisible(place);
+    const seqIndex = Math.max(0, placeSequence.indexOf(place));
+    const useStagger = !isSteppedByCallerRef.current && localRevealStep === null;
+    const stepDelay = shouldReduceMotion
+      ? 0
+      : useStagger
+        ? seqIndex * revealSchedule.stepDurationSec
+        : 0;
+    const animDuration = shouldReduceMotion ? 0.08 : revealSchedule.stepDurationSec;
     const avatarUrl = getAvatarSrc ? getAvatarSrc(player) : null;
     const isYou =
       currentUsername &&
@@ -234,28 +320,36 @@ export default function FinalStandingsShowcase({
 
     return (
       <motion.div
-        key={`podium-${place}-${player.id || player.username}`}
+        key={`podium-${place}-${player.id || player.username}-${replayNonce}`}
         data-testid={`podium-col-${place}`}
+        data-zoom-order={seqIndex + 1}
         className={`qm-podium-col qm-podium-${place}`}
-        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.95 }}
+        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 42, scale: 0.22 }}
         animate={
           visible
-            ? { opacity: 1, y: 0, scale: 1 }
-            : { opacity: 0, y: 24, scale: 0.96 }
-        }
-        whileHover={
-          !shouldReduceMotion && visible
-            ? { y: -6, transition: { duration: 0.2, ease: MOTION_EASE } }
-            : undefined
+            ? shouldReduceMotion
+              ? { opacity: 1 }
+              : {
+                  opacity: [0, 1, 1, 1, 1],
+                  scale: isChamp
+                    ? [0.22, 1.24, 1.18, 0.96, 1]
+                    : [0.24, 1.16, 1.11, 0.97, 1],
+                  y: [42, -14, -10, 3, 0],
+                }
+            : shouldReduceMotion
+              ? { opacity: 0 }
+              : { opacity: 0, y: 42, scale: 0.22 }
         }
         transition={{
-          duration: shouldReduceMotion ? 0.08 : 0.5,
-          delay: shouldReduceMotion ? 0 : theme.motionDelay,
+          duration: visible ? animDuration : 0.16,
+          delay: visible ? stepDelay : 0,
+          times: visible && !shouldReduceMotion ? [0, 0.28, 0.68, 0.88, 1] : undefined,
           ease: MOTION_EASE,
         }}
         style={{
           width: theme.width,
           maxWidth: sortedList.length === 1 ? 240 : "33%",
+          transformOrigin: "center bottom",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -263,6 +357,38 @@ export default function FinalStandingsShowcase({
           zIndex: isChamp ? 5 : 3,
         }}
       >
+        {/* Spotlight Zoom Halo Ring */}
+        {!shouldReduceMotion && visible && (
+          <motion.div
+            aria-hidden="true"
+            data-testid={`podium-zoom-halo-${place}`}
+            initial={{ opacity: 0, scale: 0.45 }}
+            animate={{
+              opacity: [0, 0.85, 0.65, 0],
+              scale: [0.45, 1.32, 1.14, 0.92],
+            }}
+            transition={{
+              duration: animDuration,
+              delay: stepDelay,
+              times: [0, 0.28, 0.7, 1],
+              ease: MOTION_EASE,
+            }}
+            style={{
+              position: "absolute",
+              top: 6,
+              width: theme.avatarSize + 54,
+              height: theme.avatarSize + 54,
+              borderRadius: "50%",
+              background: isChamp
+                ? "radial-gradient(circle, rgba(244, 190, 56, 0.55) 0%, rgba(244, 190, 56, 0) 72%)"
+                : place === 2
+                  ? "radial-gradient(circle, rgba(148, 163, 184, 0.48) 0%, rgba(148, 163, 184, 0) 72%)"
+                  : "radial-gradient(circle, rgba(217, 138, 78, 0.48) 0%, rgba(217, 138, 78, 0) 72%)",
+              pointerEvents: "none",
+              zIndex: 1,
+            }}
+          />
+        )}
         {/* Avatar Headpiece + Crown / Medal */}
         <div
           style={{
@@ -336,6 +462,7 @@ export default function FinalStandingsShowcase({
                   mood={isChamp ? "cheer" : place === 2 ? "smile" : "wave"}
                   badgePosition={isChamp ? "top-right" : "top-left"}
                   seed={player.username || place}
+                  interactive={false}
                 />
               </div>
 
@@ -655,11 +782,6 @@ export default function FinalStandingsShowcase({
         .qm-standings-mobile-list { display: none; }
         .qm-standings-row {
           transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-        }
-        .qm-standings-row:hover {
-          transform: translateY(-2px);
-          border-color: #0194B4 !important;
-          box-shadow: 0 10px 24px -8px rgba(1, 148, 180, 0.22) !important;
         }
         @media (max-width: 640px) {
           .qm-final-nav { padding: 14px 14px 0 !important; }
@@ -996,6 +1118,31 @@ export default function FinalStandingsShowcase({
         </div>
 
         <div style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          {sortedList.length > 0 && effectiveRevealStep >= 3 && (
+            <button
+              type="button"
+              data-testid="podium-replay-btn"
+              onClick={handleReplayReveal}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                background: "rgba(255, 255, 255, 0.96)",
+                border: "1px solid #CFE6EE",
+                borderRadius: 99,
+                padding: "7px 14px",
+                boxShadow: "0 4px 12px rgba(16, 42, 58, 0.05)",
+                color: "#01738D",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+              title="Replay 3-2-1 Podium Reveal"
+            >
+              <RotateCcw size={13} strokeWidth={2.4} />
+              <span>Replay 3-2-1</span>
+            </button>
+          )}
           <div
             style={{
               display: "inline-flex",
@@ -1093,6 +1240,39 @@ export default function FinalStandingsShowcase({
         {/* Optional Player Highlight Card (used by ResultPage) */}
         {headerSlot}
 
+        {/* Active 3 -> 2 -> 1 Podium Step Callout */}
+
+          {activeStepCallout && (
+            <motion.div
+              key={activeStepCallout}
+              data-testid="podium-step-callout"
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.72, y: 6 }}
+              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: [0.72, 1.08, 1], y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85, y: -6 }}
+              transition={{ duration: shouldReduceMotion ? 0.08 : 0.35, ease: MOTION_EASE }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+                padding: "5px 14px",
+                marginTop: 4,
+                borderRadius: 99,
+                background: "rgba(16, 42, 58, 0.88)",
+                border: "1.5px solid #F4BE38",
+                color: "#FDE047",
+                fontSize: 11,
+                fontFamily: "'DM Mono', monospace",
+                fontWeight: 900,
+                letterSpacing: "0.1em",
+                boxShadow: "0 8px 20px rgba(16, 42, 58, 0.2)",
+              }}
+            >
+              <Sparkles size={13} color="#FDE047" />
+              <span>{activeStepCallout}</span>
+            </motion.div>
+          )}
+
+
         {/* 1. Top 3 Winners 3D Podium */}
         {sortedList.length > 0 && (
           <div
@@ -1151,7 +1331,7 @@ export default function FinalStandingsShowcase({
         )}
 
         {/* 2. Leaderboard List — Strictly Starts From Rank 4 (Excludes Ranks 1, 2, 3) */}
-        {revealStep >= 3 && remainingList.length > 0 && (
+        {effectiveRevealStep >= 3 && remainingList.length > 0 && (
           <motion.div
             className="qm-standings-card"
             initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
@@ -1555,7 +1735,7 @@ export default function FinalStandingsShowcase({
         {footerSlot}
 
         {/* Join Another Session CTA */}
-        {revealStep >= 3 && (
+        {effectiveRevealStep >= 3 && (
           <div style={{ textAlign: "center", marginTop: 10 }}>
             <button
               onClick={onJoinAnother}

@@ -338,6 +338,7 @@
     const reconnectRef = useRef(null);
     const pageTimerRef = useRef(null);
     const emojiInputRef = useRef(null);
+    const countdownRetryRef = useRef(null);
 
     // ── CRITICAL: refs so WebSocket callbacks always read the LATEST value ──
     // React closures inside useEffect capture values at the time they are created.
@@ -491,7 +492,13 @@
               return;
             }
 
-            if (data.type === "question" || data.type === "broadcast_question") {
+            if (
+              data.type === "question" ||
+              data.type === "broadcast_question" ||
+              ((data.type === "current_state" || data.type === "sync_state") &&
+                (data.status === "question" || data.state === "question") &&
+                data.question)
+            ) {
               navigate(`/answer/${normalizedSessionCode}`, {
                 state: data.question
                   ? { preloadedQuestion: data.question, preloadedExpiresIn: data.expires_in }
@@ -502,7 +509,10 @@
 
             if (
               data.type === "quiz_started" ||
-              (data.type === "current_state" && (data.status === "question" || data.state === "question" || data.session_active)) ||
+              ((data.type === "current_state" || data.type === "sync_state") &&
+                data.status !== "starting" &&
+                data.state !== "starting" &&
+                (data.status === "question" || data.state === "question" || data.session_active)) ||
               (data.type === "host_update" && data.status === "question")
             ) {
               navigate(`/answer/${normalizedSessionCode}`);
@@ -655,6 +665,7 @@
         }
         wsRef.current = null;
         if (reconnectRef.current) clearTimeout(reconnectRef.current);
+        if (countdownRetryRef.current) clearTimeout(countdownRetryRef.current);
         clearInterval(interval);
       };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -789,22 +800,45 @@ const handleGalleryPick = async (file) => {
     }
 
     if (gameStartPayload) {
+      const checkAndAdvanceFromCountdown = (attempt = 0) => {
+        if (countdownRetryRef.current) {
+          clearTimeout(countdownRetryRef.current);
+          countdownRetryRef.current = null;
+        }
+        axios
+          .get(apiUrl(`api/session/${normalizedSessionCode}/`))
+          .then((r) => {
+            if (r.data?.finished || r.data?.ended || r.data?.state === "ended" || r.data?.status === "ended") {
+              sessionStorage.setItem(`session_ended_${normalizedSessionCode}`, "true");
+              navigate(`/result/${normalizedSessionCode}`);
+              return;
+            }
+            if (r.data?.started && r.data?.state !== "starting") {
+              navigate(`/answer/${normalizedSessionCode}`);
+              return;
+            }
+            if (r.data?.state === "starting" && attempt < 12) {
+              countdownRetryRef.current = setTimeout(() => {
+                checkAndAdvanceFromCountdown(attempt + 1);
+              }, 250);
+            }
+          })
+          .catch(() => {});
+      };
+
       return (
         <GameStartCountdown
           gameStart={gameStartPayload}
           playerName={playerName}
-          playerAvatarSrc={getAvatarSrc(selectedAvatar)}
+          playerAvatarSrc={customAvatarUrl || getAvatarSrc(selectedAvatar)}
+          theme={playerBgTheme}
           onComplete={() => {
-            axios
-              .get(apiUrl(`api/session/${normalizedSessionCode}/`))
-              .then((r) => {
-                if (r.data?.started && r.data?.state !== "starting") {
-                  navigate(`/answer/${normalizedSessionCode}`, {
-                    state: { gameStart: gameStartPayload },
-                  });
-                }
-              })
-              .catch(() => {});
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              try {
+                wsRef.current.send(JSON.stringify({ action: "get_state", username: playerName }));
+              } catch {}
+            }
+            checkAndAdvanceFromCountdown(0);
           }}
         />
       );

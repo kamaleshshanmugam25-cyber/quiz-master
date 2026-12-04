@@ -9,9 +9,10 @@ import {
   X,
 } from "lucide-react";
 import { apiUrl } from "../config";
-import { Page, Header } from "./AdminPanel";
+import { Page } from "./AdminPanel";
 import { AnimatedSection } from "../components/MotionContainers";
 import BackgroundPresetGrid from "../components/BackgroundPresetGrid";
+import AdminPageHeader from "../components/AdminPageHeader";
 import {
   BACKGROUND_PRESETS,
   DEFAULT_THEME_PAYLOAD,
@@ -21,7 +22,6 @@ import {
   persistAndBroadcastTheme,
   resolveBackgroundTheme,
 } from "../backgroundThemes";
-import logo from "../assets/VDlogo.png";
 
 export default function AdminBackgroundDesign() {
   const navigate = useNavigate();
@@ -260,8 +260,13 @@ export default function AdminBackgroundDesign() {
 
   return (
     <Page>
-      <Header logo={logo} title="Background Design">
-        <div className="flex items-center gap-2">
+      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        {/* ─── Top Page Intro & Actions ─── */}
+        <AdminPageHeader
+          icon={<Palette size={18} />}
+          title="Background Design"
+          subtitle="Customize stage & podium themes for Final Standings and Audience Display"
+        >
           <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#E6F7FA] border border-[#98E8DE] text-[11px] font-bold text-[#01738D]">
             <Lock size={12} />
             <span>Admin Only</span>
@@ -284,10 +289,7 @@ export default function AdminBackgroundDesign() {
             <Check size={14} />
             <span>{saving ? "Applying..." : "Apply Background"}</span>
           </button>
-        </div>
-      </Header>
-
-      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        </AdminPageHeader>
         {feedback && (
           <div
             role="status"
@@ -311,7 +313,7 @@ export default function AdminBackgroundDesign() {
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left: Presets & Custom Controls */}
-          <div className="xl:col-span-7 space-y-5">
+          <div className="xl:col-span-7 min-w-0 space-y-5">
             <AnimatedSection className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -355,7 +357,7 @@ export default function AdminBackgroundDesign() {
           {/* Right: Live Podium Preview */}
           <AnimatedSection
             delay={0.12}
-            className="xl:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm space-y-3 xl:sticky xl:top-20"
+            className="xl:col-span-5 min-w-0 bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-sm space-y-3 xl:sticky xl:top-6"
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#172B3A]">

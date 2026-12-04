@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import axios from "axios";
 import { motion } from "framer-motion";
 import { apiUrl } from "../config";
-import { Page, Header } from "./AdminPanel";
+import { Page } from "./AdminPanel";
 import { AnimatedCard, AnimatedSection } from "../components/MotionContainers";
 import { MOTION_EASE } from "../components/PageTransition";
-import logo from "../assets/VDlogo.png";
+import AdminPageHeader from "../components/AdminPageHeader";
 import { AVATARS } from "../assets/Avatar";
 
 // Material UI Icons
@@ -247,9 +247,15 @@ export default function AdminReports() {
         }
       `}</style>
 
-      {/* Top Header */}
-      <Header logo={logo} title="Reports & Analytics">
-        <div className="flex items-center gap-2 flex-wrap justify-end">
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        {/* ─── Top Page Intro & Actions ─── */}
+        <AdminPageHeader
+          icon={<BarChartIcon sx={{ fontSize: 18 }} />}
+          title="Reports & Analytics"
+          subtitle="Real-time session performance, podium rankings, and score distributions"
+          className="no-print"
+        >
           {/* Quiz Selector */}
           <div className="flex items-center gap-1.5 bg-[#E6F7FA]/60 border border-[#0194B4]/90 rounded-xl px-2.5 py-1">
             <span className="text-[11px] text-[#172B3A] font-bold uppercase tracking-wider hidden sm:inline">Set:</span>
@@ -298,11 +304,7 @@ export default function AdminReports() {
           >
             <RefreshIcon sx={{ fontSize: 16 }} className={loading ? "animate-spin text-[#0194B4]" : ""} />
           </button>
-        </div>
-      </Header>
-
-      {/* Main Content Area */}
-      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        </AdminPageHeader>
         {/* Printable Title Block */}
         <div className="hidden print-header">
           <h1 className="text-xl font-black text-gray-900 uppercase tracking-tight">Quizmaster Performance Report</h1>

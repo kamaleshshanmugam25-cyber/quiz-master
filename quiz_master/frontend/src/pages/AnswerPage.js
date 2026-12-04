@@ -199,6 +199,8 @@ export default function AnswerPage() {
   const wsRef = useRef(null);
   const isConnectingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef(null);
+  const countdownRetryRef = useRef(null);
 
   const setPhaseSafe = (nextPhase) => {
     phaseRef.current = nextPhase;
@@ -322,20 +324,28 @@ export default function AnswerPage() {
 
   useEffect(() => {
     const checkAccess = async () => {
-      const sessionId = sessionStorage.getItem("sessionId");
-      const playerName = sessionStorage.getItem("playerName");
-      const selectedAvatar = sessionStorage.getItem("selectedAvatar");
-      if (!sessionId || !playerName || selectedAvatar === null) {
+      const normalizedCode = String(sessionCode || "").trim().toUpperCase();
+      const sessionId = String(sessionStorage.getItem("sessionId") || "").trim().toUpperCase();
+      const storedPlayerName = (
+        sessionStorage.getItem(`playerName_${normalizedCode}`) ||
+        sessionStorage.getItem("playerName") ||
+        localStorage.getItem(`playerName_${normalizedCode}`) ||
+        localStorage.getItem("playerName") ||
+        ""
+      ).trim();
+      const joinedToken =
+        localStorage.getItem(`joined_token_${normalizedCode}`) ||
+        localStorage.getItem(`joined_token_${sessionCode}`);
+      if (!sessionId || !storedPlayerName) {
         setAccessDenied(true);
         setAccessMessage("Missing session information. Please join the session first.");
         return;
       }
-      if (sessionId !== sessionCode) {
+      if (sessionId !== normalizedCode) {
         setAccessDenied(true);
         setAccessMessage("Session mismatch. Please join the correct session.");
         return;
       }
-      const joinedToken = localStorage.getItem(`joined_token_${sessionCode}`);
       if (!joinedToken) {
         setAccessDenied(true);
         setAccessMessage("You haven't joined this session. Please join first.");
@@ -379,14 +389,22 @@ export default function AnswerPage() {
   useEffect(() => {
     if (accessDenied) return;
     const token = localStorage.getItem("authToken");
+    let closedByCleanup = false;
+    isConnectingRef.current = false;
 
     const connectWebSocket = () => {
-      if (isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) return;
+      if (closedByCleanup || isConnectingRef.current || wsRef.current?.readyState === WebSocket.OPEN) return;
       const wsAddress = wsUrl(`ws/quiz/${sessionCode}/`);
       const websocket = new WebSocket(wsAddress);
       isConnectingRef.current = true;
 
       websocket.onopen = () => {
+        if (closedByCleanup) {
+          try { websocket.close(1000, "Leaving page"); } catch {}
+          return;
+        }
+        isConnectingRef.current = false;
+        reconnectAttemptsRef.current = 0;
         setWsConnected(true);
         const selectedAvatar = parseInt(
           sessionStorage.getItem(`selectedAvatar_${sessionCode}`) ||
@@ -397,6 +415,7 @@ export default function AnswerPage() {
       };
 
       websocket.onmessage = (event) => {
+        if (closedByCleanup) return;
         let data = null;
         try {
           if (event && typeof event.data === "string" && event.data.trim() !== "") {
@@ -568,10 +587,10 @@ export default function AnswerPage() {
       websocket.onclose = (event) => {
         setWsConnected(false);
         isConnectingRef.current = false;
-        if (event.code !== 1000) {
+        if (!closedByCleanup && event.code !== 1000) {
           reconnectAttemptsRef.current += 1;
           const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current - 1), 10000);
-          setTimeout(connectWebSocket, delay);
+          reconnectTimerRef.current = setTimeout(connectWebSocket, delay);
         } else {
           reconnectAttemptsRef.current = 0;
         }
@@ -601,8 +620,17 @@ export default function AnswerPage() {
           if (phaseRef.current === "waiting" || phaseRef.current === "starting") {
             setPhaseSafe("starting");
           }
-        } else if (session?.started && phaseRef.current === "waiting") {
+        } else if (session?.started) {
           setQuizStarted(true);
+          if (phaseRef.current === "starting" && session?.state && session.state !== "starting") {
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              try {
+                wsRef.current.send(JSON.stringify({ action: "get_state", username: playerName }));
+              } catch {}
+            } else {
+              setPhaseSafe("waiting");
+            }
+          }
         }
       } catch (error) {
         console.error("Failed to check session status:", error);
@@ -611,6 +639,11 @@ export default function AnswerPage() {
 
     connectWebSocket();
     checkSessionStatus();
+    const statusPollInterval = setInterval(() => {
+      if (phaseRef.current === "waiting") {
+        checkSessionStatus();
+      }
+    }, 1000);
 
     let bc = null;
     const normCode = String(sessionCode || "").trim().toUpperCase();
@@ -620,6 +653,22 @@ export default function AnswerPage() {
         try {
           const data = ev?.data;
           if (!data) return;
+          if (data.type === "game_start") {
+            setGameStartInfo((prev) =>
+              prev?.started_at_ms && data.started_at_ms && prev.started_at_ms === data.started_at_ms
+                ? prev
+                : data
+            );
+            setQuizStarted(true);
+            if (phaseRef.current === "waiting" || phaseRef.current === "starting") {
+              setPhaseSafe("starting");
+            }
+            return;
+          }
+          if (data.type === "quiz_started" || data.action === "start_quiz") {
+            setQuizStarted(true);
+            return;
+          }
           if (
             data.type === "session_ended" ||
             data.type === "quiz_ended" ||
@@ -653,10 +702,32 @@ export default function AnswerPage() {
     window.addEventListener("storage", onStorage);
 
     return () => {
+      closedByCleanup = true;
+      isConnectingRef.current = false;
+      clearInterval(statusPollInterval);
       if (bc) try { bc.close(); } catch {}
       window.removeEventListener("storage", onStorage);
       clearTimedLeaderboard();
-      if (wsRef.current) { wsRef.current.close(1000, "Leaving page"); wsRef.current = null; }
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (countdownRetryRef.current) {
+        clearTimeout(countdownRetryRef.current);
+        countdownRetryRef.current = null;
+      }
+      const activeWs = wsRef.current;
+      if (activeWs) {
+        if (activeWs.readyState === WebSocket.CONNECTING) {
+          activeWs.onopen = () => {
+            try { activeWs.close(1000, "Leaving page"); } catch {}
+          };
+          activeWs.onclose = null;
+        } else {
+          try { activeWs.close(1000, "Leaving page"); } catch {}
+        }
+        wsRef.current = null;
+      }
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [sessionCode, playerName, navigate, accessDenied]);
@@ -1068,15 +1139,51 @@ const AvatarBubble = ({ username, avatarId = 0, avatarUrl = null, size = 40 }) =
         sessionStorage.getItem("selectedAvatar") ||
         0
     );
+    const pollForFirstQuestion = (attempt = 0) => {
+      if (countdownRetryRef.current) {
+        clearTimeout(countdownRetryRef.current);
+        countdownRetryRef.current = null;
+      }
+      if (phaseRef.current !== "starting") return;
+      axios
+        .get(apiUrl(`api/session/${sessionCode}/`))
+        .then((r) => {
+          if (phaseRef.current !== "starting") return;
+          if (r.data?.ended || r.data?.status === "ended" || r.data?.state === "ended") {
+            sessionStorage.setItem(`session_ended_${String(sessionCode || "").trim().toUpperCase()}`, "true");
+            navigate(`/result/${sessionCode}`);
+            return;
+          }
+          if (r.data?.state && r.data.state !== "starting" && r.data?.started) {
+            setQuizStarted(true);
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              try {
+                wsRef.current.send(JSON.stringify({ action: "get_state", username: playerName }));
+              } catch {}
+            } else {
+              setPhaseSafe("waiting");
+            }
+            return;
+          }
+          if (r.data?.state === "starting" && attempt < 12) {
+            countdownRetryRef.current = setTimeout(() => {
+              pollForFirstQuestion(attempt + 1);
+            }, 250);
+          }
+        })
+        .catch(() => {});
+    };
     return (
       <GameStartCountdown
         gameStart={gameStartInfo}
         playerName={playerName}
         playerAvatarSrc={countdownAvatarData?.src}
+        theme={playerBgTheme}
         onComplete={() => {
           if (wsRef.current?.readyState === WebSocket.OPEN) {
             wsRef.current.send(JSON.stringify({ action: "get_state", username: playerName }));
           }
+          pollForFirstQuestion(0);
         }}
       />
     );

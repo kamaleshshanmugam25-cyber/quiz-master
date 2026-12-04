@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     QuizSetViewSet, create_session, admin_login, admin_register, quizsets,
     quizset_detail, question_detail, session_quiz, validate_pin, join_session,
-    session_participants, start_quiz, end_quiz, end_session, next_quiz_set,
+    session_participants, start_quiz, start_broadcast_countdown, end_quiz, end_session, next_quiz_set,
     next_question, active_session, reports_quiz, check_username_availability,
     leave_session, upload_pdf, auto_create_questions_from_pdf,
     add_questions_to_session, upload_avatar, my_answers,
@@ -29,6 +29,7 @@ urlpatterns = [
     path('session/<str:code>/participants/', session_participants),
     path('session/<str:code>/check-username/<str:username>/', check_username_availability),
     path('session/<str:code>/start/', start_quiz),
+    path('session/<str:code>/broadcast/', start_broadcast_countdown),
     path('session/<str:code>/end/', end_quiz),
     path('session/<str:code>/end-session/', end_session),
     path('session/<str:code>/next/', next_quiz_set),

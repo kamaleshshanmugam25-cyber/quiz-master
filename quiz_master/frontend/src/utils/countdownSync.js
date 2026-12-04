@@ -1,9 +1,13 @@
-const DEFAULT_COUNTDOWN_MS = 3000;
+const DEFAULT_COUNTDOWN_MS = 5000;
 const DEFAULT_GO_MS = 650;
 
 export function computeCountdownDeadlines(gameStart, nowMs = Date.now()) {
   if (!gameStart) return null;
-  const countdownMs = Number(gameStart.countdown_ms) || DEFAULT_COUNTDOWN_MS;
+  const fallbackCountdownMs =
+    Number(gameStart.countdown) > 0
+      ? Number(gameStart.countdown) * 1000
+      : DEFAULT_COUNTDOWN_MS;
+  const countdownMs = Number(gameStart.countdown_ms) || fallbackCountdownMs;
   const goMs = Number(gameStart.go_ms) || DEFAULT_GO_MS;
 
   let countdownRemainingMs;
@@ -37,7 +41,7 @@ export function computeCountdownDeadlines(gameStart, nowMs = Date.now()) {
 export function getCountdownPhaseState(deadlines, nowMs = Date.now()) {
   if (!deadlines) {
     return {
-      beat: 3,
+      beat: Math.max(1, Math.round(DEFAULT_COUNTDOWN_MS / 1000)),
       isGo: false,
       isFinished: false,
       remainingCountdownMs: DEFAULT_COUNTDOWN_MS,
@@ -79,7 +83,7 @@ export function playCountdownTone(beat) {
     const gain = ctx.createGain();
 
     const isGo = beat === "GO!";
-    const freqMap = { 3: 440, 2: 523.25, 1: 659.25 };
+    const freqMap = { 5: 349.23, 4: 392.0, 3: 440, 2: 523.25, 1: 659.25 };
     osc.type = isGo ? "triangle" : "sine";
     osc.frequency.setValueAtTime(isGo ? 784 : freqMap[beat] || 440, ctx.currentTime);
     if (isGo) {

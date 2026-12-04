@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AdminSidebar from "../components/AdminSidebar";
 import { useAdminUI, useIsInsideAdminLayout } from "../context/AdminUIContext";
-import SettingsIcon from "@mui/icons-material/Settings";
 
 export default function AdminSettings() {
   const ui = useAdminUI();
@@ -37,16 +36,8 @@ export default function AdminSettings() {
 
       <div className="flex-1 ml-0 min-w-0 flex flex-col">
 
-        {/* HEADER */}
-        <header className="sticky top-0 z-40 bg-white border-b border-gray-200 pl-16 pr-4 md:px-8 py-3 min-h-[60px] flex items-center gap-3 shadow-sm">
-          <SettingsIcon sx={{ fontSize: 18 }} className="text-[#172B3A]" />
-          <h1 className="text-sm font-bold text-gray-800 uppercase tracking-wide">
-            Admin <span className="text-[#172B3A]">Settings</span>
-          </h1>
-        </header>
-
         {/* CONTENT */}
-        <main className="flex-1 p-4 md:p-8">
+        <main className="flex-1 pt-16 px-4 pb-4 md:p-8">
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-gray-800">Preferences</h2>
             <p className="text-gray-500 text-sm mt-1">Manage quiz system preferences</p>

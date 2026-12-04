@@ -269,15 +269,15 @@ describe("Player Lobby Background Design", () => {
           type: "game_start",
           game_pin: "827949",
           topic: "Python Fundamentals",
-          countdown: 3,
+          countdown: 5,
           question_id: 1,
           status: "starting",
           started_at_ms: Date.now(),
           server_time_ms: Date.now(),
-          countdown_ms: 3000,
+          countdown_ms: 5000,
           go_ms: 650,
-          countdown_remaining_ms: 3000,
-          total_remaining_ms: 3650,
+          countdown_remaining_ms: 5000,
+          total_remaining_ms: 5650,
         }),
       });
     });
@@ -299,5 +299,96 @@ describe("Player Lobby Background Design", () => {
     });
 
     expect(await screen.findByTestId("answer-page-route")).toBeInTheDocument();
+  });
+
+  test("advances from Lobby countdown onComplete without passing stale gameStart state", async () => {
+    jest.useFakeTimers();
+    try {
+      const { useLocation } = require("react-router-dom");
+      function AnswerSpy() {
+        const loc = useLocation();
+        return (
+          <div
+            data-testid="answer-page-route"
+            data-has-gamestart={String(Boolean(loc.state?.gameStart))}
+          >
+            Answer Route
+          </div>
+        );
+      }
+
+      let createdSocket = null;
+      global.WebSocket = jest.fn(() => {
+        createdSocket = {
+          readyState: 1,
+          send: jest.fn(),
+          close: jest.fn(),
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+        };
+        return createdSocket;
+      });
+      global.WebSocket.OPEN = 1;
+
+      let sessionState = { started: false, ended: false, state: "waiting" };
+      axios.get.mockImplementation((url) => {
+        if (url.includes("/participants/")) {
+          return Promise.resolve({
+            data: [{ id: 1, username: "kml", avatar_id: 0, score: 0 }],
+          });
+        }
+        return Promise.resolve({ data: sessionState });
+      });
+
+      render(
+        <ProfileProvider>
+          <MemoryRouter initialEntries={["/lobby/827949"]}>
+            <Routes>
+              <Route path="/lobby/:sessionCode" element={<Lobby />} />
+              <Route path="/answer/:sessionCode" element={<AnswerSpy />} />
+            </Routes>
+          </MemoryRouter>
+        </ProfileProvider>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      act(() => {
+        createdSocket.onmessage({
+          data: JSON.stringify({
+            type: "game_start",
+            game_pin: "827949",
+            topic: "Python Fundamentals",
+            countdown: 5,
+            question_id: 1,
+            status: "starting",
+            started_at_ms: Date.now(),
+            server_time_ms: Date.now(),
+            countdown_ms: 5000,
+            go_ms: 650,
+            countdown_remaining_ms: 5000,
+            total_remaining_ms: 5650,
+          }),
+        });
+      });
+
+      expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("5");
+
+      sessionState = { started: true, ended: false, state: "question" };
+      await act(async () => {
+        jest.advanceTimersByTime(5700);
+        await Promise.resolve();
+      });
+
+      const answerEl = await screen.findByTestId("answer-page-route");
+      expect(answerEl).toBeInTheDocument();
+      expect(answerEl).toHaveAttribute("data-has-gamestart", "false");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

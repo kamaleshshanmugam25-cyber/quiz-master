@@ -8,6 +8,7 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import TimerIcon from "@mui/icons-material/Timer";
 import AdminSidebar from "../components/AdminSidebar";
+import AdminPageHeader from "../components/AdminPageHeader";
 import VideoLoader from "../components/VideoLoader";
 import QuestionImageField from "../components/QuestionImageField";
 import {
@@ -15,7 +16,6 @@ import {
   normalizeQuestionImageForSave,
 } from "../utils/questionImage";
 import { useIsInsideAdminLayout } from "../context/AdminUIContext";
-import logo from "../assets/VDlogo.png";
 
 function emptyChoice() {
   return { text: "", is_correct: false };
@@ -168,37 +168,37 @@ export default function QuizSetEditor() {
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
 
-        {/* Top bar */}
-        <header className="sticky top-0 z-40 bg-white border-b border-[#E2E8F0] shadow-sm pl-16 md:pl-5 pr-3 md:pr-5 py-2.5 min-h-[60px] flex items-center justify-between gap-2 flex-shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <img src={logo} alt="logo" className="h-5 md:h-6 hidden sm:block flex-shrink-0" />
-            <div className="hidden sm:block w-px h-4 bg-gray-200 flex-shrink-0" />
-            <span className="text-xs font-bold text-gray-700 uppercase tracking-wide truncate">Edit Quiz</span>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
+        <main className="flex-1 overflow-auto p-3 md:p-5 space-y-4">
+          {/* Top Page Intro & Actions */}
+          <AdminPageHeader
+            icon={<TimerIcon sx={{ fontSize: 18 }} />}
+            title="Edit Quiz Set"
+            subtitle="Update quiz title, timers, questions, and answer options"
+          >
             <button
               onClick={() => navigate("/admin/library")}
-              className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0194B4] transition-colors px-2 py-1.5 rounded-lg hover:bg-[#E6F7FA]"
+              className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0194B4] transition-colors px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:bg-[#E6F7FA]"
             >
               <ArrowBackIcon sx={{ fontSize: 14 }} /> Back
             </button>
-            <button
-              onClick={saveQuizSet}
-              disabled={saving}
-              className="flex items-center gap-1.5 text-xs font-bold bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
-            >
-              <SaveIcon sx={{ fontSize: 14 }} /> {saving ? "Saving..." : "Save"}
-            </button>
-            <button
-              onClick={deleteQuizSet}
-              className="flex items-center gap-1.5 text-xs font-bold text-white bg-[#DC2626] hover:bg-[#DC2626] px-3 py-1.5 rounded-lg transition-colors"
-            >
-              <DeleteIcon sx={{ fontSize: 14 }} /> Delete
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-auto p-3 md:p-5 space-y-4">
+            {questions.length === 0 && (
+              <>
+                <button
+                  onClick={saveQuizSet}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 text-xs font-bold bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] hover:bg-[#0194B4] disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  <SaveIcon sx={{ fontSize: 14 }} /> {saving ? "Saving..." : "Save"}
+                </button>
+                <button
+                  onClick={deleteQuizSet}
+                  className="flex items-center gap-1.5 text-xs font-bold text-white bg-[#DC2626] hover:bg-[#DC2626] px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  <DeleteIcon sx={{ fontSize: 14 }} /> Delete
+                </button>
+              </>
+            )}
+          </AdminPageHeader>
 
           {/* Title + Common Timer row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

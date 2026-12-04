@@ -3,9 +3,9 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence } from "framer-motion";
 import { apiUrl } from "../config";
-import { Page, Header } from "./AdminPanel";
+import { Page } from "./AdminPanel";
 import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
-import logo from "../assets/VDlogo.png";
+import AdminPageHeader from "../components/AdminPageHeader";
 
 // Material UI Icons
 import EditIcon from "@mui/icons-material/Edit";
@@ -91,28 +91,7 @@ export default function Library() {
 
   return (
     <Page>
-      {/* ─── Header ─── */}
-      <Header logo={logo} title="Quiz Library">
-        <div className="flex items-center gap-3">
-          {!loading && sets.length > 0 && (
-            <div className="hidden sm:flex items-center gap-2 bg-[#E6F7FA] border border-[#0194B4] px-3 py-1 rounded-full text-xs font-mono font-bold text-[#01738D]">
-              <LibraryBooksIcon sx={{ fontSize: 14 }} />
-              <span>
-                {sets.length} Set{sets.length !== 1 ? "s" : ""} · {totalQuestions} Questions Vault
-              </span>
-            </div>
-          )}
 
-          <button
-            type="button"
-            onClick={() => navigate("/admin/create-quiz")}
-            className="flex items-center gap-1.5 px-4 py-2 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] rounded-xl text-xs font-extrabold transition-all shadow-md active:scale-95"
-          >
-            <AddIcon sx={{ fontSize: 16 }} />
-            <span>Create New Quiz</span>
-          </button>
-        </div>
-      </Header>
 
       {/* ─── Alert Toast ─── */}
       {alert && (
@@ -172,6 +151,33 @@ export default function Library() {
 
       {/* ─── Main Content ─── */}
       <main className="flex-1 overflow-auto p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {/* ─── Top Page Intro & Actions ─── */}
+        <AdminPageHeader
+          icon={<LibraryBooksIcon sx={{ fontSize: 18 }} />}
+          title="Quiz Library"
+          subtitle="Browse, edit, organize, and launch your saved quiz banks"
+          className="mb-5"
+        >
+          {!loading && sets.length > 0 && (
+            <div className="hidden sm:flex items-center gap-2 bg-[#E6F7FA] border border-[#0194B4] px-3 py-1 rounded-full text-xs font-mono font-bold text-[#01738D]">
+              <LibraryBooksIcon sx={{ fontSize: 14 }} />
+              <span>
+                {sets.length} Set{sets.length !== 1 ? "s" : ""} · {totalQuestions} Questions Vault
+              </span>
+            </div>
+          )}
+
+          {filteredSets.length > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate("/admin/create-quiz")}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] rounded-xl text-xs font-extrabold transition-all shadow-md active:scale-95"
+            >
+              <AddIcon sx={{ fontSize: 16 }} />
+              <span>Create New Quiz</span>
+            </button>
+          )}
+        </AdminPageHeader>
         {/* Top 3 Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           {/* Card 1 */}

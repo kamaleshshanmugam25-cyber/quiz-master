@@ -6,9 +6,9 @@
 
   import { apiUrl, wsUrl } from "../config";
 
-  import logo from "../assets/VDlogo.png";
-
   import AdminSidebar from "../components/AdminSidebar";
+
+  import AdminPageHeader from "../components/AdminPageHeader";
 
   import { useIsInsideAdminLayout } from "../context/AdminUIContext";
 
@@ -51,6 +51,8 @@
   import CloseIcon from "@mui/icons-material/Close";
 
   import { AVATARS } from "../assets/Avatar";
+  import { AnimatePresence, motion } from "framer-motion";
+  import { Radio } from "lucide-react";
   import VideoLoader from "../components/VideoLoader";
   import LiveAvatar from "../components/LiveAvatar";
   import QuestionImageField from "../components/QuestionImageField";
@@ -1317,7 +1319,7 @@
     const [phase, setPhase] = useState("lobby");
     const [startingGame, setStartingGame] = useState(false);
     const [gameStartInfo, setGameStartInfo] = useState(null);
-    const [hostCountdownBeat, setHostCountdownBeat] = useState(3);
+    const [hostCountdownBeat, setHostCountdownBeat] = useState(5);
     const startingRef = useRef(false);
 
     const [currentQ, setCurrentQ] = useState(null);
@@ -1614,6 +1616,8 @@
             setPhase("starting");
             startingRef.current = true;
             setStartingGame(true);
+          } else if (r.data?.started && !r.data?.finished && r.data?.state === "waiting") {
+            setPhase("hold");
           }
 
           localStorage.setItem(`session_cache_${sessionCode}`, JSON.stringify(r.data));
@@ -1710,14 +1714,22 @@
 
             }
 
+            if ((d.type === "current_state" || d.type === "sync_state") && d.status === "waiting" && d.session_active && phaseRef.current === "lobby") {
+              setPhase("hold");
+            }
+
             if (d.type === "game_start" || ((d.type === "current_state" || d.type === "sync_state") && d.status === "starting")) {
-              setGameStartInfo(d);
+              setGameStartInfo((prev) =>
+                prev?.started_at_ms && d.started_at_ms && prev.started_at_ms === d.started_at_ms
+                  ? prev
+                  : d
+              );
               setPhase("starting");
               startingRef.current = true;
               setStartingGame(true);
             }
 
-            if ((d.type === "question" || (d.type === "current_state" && d.status === "question")) && d.question) {
+            if ((d.type === "question" || ((d.type === "current_state" || d.type === "sync_state") && d.status === "question")) && d.question) {
 
               const index = allQsRef.current.findIndex((q) => q.id === d.question.id);
 
@@ -1738,7 +1750,7 @@
 
             }
 
-            if (d.type === "correct_revealed" || (d.type === "current_state" && (d.status === "answer_reveal" || d.status === "closed"))) {
+            if (d.type === "correct_revealed" || ((d.type === "current_state" || d.type === "sync_state") && (d.status === "answer_reveal" || d.status === "closed"))) {
 
               if (d.question) setCurrentQ(d.question);
 
@@ -1752,7 +1764,7 @@
 
             }
 
-            if (d.type === "leaderboard_shown" || (d.type === "current_state" && d.status === "leaderboard")) {
+            if (d.type === "leaderboard_shown" || ((d.type === "current_state" || d.type === "sync_state") && d.status === "leaderboard")) {
 
               if (d.question) setCurrentQ(d.question);
 
@@ -1766,7 +1778,7 @@
 
             }
 
-            if (d.type === "session_ended" || d.type === "session_finished" || (d.type === "current_state" && d.status === "ended")) {
+            if (d.type === "session_ended" || d.type === "session_finished" || ((d.type === "current_state" || d.type === "sync_state") && d.status === "ended")) {
 
               setAutoBroadcast(false);
 
@@ -1925,14 +1937,40 @@ if (d.type === "avatar_image_url") {
       const deadlines = computeCountdownDeadlines(gameStartInfo);
       if (!deadlines) return undefined;
 
+      let requestedFallback = false;
+      let fallbackTimer = null;
+
       const updateBeat = () => {
         const next = getCountdownPhaseState(deadlines, Date.now());
         setHostCountdownBeat(next.beat);
+        if (next.isFinished && !requestedFallback) {
+          requestedFallback = true;
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            send({ action: "get_state", username: "Host" });
+          }
+          fallbackTimer = setTimeout(() => {
+            if (phaseRef.current === "starting") {
+              axios
+                .get(apiUrl(`api/session/${sessionCode}/`), {
+                  headers: { Authorization: `Token ${token}` },
+                })
+                .then((r) => {
+                  if (r.data?.state === "question" && wsRef.current?.readyState === WebSocket.OPEN) {
+                    send({ action: "get_state", username: "Host" });
+                  }
+                })
+                .catch(() => {});
+            }
+          }, 400);
+        }
       };
       updateBeat();
       const iv = setInterval(updateBeat, 80);
-      return () => clearInterval(iv);
-    }, [phase, gameStartInfo]);
+      return () => {
+        clearInterval(iv);
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+      };
+    }, [phase, gameStartInfo, sessionCode, token]);
 
 
 
@@ -2115,8 +2153,69 @@ if (d.type === "avatar_image_url") {
       setStartingGame(true);
 
       try {
-        const resp = await axios.post(
+        await axios.post(
           apiUrl(`api/session/${sessionCode}/start/`),
+          {},
+          {
+            headers: { Authorization: `Token ${token}` },
+          }
+        );
+
+        setGameStartInfo(null);
+        setCurrentQ(null);
+        setQIndex(0);
+        setCounts({});
+        setTimeLeft(0);
+        timeLeftRef.current = 0;
+        setAutoModeState("idle");
+        setPhase("hold");
+        phaseRef.current = "hold";
+        startingRef.current = false;
+        setStartingGame(false);
+
+        try {
+          const bc = new BroadcastChannel(`quiz_chat_${String(sessionCode || "")}`);
+          bc.postMessage({ type: "quiz_started", action: "start_quiz" });
+          bc.close();
+        } catch {}
+
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          send({ action: "start_quiz" });
+        }
+      } catch (e) {
+        if (e.response?.status === 409) {
+          if (e.response?.data?.game_start) {
+            setGameStartInfo(e.response.data.game_start);
+            setPhase("starting");
+          } else if (e.response?.data?.state === "waiting") {
+            setPhase("hold");
+            startingRef.current = false;
+            setStartingGame(false);
+          } else {
+            startingRef.current = false;
+            setStartingGame(false);
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              send({ action: "get_state", username: "Host" });
+            }
+          }
+          return;
+        }
+        startingRef.current = false;
+        setStartingGame(false);
+        console.error("Failed to start quiz:", e);
+      }
+    };
+
+
+
+    const startCountdownBroadcast = async () => {
+      if (startingRef.current || startingGame) return;
+      startingRef.current = true;
+      setStartingGame(true);
+
+      try {
+        const resp = await axios.post(
+          apiUrl(`api/session/${sessionCode}/broadcast/`),
           {},
           {
             headers: { Authorization: `Token ${token}` },
@@ -2132,6 +2231,7 @@ if (d.type === "avatar_image_url") {
         timeLeftRef.current = 0;
         setAutoModeState("idle");
         setPhase("starting");
+        phaseRef.current = "starting";
 
         try {
           if (gs) {
@@ -2142,23 +2242,27 @@ if (d.type === "avatar_image_url") {
         } catch {}
 
         if (wsRef.current?.readyState === WebSocket.OPEN) {
-          send({ action: "start_quiz" });
+          send({ action: "start_countdown" });
         }
       } catch (e) {
         if (e.response?.status === 409) {
           if (e.response?.data?.game_start) {
             setGameStartInfo(e.response.data.game_start);
             setPhase("starting");
+          } else {
+            startingRef.current = false;
+            setStartingGame(false);
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              send({ action: "get_state", username: "Host" });
+            }
           }
           return;
         }
         startingRef.current = false;
         setStartingGame(false);
-        console.error("Failed to start quiz:", e);
+        console.error("Failed to start broadcast countdown:", e);
       }
     };
-
-
 
     const nextQuestion = async () => {
 
@@ -2242,23 +2346,39 @@ if (d.type === "avatar_image_url") {
 
     const ensureQuizStartedForAuto = async () => {
 
-      if (phaseRef.current !== "lobby") return true; // hold/question/reveal/leaderboard — already started
+      if (!["lobby", "hold"].includes(phaseRef.current)) return true;
 
       try {
 
-        await axios.post(
+        if (phaseRef.current === "lobby") {
+          await axios.post(
+            apiUrl(`api/session/${sessionCode}/start/`),
+            {},
+            { headers: { Authorization: `Token ${token}` } }
+          );
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            send({ action: "start_quiz" });
+          }
+        }
 
-          apiUrl(`api/session/${sessionCode}/start/`),
-
+        const resp = await axios.post(
+          apiUrl(`api/session/${sessionCode}/broadcast/`),
           {},
-
           { headers: { Authorization: `Token ${token}` } }
-
         );
+
+        const gs = resp.data?.game_start || null;
+        if (gs) {
+          setGameStartInfo(gs);
+          setPhase("starting");
+          phaseRef.current = "starting";
+          startingRef.current = true;
+          setStartingGame(true);
+        }
 
         await waitForSocket();
 
-        send({ action: "start_quiz" });
+        send({ action: "start_countdown" });
 
         return true;
 
@@ -2420,7 +2540,7 @@ if (d.type === "avatar_image_url") {
 
       // Only broadcast a new question when idle (lobby/hold) or between questions.
 
-      if (phaseRef.current === "question") return;
+      if (phaseRef.current === "question" || phaseRef.current === "starting") return;
 
       const startIndex = ["reveal", "leaderboard"].includes(phaseRef.current) ? qIndexRef.current + 1 : qIndexRef.current;
 
@@ -2438,7 +2558,11 @@ if (d.type === "avatar_image_url") {
 
     const sorted = useMemo(() => [...participants].sort((a, b) => (b.score || 0) - (a.score || 0)), [participants]);
 
-    const quizStateLabel = phase === "question"
+    const quizStateLabel = phase === "starting"
+
+      ? "Starting..."
+
+      : phase === "question"
 
       ? "Question Live"
 
@@ -2590,17 +2714,21 @@ if (d.type === "avatar_image_url") {
 
 
 
-        {/* HEADER */}
+        <main className="flex-1 overflow-auto p-3 md:p-4">
 
-        <header className="sticky top-0 z-40 bg-white border-b border-gray-200 pl-16 pr-3 md:px-6 py-2.5 sm:py-3 min-h-[60px] flex justify-between items-center gap-2 shadow-sm">
+          {/* Top Page Intro & Live Room Status */}
 
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <AdminPageHeader
 
-            <img src={logo} alt="logo" className="h-6 sm:h-7 hidden sm:block flex-shrink-0" />
+            icon={<PlayArrowIcon sx={{ fontSize: 18 }} />}
 
-            <div className="hidden sm:block w-px h-5 bg-gray-300 flex-shrink-0" />
+            title="Live Quiz Console"
 
-            <span className="text-xs sm:text-sm font-bold text-gray-800 uppercase tracking-wide truncate">Host <span className="text-[#0194B4]">Live</span></span>
+            subtitle={`Room ${sessionCode} · Real-time broadcast controls & live standings`}
+
+            className="mb-3"
+
+          >
 
             <a
 
@@ -2622,18 +2750,6 @@ if (d.type === "avatar_image_url") {
 
             </a>
 
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate("/admin/background-design")}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CFE6EE] bg-[#F2FBFC] hover:bg-[#F4BE38] hover:border-[#F4BE38] text-[10px] font-bold uppercase text-[#01738D] hover:text-black transition-colors cursor-pointer"
-              title="Customize Display Background (Admin Only)"
-            >
-              <span>Background</span>
-            </button>
-
             {autoBroadcast && (
 
               <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-cyan-200 bg-cyan-50 text-[10px] font-bold uppercase text-cyan-700">
@@ -2654,13 +2770,7 @@ if (d.type === "avatar_image_url") {
 
             </div>
 
-          </div>
-
-        </header>
-
-
-
-        <main className="flex-1 overflow-auto p-3 md:p-4">
+          </AdminPageHeader>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4 h-full">
 
@@ -3089,33 +3199,40 @@ if (d.type === "avatar_image_url") {
                 <div
                   data-testid="host-starting-banner"
                   className="rounded-3xl shadow-sm flex flex-col overflow-hidden border"
-                  style={{ background: "#081C2E", borderColor: "#0194B4", color: "#FFFFFF" }}
+                  style={{ background: "#0194B4", borderColor: "#01738D", color: "#FFFFFF" }}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
                     <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#0194B4]/30 border border-[#98E8DE]/40 text-[#98E8DE] mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-white/15 border border-white/30 text-white mb-1.5">
                         Game Started • Synchronized Countdown
                       </span>
-                      <h3 className="text-lg font-black text-white m-0 truncate">
+                      <h3 className="text-lg font-black text-white m-0 truncate" style={{ color: "#FFFFFF" }}>
                         {gameStartInfo?.topic || session?.current_quiz_set?.title || "Starting Quiz"}
                       </h3>
-                      <p className="text-xs text-slate-300 mt-1 mb-0">
+                      <p className="text-xs mt-1 mb-0" style={{ color: "rgba(255,255,255,0.9)" }}>
                         All connected players are viewing the topic countdown and will automatically receive Question 1.
                       </p>
                     </div>
-                    <div className="flex-shrink-0 flex items-center justify-center w-20 h-20 rounded-2xl border-2 border-[#F4BE38] bg-[#0194B4]/25">
-                      <span
-                        data-testid="host-countdown-beat"
-                        className="text-3xl font-black text-[#F4BE38]"
-                      >
-                        {hostCountdownBeat}
-                      </span>
+                    <div className="flex-shrink-0 flex items-center justify-center w-20 h-20 rounded-2xl border-2 border-[#F4BE38] bg-[#07566B]/60 shadow-inner overflow-hidden">
+                      <AnimatePresence mode="wait">
+                        <motion.span
+                          key={String(hostCountdownBeat)}
+                          data-testid="host-countdown-beat"
+                          initial={{ opacity: 0, scale: 0.72, y: 6 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 1.15, y: -6, transition: { duration: 0.16, ease: "easeIn" } }}
+                          transition={{ duration: 0.25, ease: "easeOut" }}
+                          className="text-3xl font-black text-[#F4BE38]"
+                        >
+                          {hostCountdownBeat}
+                        </motion.span>
+                      </AnimatePresence>
                     </div>
                   </div>
                 </div>
               ) : phase === "hold" ? (
 
-                <div className="rounded-3xl shadow-sm flex flex-col overflow-hidden border"
+                <div data-testid="host-hold-panel" className="rounded-3xl shadow-sm flex flex-col overflow-hidden border"
 
                   style={{ background: "#0194B4", borderColor: "#01738D" }}>
 
@@ -3142,15 +3259,13 @@ if (d.type === "avatar_image_url") {
                     <div className="flex items-center gap-2 w-full sm:w-auto">
 
   <button
-
-    onClick={() => broadcast(0)} disabled={!allQs.length || autoBroadcast}
-
+    type="button"
+    data-testid="host-broadcast-btn"
+    onClick={startCountdownBroadcast}
+    disabled={startingGame || !allQs.length || autoBroadcast}
     style={{ backgroundColor: "#F4BE38", color: "#0F172A" }}
-
     className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl font-extrabold text-xs border border-[#0F172A]/20 shadow-md hover:brightness-95 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap cursor-pointer">
-
-    <PlayArrowIcon sx={{ fontSize: 16, color: "#0F172A" }} /> Broadcast
-
+    <Radio size={15} /> {startingGame ? "Starting..." : "Broadcast"}
   </button>
 
   <button

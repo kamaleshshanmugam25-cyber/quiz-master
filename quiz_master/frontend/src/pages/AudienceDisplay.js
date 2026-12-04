@@ -5,7 +5,7 @@ import { apiUrl, wsUrl } from "../config";
 import { QRCode } from "react-qrcode-logo";
 import { AVATARS } from "../assets/Avatar";
 import { Check, Gamepad2, Smartphone, Zap, BarChart3, Target, Clock } from "lucide-react";
-import FinalStandingsShowcase from "../components/FinalStandingsShowcase";
+import FinalStandingsShowcase, { getPodiumRevealSchedule } from "../components/FinalStandingsShowcase";
 import {
   mergeParticipants,
   removeParticipant,
@@ -1462,8 +1462,10 @@ export default function AudienceDisplay() {
   const isConnectingRef          = useRef(false);
   const isFinalRef               = useRef(false);
   const finalSequenceStartedRef  = useRef(false);
+  const finalTimersRef           = useRef([]);
   const pollingStoppedRef        = useRef(false);
   const confettiTriggeredRef     = useRef(false);
+  const countdownRetryRef        = useRef(null);
 
   const addToWordCloud = (text) => {
     if (!text || typeof text !== "string") return;
@@ -1555,7 +1557,7 @@ const fetchLeaderboard = async () => {
     canvas.style.cssText="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:999;";
     document.body.appendChild(canvas);
     canvas.width=window.innerWidth; canvas.height=window.innerHeight;
-    const ctx=canvas.getContext("2d");
+    const ctx=canvas.getContext && canvas.getContext("2d"); if(!ctx){ canvas.remove(); return; }
     const COLORS=["#0194B4","#F4BE38","#01738D","#FFF6D9","#16A34A","#FFFFFF"];
     let pts=[];
     // Launch confetti bursts from Left, Center, and Right
@@ -1634,13 +1636,46 @@ const fetchLeaderboard = async () => {
     setTimeout(()=>{clearInterval(showerInterval);setTimeout(()=>{running=false;},3500);},5500);
   };
 
-  useEffect(()=>{ if(phase==="final") isFinalRef.current=true; },[phase]);
+  useEffect(()=>{
+    if(phase==="final") {
+      isFinalRef.current=true;
+    } else {
+      finalTimersRef.current.forEach(clearTimeout);
+      finalTimersRef.current=[];
+    }
+  },[phase]);
+
+  useEffect(()=>{
+    return ()=>{
+      finalTimersRef.current.forEach(clearTimeout);
+      finalTimersRef.current=[];
+    };
+  },[]);
+
   useEffect(()=>{
     if(phase!=="final"||finalSequenceStartedRef.current) return;
-    finalSequenceStartedRef.current=true; setFinalRevealStep(0);
-    const timers=[setTimeout(()=>setFinalRevealStep(1),0),setTimeout(()=>setFinalRevealStep(2),3000),setTimeout(()=>setFinalRevealStep(3),6000)];
-    return ()=>timers.forEach(clearTimeout);
-  },[phase]);
+    const count = finalResults.length > 0 ? finalResults.length : participants.length;
+    if(count === 0) {
+      if (finalTimersRef.current.length === 0) {
+        const fallbackTimer = setTimeout(() => {
+          if (!finalSequenceStartedRef.current) {
+            finalSequenceStartedRef.current = true;
+            setFinalRevealStep(3);
+          }
+        }, 600);
+        finalTimersRef.current = [fallbackTimer];
+      }
+      return;
+    }
+    finalTimersRef.current.forEach(clearTimeout);
+    finalTimersRef.current=[];
+    finalSequenceStartedRef.current=true;
+    const { steps, stepIntervalMs } = getPodiumRevealSchedule(count);
+    setFinalRevealStep(0);
+    finalTimersRef.current = steps.map((stepVal, idx) =>
+      setTimeout(() => setFinalRevealStep(stepVal), 60 + idx * stepIntervalMs)
+    );
+  },[phase, finalResults.length, participants.length]);
 
   useEffect(()=>{
     const h=()=>{fetchParticipants();setProfileRerenderTick(v=>v+1);};
@@ -1655,7 +1690,13 @@ const fetchLeaderboard = async () => {
       bc.onmessage=(ev)=>{
         try {
           const data=ev?.data; if(!data) return;
-          if(data.action==="start_quiz"||data.type==="start_quiz"){stopAllPolling();return;}
+          if(data.type==="game_start"){
+            setGameStartInfo(prev => (prev?.started_at_ms && data.started_at_ms && prev.started_at_ms === data.started_at_ms ? prev : data));
+            setPhaseGuarded("starting");
+            stopAllPolling();
+            return;
+          }
+          if(data.action==="start_quiz"||data.type==="start_quiz"||data.type==="quiz_started"){stopAllPolling();return;}
           if(data.action==="end_quiz"||data.type==="end_quiz"||data.action==="end_session"||data.type==="end_session"||data.type==="session_ended"||data.type==="quiz_ended"){
             stopAllPolling();
             isFinalRef.current = true;
@@ -1735,7 +1776,8 @@ const fetchLeaderboard = async () => {
           return;
         }
         if(r.data?.state==="starting" && r.data?.game_start){
-          setGameStartInfo(r.data.game_start);
+          const gs = r.data.game_start;
+          setGameStartInfo(prev => (prev?.started_at_ms && gs.started_at_ms && prev.started_at_ms === gs.started_at_ms ? prev : gs));
           setPhaseGuarded("starting");
         }
         if(r.data.started){stopAllPolling();fetchParticipants();fetchLeaderboard();}
@@ -1758,9 +1800,9 @@ const fetchLeaderboard = async () => {
 
       ws.onmessage=(ev)=>{
         let data=null; try{data=JSON.parse(ev.data);}catch{return;} if(!data||isFinalRef.current) return;
-        if(data.action==="start_quiz"||data.type==="start_quiz"){stopAllPolling();fetchParticipants();fetchLeaderboard();return;}
+        if(data.action==="start_quiz"||data.type==="start_quiz"||data.type==="quiz_started"){stopAllPolling();fetchParticipants();fetchLeaderboard();return;}
         if(data.type==="game_start" || ((data.type==="current_state" || data.type==="sync_state") && data.status==="starting")){
-          setGameStartInfo(data);
+          setGameStartInfo(prev => (prev?.started_at_ms && data.started_at_ms && prev.started_at_ms === data.started_at_ms ? prev : data));
           setPhaseGuarded("starting");
           stopAllPolling();
           return;
@@ -1776,7 +1818,7 @@ const fetchLeaderboard = async () => {
            setProfileRerenderTick(v => v + 1);
         }
         else if(data.type==="score_update"){setParticipants(prev=>updateParticipantScore(prev,data));setLeaderboard(prev=>updateParticipantScore(prev,data).slice().sort((a,b)=>b.score-a.score));}
-        else if(data.type==="question" || (data.type==="current_state" && data.status==="question" && data.question)){
+        else if(data.type==="question" || ((data.type==="current_state" || data.type==="sync_state") && data.status==="question" && data.question)){
           setCurrentQuestion(data.question);
           try{setShuffledChoices(shuffleChoicesForUser(data.question));}catch{}
           setCounts({});setLeaderboard([]);setPhaseGuarded("question");setQuizEnded(false);
@@ -1785,7 +1827,7 @@ const fetchLeaderboard = async () => {
           totalTimeRef.current=t; setTotalTime(t); setTimeLeft(t);
           deadlineRef.current=Date.now()+t*1000;
         }
-        else if(data.type==="current_state" && data.status==="ended"){
+        else if((data.type==="current_state" || data.type==="sync_state") && data.status==="ended"){
           isFinalRef.current=true;
           deadlineRef.current=null;
           stopAllPolling();
@@ -1797,7 +1839,7 @@ const fetchLeaderboard = async () => {
           setCounts(data.counts||{});setTimeLeft(0);deadlineRef.current=null;setPhaseGuarded("correct");
           fetchLeaderboard();setTimeout(fetchLeaderboard,450);
         }
-        else if(data.type==="correct_revealed"||( data.type==="current_state"&&(data.status==="answer_reveal"||data.status==="closed"))){
+        else if(data.type==="correct_revealed"||((data.type==="current_state" || data.type==="sync_state")&&(data.status==="answer_reveal"||data.status==="closed"))){
           if(phaseRef.current !== "lobby"){
             if(data.question) setCurrentQuestion(data.question);
             setTimeLeft(0);deadlineRef.current=null;
@@ -1805,7 +1847,7 @@ const fetchLeaderboard = async () => {
             fetchLeaderboard();setTimeout(fetchLeaderboard,450);
           }
         }
-        else if(data.type==="leaderboard_shown"||(data.type==="current_state"&&data.status==="leaderboard")){
+        else if(data.type==="leaderboard_shown"||((data.type==="current_state" || data.type==="sync_state")&&data.status==="leaderboard")){
           if(data.question) setCurrentQuestion(data.question);
           if(data.counts) setCounts(data.counts);
           setTimeLeft(0);deadlineRef.current=null;
@@ -1867,6 +1909,7 @@ const fetchLeaderboard = async () => {
     return () => {
       closed = true;
       clearTimeout(connectTimer);                          // ← cancel pending connect
+      if (countdownRetryRef.current) { clearTimeout(countdownRetryRef.current); countdownRetryRef.current = null; }
       stopAllPolling();
       isConnectingRef.current = false;                     // ← reset lock
       if (timerRAFRef.current) { cancelAnimationFrame(timerRAFRef.current); timerRAFRef.current=null; }
@@ -1916,7 +1959,7 @@ const renderFinalPodium = () => {
       }}
       onJoinAnother={() => navigate("/join")}
       onGoHome={() => navigate("/")}
-      revealStep={3}
+      revealStep={finalRevealStep}
     />
   );
 };
@@ -1929,12 +1972,35 @@ const renderFinalPodium = () => {
     </div>
   );
 
-  if (phase === "starting" && gameStartInfo) return (
-    <GameStartCountdown
-      gameStart={gameStartInfo}
-      subtitle="Get ready — Question 1 starts automatically!"
-    />
-  );
+  if (phase === "starting" && gameStartInfo) {
+    const syncAfterCountdown = (attempt = 0) => {
+      if (countdownRetryRef.current) {
+        clearTimeout(countdownRetryRef.current);
+        countdownRetryRef.current = null;
+      }
+      if (phaseRef.current !== "starting") return;
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        try { wsRef.current.send(JSON.stringify({ action: "get_state" })); } catch {}
+      }
+      axios.get(apiUrl(`api/session/${sessionCode}/`)).then((r) => {
+        if (phaseRef.current !== "starting") return;
+        if (r.data?.state === "starting" && attempt < 12) {
+          countdownRetryRef.current = setTimeout(() => syncAfterCountdown(attempt + 1), 250);
+        } else if (r.data?.state === "question" && wsRef.current?.readyState === WebSocket.OPEN) {
+          try { wsRef.current.send(JSON.stringify({ action: "get_state" })); } catch {}
+        }
+      }).catch(() => {});
+    };
+
+    return (
+      <GameStartCountdown
+        gameStart={gameStartInfo}
+        subtitle="Get ready — Question 1 starts automatically!"
+        theme={activeBgTheme}
+        onComplete={() => syncAfterCountdown(0)}
+      />
+    );
+  }
 
   return (
     <div className="aud-page" data-testid="audience-display-root" data-theme-id={activeBgTheme.id} style={{ height: "100vh", maxHeight: "100vh", overflow: "hidden", display: "flex", flexDirection: "column", boxSizing: "border-box", ...getThemeBackgroundStyle(activeBgTheme, "lobby"), fontFamily:"'DM Sans',sans-serif", position:"relative" }}>

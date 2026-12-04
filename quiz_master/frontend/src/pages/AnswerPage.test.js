@@ -85,15 +85,15 @@ describe("AnswerPage synchronized countdown recovery & Q1 transition", () => {
               type: "game_start",
               game_pin: "909090",
               topic: "Python Fundamentals",
-              countdown: 3,
+              countdown: 5,
               question_id: 101,
               status: "starting",
-              started_at_ms: Date.now() - 1600,
+              started_at_ms: Date.now() - 2600,
               server_time_ms: Date.now(),
-              countdown_ms: 3000,
+              countdown_ms: 5000,
               go_ms: 650,
-              countdown_remaining_ms: 1400,
-              total_remaining_ms: 2050,
+              countdown_remaining_ms: 2400,
+              total_remaining_ms: 3050,
             },
           },
         });
@@ -118,7 +118,7 @@ describe("AnswerPage synchronized countdown recovery & Q1 transition", () => {
     expect(screen.getByTestId("countdown-topic-title")).toHaveTextContent(
       "Python Fundamentals"
     );
-    expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("2");
+    expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("3");
 
     await waitFor(() => {
       expect(latestSocket && latestSocket.onmessage).toBeTruthy();
@@ -153,5 +153,60 @@ describe("AnswerPage synchronized countdown recovery & Q1 transition", () => {
     expect(latestSocket.send).toHaveBeenCalledWith(
       expect.stringContaining('"action":"answer"')
     );
+  });
+
+  test("keeps WebSocket active across React StrictMode remount and shows 5s countdown on game_start", async () => {
+    axios.get.mockImplementation((url) => {
+      if (url.includes("/session/909090/") && !url.includes("participants")) {
+        return Promise.resolve({
+          data: {
+            code: "909090",
+            started: true,
+            state: "waiting",
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    render(
+      <React.StrictMode>
+        <ProfileProvider>
+          <MemoryRouter initialEntries={["/answer/909090"]}>
+            <Routes>
+              <Route path="/answer/:sessionCode" element={<AnswerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ProfileProvider>
+      </React.StrictMode>
+    );
+
+    await waitFor(() => {
+      expect(global.WebSocket).toHaveBeenCalledTimes(2);
+      expect(latestSocket && latestSocket.onmessage).toBeTruthy();
+    });
+
+    act(() => {
+      latestSocket.onmessage({
+        data: JSON.stringify({
+          type: "game_start",
+          game_pin: "909090",
+          topic: "Hold To Broadcast Quiz",
+          countdown: 5,
+          question_id: 101,
+          status: "starting",
+          countdown_ms: 5000,
+          go_ms: 650,
+          countdown_remaining_ms: 4900,
+          total_remaining_ms: 5550,
+        }),
+      });
+    });
+
+    expect(await screen.findByTestId("game-start-countdown")).toBeInTheDocument();
+    expect(screen.getByTestId("countdown-topic-title")).toHaveTextContent(
+      "Hold To Broadcast Quiz"
+    );
+    expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("5");
   });
 });

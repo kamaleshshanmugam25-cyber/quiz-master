@@ -3,10 +3,10 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiUrl } from "../config";
-import { Page, Header } from "./AdminPanel";
+import { Page } from "./AdminPanel";
 import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
 import { MOTION_EASE } from "../components/PageTransition";
-import logo from "../assets/VDlogo.png";
+import AdminPageHeader from "../components/AdminPageHeader";
 
 // Material UI Icons
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
@@ -141,33 +141,7 @@ export default function QuizManagement() {
 
   return (
     <Page>
-      {/* ─── Header ─── */}
-      <Header logo={logo} title="Host Live Session">
-        <div className="flex items-center gap-3">
-          {selected.length > 0 && (
-            <div className="hidden sm:flex items-center gap-2 bg-[#E6F7FA] border border-[#0194B4] px-3 py-1 rounded-full text-xs font-mono font-bold text-[#01738D]">
-              <span className="w-2 h-2 rounded-full bg-[#F4BE38] text-[#172B3A] border border-[#0194B4] animate-ping" />
-              <span>
-                {selected.length} Set{selected.length > 1 ? "s" : ""} · {totalQuestions} Qs (~{estMinutes}m)
-              </span>
-            </div>
-          )}
 
-          <button
-            type="button"
-            onClick={goLive}
-            disabled={!selected.length || loading}
-            className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all shadow-md active:scale-95 whitespace-nowrap ${
-              !selected.length || loading
-                ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
-                : "bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] border border-[#0194B4] shadow-yellow-200/50"
-            }`}
-          >
-            <RocketLaunchIcon sx={{ fontSize: 15 }} />
-            <span>{loading ? "Launching…" : <>Launch <span className="hidden sm:inline">Live Session</span></>}</span>
-          </button>
-        </div>
-      </Header>
 
       {/* ─── Modal Alert & Confirm ─── */}
       <AnimatePresence>
@@ -220,6 +194,20 @@ export default function QuizManagement() {
 
       {/* ─── Main Content ─── */}
       <main className="flex-1 overflow-auto p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {/* ─── Top Page Intro & Status ─── */}
+        <AdminPageHeader
+          icon={<RocketLaunchIcon sx={{ fontSize: 18 }} />}
+          title="Host Live Session"
+          subtitle="Select one or more quiz banks below to stage and launch a live room"
+          badge={`${sets.length} Set${sets.length !== 1 ? "s" : ""} Available`}
+          className="mb-5"
+        >
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E6F7FA] border border-[#CFE6EE] text-[11px] font-bold text-[#01738D]">
+            {selected.length > 0
+              ? `${selected.length} Queued · ${totalQuestions} Qs (~${estMinutes}m)`
+              : "Tap any bank below to queue"}
+          </span>
+        </AdminPageHeader>
         {/* Top 3 Interactive Feature Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           {/* Card 1: Selected Sets */}

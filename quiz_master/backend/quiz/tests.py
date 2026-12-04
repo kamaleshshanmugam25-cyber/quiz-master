@@ -1,5 +1,6 @@
+import asyncio
 from datetime import timedelta
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
@@ -362,18 +363,29 @@ class LiveGameStartAPITests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.host_token.key}')
         first = self.client.post(f'/api/session/{self.session.code}/start/', {}, format='json')
         self.assertEqual(first.status_code, status.HTTP_200_OK)
-        self.assertEqual(first.data['state'], QuizSession.STATE_STARTING)
+        self.assertEqual(first.data['state'], QuizSession.STATE_WAITING)
         self.assertTrue(first.data['started'])
-        self.assertIsNotNone(first.data['game_start'])
-        self.assertEqual(first.data['game_start']['topic'], 'Python Mastery')
-        self.assertEqual(first.data['game_start']['countdown'], 3)
-        self.assertEqual(first.data['game_start']['question_id'], self.q1.id)
-        self.assertEqual(first.data['game_start']['status'], 'starting')
+        self.assertIsNone(first.data['game_start'])
+
+        dup_start = self.client.post(f'/api/session/{self.session.code}/start/', {}, format='json')
+        self.assertEqual(dup_start.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(dup_start.data['already_started'])
+
+        broadcast_res = self.client.post(f'/api/session/{self.session.code}/broadcast/', {}, format='json')
+        self.assertEqual(broadcast_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(broadcast_res.data['state'], QuizSession.STATE_STARTING)
+        self.assertTrue(broadcast_res.data['started'])
+        self.assertIsNotNone(broadcast_res.data['game_start'])
+        self.assertEqual(broadcast_res.data['game_start']['topic'], 'Python Mastery')
+        self.assertEqual(broadcast_res.data['game_start']['countdown'], 5)
+        self.assertEqual(broadcast_res.data['game_start']['countdown_ms'], 5000)
+        self.assertEqual(broadcast_res.data['game_start']['question_id'], self.q1.id)
+        self.assertEqual(broadcast_res.data['game_start']['status'], 'starting')
 
         self.session.refresh_from_db()
         original_started_at = self.session.state_started_at
 
-        dup = self.client.post(f'/api/session/{self.session.code}/start/', {}, format='json')
+        dup = self.client.post(f'/api/session/{self.session.code}/broadcast/', {}, format='json')
         self.assertEqual(dup.status_code, status.HTTP_409_CONFLICT)
         self.assertTrue(dup.data['already_started'])
 
@@ -395,7 +407,13 @@ class LiveGameStartAPITests(TestCase):
         late_join = self.client.post(f'/api/join/{self.session.code}/', {'username': 'LateBob'}, format='json')
         self.assertEqual(late_join.status_code, status.HTTP_403_FORBIDDEN)
 
-        # Simulate 1.6s elapsed during countdown -> remaining ~1400ms (not reset to 3000ms)
+        # Broadcast triggers 5s countdown
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.host_token.key}')
+        broadcast_res = self.client.post(f'/api/session/{self.session.code}/broadcast/', {}, format='json')
+        self.assertEqual(broadcast_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(broadcast_res.data['state'], QuizSession.STATE_STARTING)
+
+        # Simulate 1.6s elapsed during 5s countdown -> remaining ~3400ms (not reset to 5000ms)
         self.session.refresh_from_db()
         self.session.state_started_at = timezone.now() - timedelta(milliseconds=1600)
         self.session.save(update_fields=['state_started_at'])
@@ -403,11 +421,11 @@ class LiveGameStartAPITests(TestCase):
         reconnect_res = self.client.get(f'/api/session/{self.session.code}/')
         self.assertEqual(reconnect_res.status_code, status.HTTP_200_OK)
         self.assertEqual(reconnect_res.data['state'], QuizSession.STATE_STARTING)
-        self.assertLess(reconnect_res.data['game_start']['countdown_remaining_ms'], 1800)
-        self.assertGreater(reconnect_res.data['game_start']['countdown_remaining_ms'], 500)
+        self.assertLess(reconnect_res.data['game_start']['countdown_remaining_ms'], 3800)
+        self.assertGreater(reconnect_res.data['game_start']['countdown_remaining_ms'], 2500)
 
-        # Once countdown elapses (>3650ms), session promotes cleanly to Question 1
-        self.session.state_started_at = timezone.now() - timedelta(milliseconds=4200)
+        # Once 5.65s countdown elapses (>5650ms), session promotes cleanly to Question 1
+        self.session.state_started_at = timezone.now() - timedelta(milliseconds=6200)
         self.session.save(update_fields=['state_started_at'])
         q1_res = self.client.get(f'/api/session/{self.session.code}/')
         self.assertEqual(q1_res.status_code, status.HTTP_200_OK)
@@ -485,6 +503,7 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
 
             # Host starts Session 1 via WS start_quiz
             await host1.send_json_to({'action': 'start_quiz'})
+            await host1.send_json_to({'action': 'start_countdown'})
 
             async def wait_for_type(comm, msg_type, timeout=5.0):
                 deadline = timezone.now() + timedelta(seconds=timeout)
@@ -498,7 +517,8 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
             gs_p2 = await wait_for_type(p2, 'game_start')
             self.assertEqual(gs_p1['game_pin'], self.s1.code)
             self.assertEqual(gs_p1['topic'], 'Python Track')
-            self.assertEqual(gs_p1['countdown'], 3)
+            self.assertEqual(gs_p1['countdown'], 5)
+            self.assertEqual(gs_p1['countdown_ms'], 5000)
             self.assertEqual(gs_p1['question_id'], self.q1_s1.id)
             self.assertEqual(gs_p1['started_at_ms'], gs_p2['started_at_ms'])
             self.assertEqual(gs_p2['topic'], 'Python Track')
@@ -511,6 +531,7 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
 
             # Sending duplicate start_quiz does NOT re-broadcast another game_start
             await host1.send_json_to({'action': 'start_quiz'})
+            await host1.send_json_to({'action': 'start_countdown'})
             self.assertTrue(await p1.receive_nothing(timeout=0.25))
 
             # Player reconnects mid-countdown via get_state and gets synced remaining ms
@@ -521,15 +542,73 @@ class LiveGameStartWebSocketTests(TransactionTestCase):
             sync_msg = await wait_for_type(p1_re, 'current_state')
             self.assertEqual(sync_msg['status'], 'starting')
             self.assertEqual(sync_msg['topic'], 'Python Track')
-            self.assertLessEqual(sync_msg['countdown_remaining_ms'], 3000)
+            self.assertLessEqual(sync_msg['countdown_remaining_ms'], 5000)
 
-            # Wait for 3.65s countdown task to automatically open Question 1 for all connected players
-            q_p1 = await wait_for_type(p1, 'question', timeout=6.0)
+            # Wait for 5.65s countdown task to automatically open Question 1 for all connected players
+            q_p1 = await wait_for_type(p1, 'question', timeout=8.0)
             q_p2 = await wait_for_type(p2, 'question', timeout=3.0)
             self.assertEqual(q_p1['question']['id'], self.q1_s1.id)
             self.assertEqual(q_p2['question']['id'], self.q1_s1.id)
 
             for comm in (host1, p1, p2, other, p1_re):
                 await comm.disconnect()
+
+        async_to_sync(scenario)()
+
+    def test_expired_starting_hydration_initializes_counts_and_broadcasts_q1(self):
+        app = URLRouter(websocket_urlpatterns)
+        c1 = self.q1_s1.choices.first()
+
+        async def scenario():
+            host1 = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
+            ok, _ = await host1.connect()
+            self.assertTrue(ok)
+            await host1.send_json_to({'action': 'start_quiz'})
+            await host1.send_json_to({'action': 'start_countdown'})
+
+            async def wait_for_type(comm, msg_type, timeout=5.0):
+                deadline = timezone.now() + timedelta(seconds=timeout)
+                while timezone.now() < deadline:
+                    msg = await comm.receive_json_from(timeout=timeout)
+                    if msg.get('type') == msg_type:
+                        return msg
+                raise AssertionError(f'Did not receive {msg_type}')
+
+            await wait_for_type(host1, 'game_start')
+
+            # Backdate state_started_at in DB so countdown has expired (>5650ms)
+            @sync_to_async
+            def expire_countdown_in_db():
+                s = QuizSession.objects.get(code=self.s1.code)
+                s.state_started_at = timezone.now() - timedelta(milliseconds=6200)
+                s.save(update_fields=['state_started_at'])
+
+            await expire_countdown_in_db()
+
+            # Simulate player reconnecting and requesting state right as countdown expires
+            p1_re = WebsocketCommunicator(app, f'/ws/quiz/{self.s1.code}/')
+            ok_re, _ = await p1_re.connect()
+            self.assertTrue(ok_re)
+            await p1_re.send_json_to({'action': 'join', 'username': 'PlayerA', 'avatar_id': 0})
+
+            q_host = await wait_for_type(host1, 'question', timeout=3.0)
+            self.assertEqual(q_host['question']['id'], self.q1_s1.id)
+
+            rs = runtime_sessions.get(self.s1.code)
+            self.assertIsNotNone(rs)
+            self.assertIn(str(c1.id), rs['counts'])
+            self.assertEqual(rs['counts'][str(c1.id)], 0)
+
+            await p1_re.send_json_to({
+                'action': 'answer',
+                'username': 'PlayerA',
+                'selected_choice_id': c1.id,
+                'response_time_ms': 450,
+            })
+            await asyncio.sleep(0.1)
+            self.assertEqual(rs['counts'][str(c1.id)], 1)
+
+            await host1.disconnect()
+            await p1_re.disconnect()
 
         async_to_sync(scenario)()

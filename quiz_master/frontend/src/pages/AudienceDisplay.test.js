@@ -209,13 +209,13 @@ describe("AudienceDisplay Live Radar Arena", () => {
           type: "game_start",
           game_pin: "707877",
           topic: "Python Fundamentals",
-          countdown: 3,
+          countdown: 5,
           question_id: 42,
           status: "starting",
-          countdown_ms: 3000,
+          countdown_ms: 5000,
           go_ms: 650,
-          countdown_remaining_ms: 2800,
-          total_remaining_ms: 3450,
+          countdown_remaining_ms: 4800,
+          total_remaining_ms: 5450,
         }),
       });
     });
@@ -224,7 +224,7 @@ describe("AudienceDisplay Live Radar Arena", () => {
     expect(screen.getByTestId("countdown-topic-title")).toHaveTextContent(
       "Python Fundamentals"
     );
-    expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("3");
+    expect(screen.getByTestId("countdown-beat-value")).toHaveTextContent("5");
 
     act(() => {
       createdSocket.onmessage({
@@ -248,5 +248,67 @@ describe("AudienceDisplay Live Radar Arena", () => {
       await screen.findByText("What does len('quiz') return?")
     ).toBeInTheDocument();
     expect(screen.queryByTestId("game-start-countdown")).not.toBeInTheDocument();
+  });
+
+  test("shows 3->2->1 final podium cleanly after quiz_ended even when finalResults update asynchronously", async () => {
+    jest.useFakeTimers();
+    try {
+      let createdSocket = null;
+      global.WebSocket = jest.fn(() => {
+        createdSocket = {
+          readyState: 1,
+          send: jest.fn(),
+          close: jest.fn(),
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+        };
+        return createdSocket;
+      });
+      global.WebSocket.OPEN = 1;
+      global.WebSocket.CONNECTING = 0;
+
+      axios.get.mockImplementation((url) => {
+        if (url.includes("/participants/")) {
+          return Promise.resolve({
+            data: [{ id: 1, username: "knkn", score: 1734, avatar_id: 0 }],
+          });
+        }
+        if (url.includes("/session/")) {
+          return Promise.resolve({
+            data: { code: "707877", started: true, finished: false },
+          });
+        }
+        return Promise.resolve({ data: {} });
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/audience/707877"]}>
+          <Routes>
+            <Route path="/audience/:sessionCode" element={<AudienceDisplay />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(createdSocket && createdSocket.onmessage).toBeTruthy();
+      });
+
+      act(() => {
+        createdSocket.onmessage({ data: JSON.stringify({ type: "quiz_ended" }) });
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(150);
+      });
+
+      expect(await screen.findByTestId("podium-col-1")).toBeInTheDocument();
+      expect(screen.getByTestId("podium-col-1")).toHaveTextContent("knkn");
+      expect(screen.getByTestId("podium-zoom-halo-1")).toBeInTheDocument();
+      expect(screen.getByTestId("podium-replay-btn")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Join Another Session/i })).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

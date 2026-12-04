@@ -444,6 +444,7 @@ def start_quiz(request, code):
         ).get(code=code, host=request.user, finished=False)
 
         if session.started and session.state in (
+            QuizSession.STATE_WAITING,
             QuizSession.STATE_STARTING,
             QuizSession.STATE_QUESTION,
             QuizSession.STATE_ANSWER_REVEAL,
@@ -468,19 +469,19 @@ def start_quiz(request, code):
             session.quiz_sets.update(completed=False)
             session.finished = False
 
+        session.current_quiz_set = first_sqs.quiz_set
         first_question = resolve_first_question(session)
         if not first_question:
             return Response({"error": "Quiz set has no questions"}, status=status.HTTP_400_BAD_REQUEST)
 
-        now = timezone.now()
         session.current_quiz_set = first_sqs.quiz_set
-        session.current_question = first_question
+        session.current_question = None
         session.current_question_index = 0
         session.started = True
         session.session_active = True
-        session.state = QuizSession.STATE_STARTING
-        session.timer_duration_seconds = COUNTDOWN_SECONDS
-        session.state_started_at = now
+        session.state = QuizSession.STATE_WAITING
+        session.timer_duration_seconds = 0
+        session.state_started_at = None
         session.save(update_fields=[
             'current_quiz_set',
             'current_question',
@@ -501,10 +502,115 @@ def start_quiz(request, code):
         if old_close and not old_close.done():
             old_close.cancel()
 
+        rs["active"] = True
+        rs["status"] = "waiting"
+        rs["topic"] = first_sqs.quiz_set.title
+        rs["countdown_started_at"] = None
+        rs["game_start_payload"] = None
+        rs["question_index"] = 0
+        rs["current_q"] = None
+        rs["counts"] = {}
+        rs["question_start"] = None
+        rs["_countdown_task"] = None
+        rs["_countdown_nonce"] = None
+
+        # Hold state: quiz is started and ready for host to click Broadcast
+        rs["game_start_payload"] = None
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            try:
+                async_to_sync(channel_layer.group_send)(
+                    f"quiz_{code}",
+                    {"type": "send_json", "payload": {"type": "quiz_started"}},
+                )
+                async_to_sync(channel_layer.group_send)(
+                    f"quiz_{code}",
+                    {
+                        "type": "send_json",
+                        "payload": {
+                            "type": "host_update",
+                            "status": "quiz_started",
+                            "topic": first_sqs.quiz_set.title,
+                        },
+                    },
+                )
+            except Exception as e:
+                print(f"[start_quiz group_send]: {e}")
+
+        serializer = QuizSessionSerializer(session)
+        return Response(serializer.data)
+    except QuizSession.DoesNotExist:
+        return Response({"error": "Session not found"}, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def start_broadcast_countdown(request, code):
+    try:
+        session = QuizSession.objects.prefetch_related(
+            'quiz_sets__quiz_set__questions__choices'
+        ).get(code=code, host=request.user, finished=False)
+
+        if session.started and session.state in (
+            QuizSession.STATE_STARTING,
+            QuizSession.STATE_QUESTION,
+            QuizSession.STATE_ANSWER_REVEAL,
+            QuizSession.STATE_LEADERBOARD,
+            QuizSession.STATE_CLOSED,
+        ):
+            payload = {
+                "error": "Broadcast countdown has already started.",
+                "already_started": True,
+                "state": session.state,
+            }
+            if session.state == QuizSession.STATE_STARTING:
+                payload["game_start"] = build_game_start_payload(session)
+            return Response(payload, status=status.HTTP_409_CONFLICT)
+
+        first_sqs = session.quiz_sets.select_related('quiz_set').order_by('order', 'id').first()
+        if not first_sqs:
+            return Response({"error": "No quiz sets added to session"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not session.current_quiz_set_id:
+            session.current_quiz_set = first_sqs.quiz_set
+
+        first_question = resolve_first_question(session)
+        if not first_question:
+            return Response({"error": "Quiz set has no questions"}, status=status.HTTP_400_BAD_REQUEST)
+
+        now = timezone.now()
+        session.current_quiz_set = first_question.quiz
+        session.current_question = first_question
+        session.current_question_index = 0
+        session.started = True
+        session.session_active = True
+        session.state = QuizSession.STATE_STARTING
+        session.timer_duration_seconds = COUNTDOWN_SECONDS
+        session.state_started_at = now
+        session.save(update_fields=[
+            'current_quiz_set',
+            'current_question',
+            'current_question_index',
+            'started',
+            'session_active',
+            'state',
+            'timer_duration_seconds',
+            'state_started_at',
+        ])
+
+        rs = _init_session(session.code)
+        old_countdown = rs.get("_countdown_task")
+        if old_countdown and not old_countdown.done():
+            old_countdown.cancel()
+        old_close = rs.get("close_task")
+        if old_close and not old_close.done():
+            old_close.cancel()
+
         first_q_payload = _question_payload(first_question)
         rs["active"] = True
         rs["status"] = "starting"
-        rs["topic"] = first_sqs.quiz_set.title
+        rs["topic"] = first_question.quiz.title
         rs["countdown_started_at"] = int(now.timestamp() * 1000)
         rs["question_index"] = 0
         rs["current_q"] = first_q_payload
@@ -515,6 +621,7 @@ def start_quiz(request, code):
         rs["_countdown_nonce"] = None
 
         game_start_payload = build_game_start_payload(session, first_question=first_question, now=now)
+        rs["game_start_payload"] = game_start_payload
 
         channel_layer = get_channel_layer()
         if channel_layer:
@@ -535,7 +642,7 @@ def start_quiz(request, code):
                     },
                 )
             except Exception as e:
-                print(f"[start_quiz group_send]: {e}")
+                print(f"[start_broadcast_countdown group_send]: {e}")
 
         serializer = QuizSessionSerializer(session)
         return Response(serializer.data)

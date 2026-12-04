@@ -4,16 +4,16 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence } from "framer-motion";
 import { apiUrl } from "../config";
-import { Page, Header } from "./AdminPanel";
+import { Page } from "./AdminPanel";
 import { AnimatedCard, AnimatedModal, AnimatedSection } from "../components/MotionContainers";
 import AiGenerateQuizModal from "../components/AiGenerateQuizModal";
 import QuestionImageField from "../components/QuestionImageField";
+import AdminPageHeader from "../components/AdminPageHeader";
 import { Sparkles } from "lucide-react";
 import {
   DEFAULT_QUESTION_IMAGE_PATH,
   normalizeQuestionImageForSave,
 } from "../utils/questionImage";
-import logo from "../assets/VDlogo.png";
 
 // Material UI Icons
 import AddIcon from "@mui/icons-material/Add";
@@ -2064,67 +2064,7 @@ export default function CreateQuiz() {
 
   return (
     <Page>
-      {/* ─── Header ─── */}
-      <Header logo={logo} title="Create Quiz">
-        <div className="flex items-center gap-2">
-          {/* Download Template */}
-          <button
-            type="button"
-            onClick={downloadTemplate}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-white hover:bg-[#E6F7FA] text-[#01738D] rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
-            title="Download PDF sample format"
-          >
-            <DownloadIcon sx={{ fontSize: 15 }} />
-            <span className="hidden sm:inline">Template</span>
-          </button>
 
-          {/* PDF Upload */}
-          <label className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold cursor-pointer transition-all shadow-sm active:scale-95">
-            <CloudUploadIcon sx={{ fontSize: 15 }} className="text-[#ca8a04]" />
-            <span className="hidden sm:inline">{uploading ? "Parsing PDF…" : "Import PDF"}</span>
-            <input
-              hidden
-              type="file"
-              accept="application/pdf"
-              onChange={(e) => handlePdf(e.target.files && e.target.files[0])}
-            />
-          </label>
-
-          {/* Quick Sample Button with Topic Selector */}
-          <button
-            type="button"
-            onClick={() => setShowTopicModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] rounded-xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
-            title="Choose a topic (Power BI, Data Analytics, Python, GK)"
-          >
-            <AutoAwesomeIcon sx={{ fontSize: 14 }} className="text-[#172B3A]" />
-            <span className="hidden md:inline">Sample Set ▾</span>
-          </button>
-
-          {/* AI Question Generator */}
-          <button
-            type="button"
-            data-testid="header-ai-generate-btn"
-            onClick={() => setShowAiModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-[#0194B4] hover:bg-[#01738D] text-white rounded-xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
-            title="Generate questions by topic with AI"
-          >
-            <Sparkles size={14} />
-            <span className="hidden sm:inline">AI Generate</span>
-          </button>
-
-          {/* Save / Publish Button */}
-          <button
-            type="button"
-            onClick={save}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-[#F4BE38] hover:bg-[#0194B4] disabled:opacity-50 text-[#172B3A] border border-[#0194B4] rounded-xl text-xs font-extrabold transition-all shadow-md active:scale-95 cursor-pointer"
-          >
-            <SaveIcon sx={{ fontSize: 15 }} />
-            <span>{saving ? "Publishing…" : "Publish Quiz"}</span>
-          </button>
-        </div>
-      </Header>
 
       {/* Toast Notification */}
       {toast && (
@@ -2140,6 +2080,50 @@ export default function CreateQuiz() {
 
       {/* Main Container */}
       <main className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+        {/* ─── Top Page Intro & Actions ─── */}
+        <AdminPageHeader
+          icon={<AutoAwesomeIcon sx={{ fontSize: 18 }} />}
+          title="Create Quiz"
+          subtitle="Build custom questions, import from PDF, or generate sets with AI"
+        >
+          {/* Download Template */}
+          <button
+            type="button"
+            onClick={downloadTemplate}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-white hover:bg-[#E6F7FA] text-[#01738D] rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+            title="Download PDF sample format"
+          >
+            <DownloadIcon sx={{ fontSize: 15 }} />
+            <span className="hidden sm:inline">Template</span>
+          </button>
+
+          {questions.length > 0 && (
+            <>
+              {/* PDF Upload */}
+              <label className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold cursor-pointer transition-all shadow-sm active:scale-95">
+                <CloudUploadIcon sx={{ fontSize: 15 }} className="text-[#ca8a04]" />
+                <span className="hidden sm:inline">{uploading ? "Parsing PDF…" : "Import PDF"}</span>
+                <input
+                  hidden
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => handlePdf(e.target.files && e.target.files[0])}
+                />
+              </label>
+
+              {/* Quick Sample Button with Topic Selector */}
+              <button
+                type="button"
+                onClick={() => setShowTopicModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 border border-[#0194B4] bg-[#F4BE38] hover:bg-[#0194B4] text-[#172B3A] rounded-xl text-xs font-black transition-all shadow-sm active:scale-95 cursor-pointer"
+                title="Choose a topic (Power BI, Data Analytics, Python, GK)"
+              >
+                <AutoAwesomeIcon sx={{ fontSize: 14 }} className="text-[#172B3A]" />
+                <span className="hidden md:inline">Sample Set ▾</span>
+              </button>
+            </>
+          )}
+        </AdminPageHeader>
         {/* Quiz Settings Bar */}
         <AnimatedSection delay={0.02} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">

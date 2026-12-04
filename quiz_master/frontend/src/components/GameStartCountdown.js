@@ -3,6 +3,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Radio, Sparkles, UserCheck } from "lucide-react";
 import LiveAvatar from "./LiveAvatar";
 import {
+  getThemeBackgroundStyle,
+  getThemeOverlayStyle,
+  usePlayerBackgroundTheme,
+} from "../backgroundThemes";
+import {
   computeCountdownDeadlines,
   getCountdownPhaseState,
   playCountdownTone,
@@ -19,13 +24,38 @@ const FLOATING_PARTICLES = [
   { top: "68%", left: "68%", size: 7, color: "#F4BE38", duration: 6.1 },
 ];
 
+function getCountdownSyncKey(gameStart) {
+  if (!gameStart) return "";
+  if (gameStart.started_at_ms !== undefined && gameStart.started_at_ms !== null) {
+    return [
+      gameStart.started_at_ms,
+      gameStart.question_id ?? "",
+      gameStart.countdown_ms ?? "",
+      gameStart.go_ms ?? "",
+    ].join(":");
+  }
+  return [
+    gameStart.question_id ?? "",
+    gameStart.countdown_ms ?? "",
+    gameStart.go_ms ?? "",
+    gameStart.countdown_remaining_ms ?? "",
+    gameStart.total_remaining_ms ?? "",
+  ].join(":");
+}
+
 export default function GameStartCountdown({
   gameStart,
   playerName,
   playerAvatarSrc,
   onComplete,
   subtitle = "Get ready to test your knowledge!",
+  theme = null,
 }) {
+  const { theme: fallbackTheme } = usePlayerBackgroundTheme();
+  const activeTheme = theme || fallbackTheme;
+  const isDarkTheme = Boolean(activeTheme?.isDark);
+  const overlayStyle = getThemeOverlayStyle(activeTheme);
+  const syncKey = getCountdownSyncKey(gameStart);
   const [deadlines, setDeadlines] = useState(() =>
     computeCountdownDeadlines(gameStart)
   );
@@ -35,36 +65,47 @@ export default function GameStartCountdown({
 
   const lastBeatRef = useRef(null);
   const completedRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  const prevSyncKeyRef = useRef(syncKey);
 
   useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    if (syncKey === prevSyncKeyRef.current) return;
+    prevSyncKeyRef.current = syncKey;
     const nextDeadlines = computeCountdownDeadlines(gameStart);
     setDeadlines(nextDeadlines);
     setPhaseState(getCountdownPhaseState(nextDeadlines));
     completedRef.current = false;
-  }, [
-    gameStart?.started_at_ms,
-    gameStart?.countdown_remaining_ms,
-    gameStart?.total_remaining_ms,
-    gameStart?.question_id,
-    gameStart,
-  ]);
+  }, [syncKey, gameStart]);
 
   useEffect(() => {
     if (!deadlines) return;
 
     const tick = () => {
       const next = getCountdownPhaseState(deadlines, Date.now());
-      setPhaseState(next);
+      setPhaseState((prev) => {
+        if (
+          prev.beat === next.beat &&
+          prev.isGo === next.isGo &&
+          prev.isFinished === next.isFinished
+        ) {
+          return prev;
+        }
+        return next;
+      });
       if (next.isFinished && !completedRef.current) {
         completedRef.current = true;
-        onComplete?.();
+        onCompleteRef.current?.();
       }
     };
 
     tick();
     const timerId = setInterval(tick, 50);
     return () => clearInterval(timerId);
-  }, [deadlines, onComplete]);
+  }, [deadlines]);
 
   useEffect(() => {
     if (phaseState.beat !== lastBeatRef.current) {
@@ -76,8 +117,13 @@ export default function GameStartCountdown({
   const beatKey = useMemo(() => String(phaseState.beat), [phaseState.beat]);
 
   return (
-    <div
+    <motion.div
       data-testid="game-start-countdown"
+      data-theme-id={activeTheme?.id || "ocean-gold"}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: phaseState.isFinished ? 0 : 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.35, ease: "easeOut" }}
       style={{
         minHeight: "100vh",
         width: "100%",
@@ -89,13 +135,35 @@ export default function GameStartCountdown({
         justifyContent: "center",
         padding: "28px 20px",
         boxSizing: "border-box",
-        background:
-          "radial-gradient(circle at 22% 18%, rgba(1, 148, 180, 0.28) 0%, transparent 48%), radial-gradient(circle at 82% 82%, rgba(244, 190, 56, 0.18) 0%, transparent 45%), linear-gradient(155deg, #040E1A 0%, #07192B 52%, #0A253D 100%)",
-        color: "#FFFFFF",
+        ...getThemeBackgroundStyle(activeTheme, "lobby"),
+        color: activeTheme?.headingColor || "#102A3A",
         fontFamily:
           "'Plus Jakarta Sans', 'Outfit', 'Montserrat', -apple-system, sans-serif",
       }}
     >
+      {overlayStyle && <div aria-hidden="true" style={overlayStyle} />}
+
+      {!activeTheme?.isPureImage && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: "-14%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: 820,
+            height: 520,
+            background: `radial-gradient(ellipse at center, ${
+              activeTheme?.auroraSecondary || "rgba(244, 190, 56, 0.18)"
+            } 0%, ${
+              activeTheme?.auroraPrimary || "rgba(1, 148, 180, 0.16)"
+            } 50%, transparent 75%)`,
+            filter: "blur(42px)",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
       {/* Subtle Ambient Animated Particles */}
       {FLOATING_PARTICLES.map((p, idx) => (
         <motion.div
@@ -103,7 +171,7 @@ export default function GameStartCountdown({
           aria-hidden="true"
           animate={{
             y: [0, -18, 0],
-            opacity: [0.25, 0.72, 0.25],
+            opacity: isDarkTheme ? [0.25, 0.72, 0.25] : [0.18, 0.45, 0.18],
             scale: [0.9, 1.2, 0.9],
           }}
           transition={{
@@ -147,7 +215,14 @@ export default function GameStartCountdown({
         )}
       </AnimatePresence>
 
-      <div
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        animate={{
+          opacity: phaseState.isFinished ? 0 : 1,
+          y: phaseState.isFinished ? -8 : 0,
+          scale: phaseState.isFinished ? 0.98 : 1,
+        }}
+        transition={{ duration: 0.35, ease: "easeOut" }}
         style={{
           position: "relative",
           zIndex: 2,
@@ -171,12 +246,18 @@ export default function GameStartCountdown({
             gap: 8,
             padding: "6px 16px",
             borderRadius: 99,
-            background: "rgba(1, 148, 180, 0.2)",
-            border: "1.5px solid rgba(152, 232, 222, 0.5)",
-            boxShadow: "0 0 22px rgba(1, 148, 180, 0.35)",
+            background: isDarkTheme
+              ? "rgba(1, 148, 180, 0.2)"
+              : "rgba(255, 255, 255, 0.88)",
+            border: isDarkTheme
+              ? "1.5px solid rgba(152, 232, 222, 0.5)"
+              : "1.5px solid rgba(1, 148, 180, 0.35)",
+            boxShadow: isDarkTheme
+              ? "0 0 22px rgba(1, 148, 180, 0.35)"
+              : "0 8px 22px rgba(1, 148, 180, 0.14)",
           }}
         >
-          <Radio size={14} color="#F4BE38" />
+          <Radio size={14} color={isDarkTheme ? "#F4BE38" : "#0194B4"} />
           <span
             style={{
               fontSize: 11,
@@ -184,7 +265,7 @@ export default function GameStartCountdown({
               fontWeight: 900,
               letterSpacing: 2.4,
               textTransform: "uppercase",
-              color: "#98E8DE",
+              color: isDarkTheme ? "#98E8DE" : "#01738D",
             }}
           >
             QUIZ STARTING
@@ -222,11 +303,11 @@ export default function GameStartCountdown({
               fontWeight: 800,
               letterSpacing: 1.8,
               textTransform: "uppercase",
-              color: "#F4BE38",
+              color: isDarkTheme ? "#F4BE38" : "#D97706",
               marginBottom: 8,
             }}
           >
-            <Sparkles size={13} color="#F4BE38" />
+            <Sparkles size={13} color={isDarkTheme ? "#F4BE38" : "#D97706"} />
             <span>Up Next</span>
           </div>
 
@@ -238,9 +319,10 @@ export default function GameStartCountdown({
               fontWeight: 900,
               lineHeight: 1.15,
               letterSpacing: "-0.02em",
-              color: "#FFFFFF",
-              textShadow:
-                "0 0 24px rgba(1, 148, 180, 0.72), 0 0 44px rgba(244, 190, 56, 0.25)",
+              color: activeTheme?.headingColor || "#102A3A",
+              textShadow: isDarkTheme
+                ? "0 0 24px rgba(1, 148, 180, 0.72), 0 0 44px rgba(244, 190, 56, 0.25)"
+                : "0 2px 14px rgba(1, 148, 180, 0.14)",
             }}
           >
             {gameStart?.topic || "Live Quiz"}
@@ -252,7 +334,7 @@ export default function GameStartCountdown({
               maxWidth: 460,
               fontSize: "clamp(13px, 2.2vw, 16px)",
               fontWeight: 600,
-              color: "#CBD5E1",
+              color: activeTheme?.subtextColor || "#334155",
             }}
           >
             {subtitle}
@@ -263,14 +345,31 @@ export default function GameStartCountdown({
         <div
           style={{
             position: "relative",
-            width: 190,
-            height: 190,
+            width: 196,
+            height: 196,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             margin: "6px 0",
           }}
         >
+          <motion.div
+            key={`pulse-${beatKey}`}
+            aria-hidden="true"
+            initial={{ opacity: 0.55, scale: 0.9 }}
+            animate={{ opacity: 0, scale: 1.42 }}
+            transition={{ duration: 0.75, ease: "easeOut" }}
+            style={{
+              position: "absolute",
+              inset: 8,
+              borderRadius: "50%",
+              border: phaseState.isGo
+                ? "2.5px solid #F4BE38"
+                : "2px solid rgba(1, 148, 180, 0.55)",
+              pointerEvents: "none",
+            }}
+          />
+
           <div
             aria-hidden="true"
             style={{
@@ -278,14 +377,18 @@ export default function GameStartCountdown({
               inset: 8,
               borderRadius: "50%",
               border: phaseState.isGo
-                ? "3px solid #F4BE38"
-                : "2.5px solid rgba(1, 148, 180, 0.75)",
+                ? "3.5px solid #F4BE38"
+                : isDarkTheme
+                ? "2.5px solid rgba(152, 232, 222, 0.75)"
+                : "3px solid #01738D",
               background: phaseState.isGo
-                ? "radial-gradient(circle, rgba(244, 190, 56, 0.28) 0%, rgba(1, 148, 180, 0.16) 70%)"
-                : "radial-gradient(circle, rgba(1, 148, 180, 0.25) 0%, rgba(6, 20, 35, 0.85) 75%)",
+                ? "linear-gradient(145deg, #0194B4 0%, #07566B 100%)"
+                : isDarkTheme
+                ? "radial-gradient(circle, rgba(1, 148, 180, 0.28) 0%, rgba(6, 20, 35, 0.85) 75%)"
+                : "linear-gradient(145deg, #0194B4 0%, #01738D 100%)",
               boxShadow: phaseState.isGo
-                ? "0 0 50px rgba(244, 190, 56, 0.65), inset 0 0 26px rgba(244, 190, 56, 0.3)"
-                : "0 0 42px rgba(1, 148, 180, 0.5), inset 0 0 24px rgba(152, 232, 222, 0.2)",
+                ? "0 0 42px rgba(244, 190, 56, 0.55), inset 0 0 24px rgba(244, 190, 56, 0.25)"
+                : "0 16px 38px rgba(1, 148, 180, 0.35), inset 0 0 24px rgba(255, 255, 255, 0.16)",
             }}
           />
 
@@ -293,14 +396,19 @@ export default function GameStartCountdown({
             <motion.div
               key={beatKey}
               data-testid="countdown-beat-value"
-              initial={{ opacity: 0, scale: 0.5, rotate: -10 }}
+              initial={{ opacity: 0, scale: 0.72, y: 12 }}
               animate={{
                 opacity: 1,
-                scale: [0.5, 1.3, 1],
-                rotate: [-10, 4, 0],
+                scale: [0.72, 1.08, 1],
+                y: [12, -2, 0],
               }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ duration: 0.42, times: [0, 0.55, 1], ease: "easeOut" }}
+              exit={{
+                opacity: 0,
+                scale: 1.18,
+                y: -12,
+                transition: { duration: 0.18, ease: "easeIn" },
+              }}
+              transition={{ duration: 0.28, times: [0, 0.6, 1], ease: "easeOut" }}
               style={{
                 position: "relative",
                 zIndex: 2,
@@ -313,8 +421,8 @@ export default function GameStartCountdown({
                 letterSpacing: phaseState.isGo ? "0.06em" : "-0.02em",
                 color: phaseState.isGo ? "#F4BE38" : "#FFFFFF",
                 textShadow: phaseState.isGo
-                  ? "0 0 28px rgba(244, 190, 56, 0.9)"
-                  : "0 0 28px rgba(152, 232, 222, 0.85)",
+                  ? "0 0 24px rgba(244, 190, 56, 0.85)"
+                  : "0 4px 18px rgba(7, 86, 107, 0.45)",
                 userSelect: "none",
               }}
             >
@@ -336,10 +444,16 @@ export default function GameStartCountdown({
               gap: 14,
               padding: "10px 20px 10px 12px",
               borderRadius: 99,
-              background: "rgba(255, 255, 255, 0.08)",
+              background: isDarkTheme
+                ? "rgba(255, 255, 255, 0.08)"
+                : "rgba(255, 255, 255, 0.92)",
               backdropFilter: "blur(10px)",
-              border: "1.5px solid rgba(152, 232, 222, 0.38)",
-              boxShadow: "0 10px 28px rgba(0, 0, 0, 0.32)",
+              border: isDarkTheme
+                ? "1.5px solid rgba(152, 232, 222, 0.38)"
+                : "1.5px solid rgba(1, 148, 180, 0.28)",
+              boxShadow: isDarkTheme
+                ? "0 10px 28px rgba(0, 0, 0, 0.32)"
+                : "0 10px 28px rgba(1, 148, 180, 0.14)",
             }}
           >
             <div
@@ -373,7 +487,7 @@ export default function GameStartCountdown({
                   fontWeight: 800,
                   letterSpacing: 1.2,
                   textTransform: "uppercase",
-                  color: "#98E8DE",
+                  color: isDarkTheme ? "#98E8DE" : "#01738D",
                 }}
               >
                 <UserCheck size={11} />
@@ -384,7 +498,7 @@ export default function GameStartCountdown({
                 style={{
                   fontSize: 16,
                   fontWeight: 800,
-                  color: "#FFFFFF",
+                  color: activeTheme?.headingColor || "#102A3A",
                   lineHeight: 1.25,
                 }}
               >
@@ -393,7 +507,7 @@ export default function GameStartCountdown({
             </div>
           </motion.div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

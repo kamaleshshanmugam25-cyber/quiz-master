@@ -4,10 +4,10 @@ import axios from "axios";
 import { motion } from "framer-motion";
 import { apiUrl } from "../config";
 import AdminSidebar from "../components/AdminSidebar";
+import AdminPageHeader from "../components/AdminPageHeader";
 import { AnimatedCard, AnimatedSection } from "../components/MotionContainers";
 import { MOTION_EASE } from "../components/PageTransition";
 import { useIsInsideAdminLayout } from "../context/AdminUIContext";
-import logo from "../assets/VDlogo.png";
 import { AVATARS } from "../assets/Avatar";
 
 // Material UI Icons
@@ -212,9 +212,13 @@ export default function AdminPanel() {
 
   return (
     <Page>
-      {/* ─── Header ─── */}
-      <Header logo={logo} title="Dashboard & Metrics">
-        <div className="flex items-center gap-2.5">
+      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        {/* ─── Top Page Intro & Actions ─── */}
+        <AdminPageHeader
+          icon={<BarChartIcon sx={{ fontSize: 18 }} />}
+          title="Dashboard & Metrics"
+          subtitle="Real-time overview of active quizzes, engagement, and standings"
+        >
           {/* Quiz Set Selector */}
           <div className="flex items-center gap-1.5 bg-[#E6F7FA]/70 border border-[#0194B4]/90 rounded-xl px-2.5 py-1">
             <span className="text-[11px] text-[#172B3A] font-bold uppercase tracking-wider hidden sm:inline">Set:</span>
@@ -248,10 +252,7 @@ export default function AdminPanel() {
           >
             <RefreshIcon sx={{ fontSize: 16 }} className={loading ? "animate-spin text-[#0194B4]" : ""} />
           </button>
-        </div>
-      </Header>
-
-      <main className="flex-1 overflow-auto p-4 md:p-6 space-y-5 bg-[#F7FAFC]/50">
+        </AdminPageHeader>
         {/* ─── Welcome Back Banner ─── */}
         <AnimatedSection delay={0}>
           <section

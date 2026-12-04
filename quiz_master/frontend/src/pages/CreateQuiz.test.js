@@ -108,7 +108,7 @@ describe("CreateQuiz question images", () => {
       fireEvent.change(opt3[1], { target: { value: "Three" } });
       fireEvent.change(opt4[1], { target: { value: "Four" } });
 
-      fireEvent.click(screen.getByText("Publish Quiz"));
+      fireEvent.click(screen.getByText("Save & Publish Quiz"));
 
       await waitFor(() => {
         expect(axios.post).toHaveBeenCalledTimes(1);
